@@ -1,3 +1,4 @@
+import { manage, invoices, accrue, monthEnds } from './management-accounts.js';
 import { activation } from './activation.js';
 import { inventoryPlan as reviewPlan } from './inventory-onboarding.js';
 import { randomUUID as uuid } from 'node:crypto';
@@ -814,11 +815,11 @@ it('holds reconciliation for a chargeback until separately reviewed, without pos
 });
 it('reconciles exact cash, prior earnings and statement sign-off with independent review and invalidation', async () => {
   const { financialReview } = await import('./statements.js');
-  const { p, finance, admin, worker, owner, member, today, outlet } = await fixture();
+  const { p, finance, admin, worker, member, today, outlet } = await fixture();
   const manager = await member('manager');
-  const get = (a: typeof owner, cmd?: Parameters<typeof financialReview>[5]) =>
+  const get = (a: typeof finance, cmd?: Parameters<typeof financialReview>[5]) =>
     db.$transaction((tx) => financialReview(tx, p, a, today, today, cmd));
-  const post = (a: typeof owner, action: 'submit' | 'approve' | 'return', version: string) =>
+  const post = (a: typeof finance, action: 'submit' | 'approve' | 'return', version: string) =>
     get(a, {
       action,
       from: today,
@@ -1450,4 +1451,55 @@ it('runs an inspected registered stay, deposit refund, one room posting, indepen
   });
   await post(admin, 'Approve', { ticket: t });
   expect((await get(finance, day)).night?.signed).toBe(true);
+});
+
+it('allocates trade balances, rejects excess payments and accrues once per calendar month', async () => {
+  const { p, owner, outlet, today } = await fixture();
+  const entry = (k: string, d: Data) =>
+    db.$transaction(async (tx) => {
+      await lock(tx, p);
+      return manage(await context(tx, p, owner), k, d, uuid(), [
+        { account: 'Rent', category: 'Expense' },
+      ]);
+    });
+  const invoice = {
+    code: 'I123',
+    side: 'Payable',
+    location: outlet,
+    party: 'Demo',
+    ledger: 'Rent',
+    day: today,
+    total: '125',
+    reference: 'INV',
+  };
+  await expect(entry('TradeBill', { ...invoice, location: uuid() })).rejects.toThrow();
+  await entry('TradeBill', invoice);
+  await expect(entry('TradeBill', invoice)).rejects.toThrow();
+  const payment = { invoice: invoice.code, tender: 'Bank', total: '25', reference: 'bank1' };
+  await entry('ApplyBill', payment);
+  await expect(entry('ApplyBill', payment)).rejects.toThrow();
+  await expect(
+    entry('ApplyBill', { ...payment, reference: 'bank2', total: '100.01' }),
+  ).rejects.toThrow();
+  const state = await db.$transaction(async (tx) =>
+    invoices((await context(tx, p, owner)).controls, today),
+  );
+  expect(state[0].outstanding).toBe('100.00');
+  expect(monthEnds('2028')[1]).toBe('2028-02-29');
+  const future = dayOffset(today, 32).slice(0, 7) + '-01';
+  await entry('AccrualPlan', {
+    code: 'rent',
+    location: outlet,
+    ledger: 'Rent',
+    total: '4',
+    reference: 'lease',
+    start: future,
+    end: dayOffset(future, 30),
+  });
+  await db.$executeRaw`update hotel_controls set data=jsonb_set(data,'{start}',to_jsonb(${today.slice(0, 7) + '-01'}::text)) where property_id=${p} and kind='AccrualPlan'`;
+  await Promise.all([db.$transaction(accrue), db.$transaction(accrue)]);
+  const [cost] = await db.$queryRaw<
+    { n: string }[]
+  >`select sum(amount)::text n from store_postings where property_id=${p} and reference='lease'`;
+  expect(Number(cost.n)).toBe(400);
 });

@@ -23,6 +23,7 @@ type Item = {
   decision: string | null;
   canReview: boolean;
   reconciled?: boolean;
+  filingGroups?: { kind: string; group: string }[];
   submittedBy: string;
   reviewedBy: string;
   reason: string;
@@ -438,19 +439,31 @@ export function People({
         }),
       });
       const [type, extension] =
-        kind === 'TaxStatement' || kind === 'LetterPDF' || kind === 'Slip' || kind === 'CloseReport'
-          ? ['application/pdf', 'pdf']
-          : kind === 'Scan' || kind === 'GuideImage'
-            ? ['image/jpeg', 'jpg']
-            : ['text/csv', 'csv'];
+        kind === 'PensionDraft'
+          ? ['application/json', 'json']
+          : kind === 'FilingPack' ||
+              kind === 'TaxStatement' ||
+              kind === 'LetterPDF' ||
+              kind === 'Slip' ||
+              kind === 'CloseReport'
+            ? ['application/pdf', 'pdf']
+            : kind === 'Scan' || kind === 'GuideImage'
+              ? ['image/jpeg', 'jpg']
+              : ['text/csv', 'csv'];
       const bytes = Uint8Array.from(atob(content), (c) => c.charCodeAt(0));
       const link = document.createElement('a');
       link.href = URL.createObjectURL(new Blob([bytes], { type }));
       link.download =
-        (kind === 'CloseReport' || kind === 'LetterPDF' ? 'LadyLynx-POS-' : 'HotelQR-') +
+        (kind === 'CloseReport' ||
+        kind === 'FilingPack' ||
+        kind === 'TaxStatement' ||
+        kind === 'LetterPDF'
+          ? 'LadyLynx-POS-'
+          : 'HotelQR-') +
         kind +
         '-' +
         (fields.period || fields.id) +
+        (fields.group ? '-' + fields.group.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) : '') +
         '.' +
         extension;
       link.click();
@@ -1204,6 +1217,23 @@ export function People({
                               Download reviewed CSV
                             </button>
                           )}
+                          {state.canExport && !!r.filingGroups?.length && (
+                            <details>
+                              <summary>Download by tax authority or pension administrator</summary>
+                              <div className="pp-actions">
+                                {r.filingGroups.map(({ kind, group }) => (
+                                  <button
+                                    type="button"
+                                    key={kind + group}
+                                    disabled={busy}
+                                    onClick={() => download(kind, { id: r.id, group })}
+                                  >
+                                    {kind === 'PAYESchedule' ? 'PAYE' : 'Pension'} · {group} CSV
+                                  </button>
+                                ))}
+                              </div>
+                            </details>
+                          )}
                           {state.canExport && r.reconciled && (
                             <div className="pp-actions">
                               {[
@@ -1216,6 +1246,8 @@ export function People({
                                 'ITFSchedule',
                                 'SupplementRegister',
                                 'RemittanceEvidence',
+                                'PensionDraft',
+                                'FilingPack',
                                 'AnnualRegister',
                                 'PensionSchedule',
                                 'PAYESchedule',
@@ -1225,7 +1257,11 @@ export function People({
                                   disabled={busy}
                                   onClick={() => download(k, { id: r.id })}
                                 >
-                                  {k.replace(/(Schedule|Evidence|Register)$/, ' $1')} CSV
+                                  {k === 'PensionDraft'
+                                    ? 'PayPen mandatory draft JSON'
+                                    : k === 'FilingPack'
+                                      ? 'Filing worksheets PDF'
+                                      : k.replace(/(Schedule|Evidence|Register)$/, ' $1') + ' CSV'}
                                 </button>
                               ))}
                             </div>

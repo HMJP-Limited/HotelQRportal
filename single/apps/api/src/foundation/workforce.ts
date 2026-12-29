@@ -1,4 +1,4 @@
-import { annualStatement, register, schedule } from './annual.js';
+import { pensionDraft, filingPack, annualStatement, register, schedule } from './annual.js';
 import { setup, type Sheet } from './workforce-board.js';
 import { balance, credentials, type Instruction } from './pay-gateways.js';
 import { posting } from './pay-dispatch.js';
@@ -29,7 +29,7 @@ import { parseTable, repayments, money, interval, payslip, type Entry } from './
 import type { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 const digest = (file: Buffer) => createHash('sha256').update(file).digest('hex');
-type Snapshot = { employee: string; number: string; details: Data };
+type Snapshot = { declaration?: string; employee: string; number: string; details: Data };
 type RecordRow = Entry & {
   author: string;
   reason: string;
@@ -80,7 +80,17 @@ function preview(rows: RecordRow[], period: string) {
       rows.some((x) => x.kind === 'Exit' && x.fields.employee === e.id && x.fields.day < start)
     )
       continue;
-    lines.push({ employee: e.id, number: e.fields.number, details: payslip(rows, e.id, period) });
+    lines.push({
+      declaration: rows.find(
+        (r) =>
+          r.kind === 'Declaration' &&
+          r.fields.employee === e.id &&
+          r.fields.year === period.slice(0, 4),
+      )?.id,
+      employee: e.id,
+      number: e.fields.number,
+      details: payslip(rows, e.id, period),
+    });
   }
   requireThat(lines.length, 'No eligible employees');
   for (const pool of rows.filter((x) => x.kind === 'Pool' && x.fields.period === period)) {
@@ -330,6 +340,24 @@ export async function workforce(
   );
   const alerts: Data[] = [];
   if (admin || review) {
+    for (const device of new Set(
+      rows.filter((x) => x.kind === 'ClockDevice').map((x) => x.fields.deviceCode),
+    )) {
+      const latest = rows.find((x) => x.kind === 'ClockDevice' && x.fields.deviceCode === device)!;
+      alerts.push({
+        check: 'Clock ' + device,
+        status:
+          latest.fields.activation +
+          ' · ' +
+          all.filter((x) => x.author === 'clock/' + device && !x.decision).length +
+          ' intervals awaiting review',
+      });
+    }
+    alerts.push({
+      check: 'Statutory filing',
+      status:
+        'Manual submission required. Verify identifiers, supplements and evidence before filing.',
+    });
     for (const c of controlGaps) alerts.push({ check: c, status: 'Missing or expired' });
     alerts.push({
       check: 'Independently closed months',
@@ -532,6 +560,8 @@ export async function workforce(
       'ITFSchedule',
       'SupplementRegister',
       'RemittanceEvidence',
+      'PensionDraft',
+      'FilingPack',
       'AnnualRegister',
       'PensionSchedule',
       'PAYESchedule',
@@ -543,6 +573,25 @@ export async function workforce(
       run?.lines && rows.some((x) => x.kind === 'Reconcile' && x.fields.run === run.id),
       'Reconcile the preview first',
     );
+    if (input.kind === 'PensionDraft') {
+      const content = pensionDraft(
+        register(reconciled, rows, run.fields.period),
+        run.fields.period,
+        rows,
+      );
+      await audit('PayPen mandatory draft ' + run.id);
+      return { content };
+    }
+    if (input.kind === 'FilingPack') {
+      await audit('Filing worksheets ' + run.id);
+      return {
+        content: await filingPack(
+          register(reconciled, rows, run.fields.period),
+          run.fields.period,
+          policy?.employer || '',
+        ),
+      };
+    }
     await audit('Export ' + input.kind + ' ' + run.id);
     if (
       [
@@ -563,6 +612,7 @@ export async function workforce(
           register(reconciled, rows, run.fields.period),
           run.fields.period,
           rows,
+          input.fields.group,
         ),
       };
     return { content: payrollCsv(input.kind, run.fields.period, run.lines) };
@@ -971,8 +1021,35 @@ export async function workforce(
         },
       );
     }
+    const filingGroups = new Map<string, { kind: string; group: string }[]>();
+    if ((pay || review) && tools?.exports === 'Enabled')
+      for (const run of reconciled) {
+        const entries = (run.lines ?? []).map(
+          (l) =>
+            rows.find(
+              (x) =>
+                x.kind === 'Declaration' &&
+                (l.declaration
+                  ? x.id === l.declaration
+                  : x.fields.employee === l.employee &&
+                    x.fields.year === run.fields.period.slice(0, 4)),
+            )?.fields,
+        );
+        filingGroups.set(
+          run.id,
+          ['authority', 'pfa'].flatMap((key) =>
+            [...new Set(entries.map((d) => d?.[key] || '').filter(Boolean))]
+              .sort()
+              .map((group) => ({
+                kind: key === 'pfa' ? 'PensionSchedule' : 'PAYESchedule',
+                group,
+              })),
+          ),
+        );
+      }
     const records = all.filter(canSee).map((r) => ({
       ...r,
+      filingGroups: filingGroups.get(r.id),
       reconciled:
         r.kind === 'Run' && rows.some((x) => x.kind === 'Reconcile' && x.fields.run === r.id),
       canReview: canReview(r),
@@ -1283,6 +1360,11 @@ export async function workforce(
         !rows.some((r) => r.kind === k && r.fields.letterRef === v.letterRef),
       'Check existing signature, letter and signer',
     );
+  if (k === 'PensionRoute' || k === 'PensionCode')
+    requireThat(
+      /^[a-zA-Z0-9_-]{1,40}$/.test(v.employerCode || v.pfaCode),
+      'Check employer or PFA code',
+    );
   if (k === 'SchemeId')
     requireThat(
       !rows.some(
@@ -1546,7 +1628,7 @@ export async function workforce(
           select: { id: true, nameI18n: true },
         });
         for (const [index, line] of run.lines.entries()) {
-          const month = run.fields.period || extra?.fields.period || hotel.today.slice(0,7);
+          const month = run.fields.period || extra?.fields.period || hotel.today.slice(0, 7);
           const contract = rows
             .filter(
               (r) =>

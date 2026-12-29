@@ -81,6 +81,22 @@ form(
   'Match the approved letter reference and recipient exactly. Retain the original signed document in secure storage.',
 );
 form(
+  'PensionRoute',
+  'PayPen draft export',
+  'QR Admin',
+  'admin',
+  'employerCode activation reference',
+  'Verify the employer code with PayPen. Live enables local draft exports only. No submission or payment occurs.',
+);
+form(
+  'PensionCode',
+  'Pension administrator mapping',
+  'QR Admin',
+  'admin',
+  'pfa pfaCode reference',
+  'Match the exact declaration PFA name to the current PayPen code. Preserve leading zeroes.',
+);
+form(
   'SchemeId',
   'Contribution identifiers',
   'Payroll',

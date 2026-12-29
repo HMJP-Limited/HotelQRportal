@@ -1,3 +1,6 @@
+import { ClockBridge } from './time-bridge.js';
+import { createHmac } from 'node:crypto';
+import { pensionDraft } from './annual.js';
 import { vi } from 'vitest';
 import { PayrollDispatcher } from './pay-dispatch.js';
 import { guides } from './guides.js';
@@ -133,6 +136,60 @@ it('separates employee records, approvals, previews, provider totals and self-se
     outlet: 'Bar',
     reference,
   });
+  const asset = {
+    employee,
+    assetType: 'Bed',
+    assetTag: 'B-1',
+    movement: 'Issue',
+    day: start,
+    reference,
+  };
+  await submit(a, b, 'Custody', asset);
+  await expect(create(a, 'Custody', asset)).rejects.toThrow();
+  await submit(a, b, 'Custody', { ...asset, movement: 'Return' });
+  await submit(pay, peer, 'SchemeId', {
+    employee,
+    fund: 'NHF',
+    memberId: 'N12345',
+    start,
+    reference,
+  });
+  await submit(admin, manager, 'ClockDevice', {
+    deviceCode: 'East',
+    outlet: 'Bar',
+    activation: 'Live',
+    reference,
+  });
+  const device = new ClockBridge(db, cipher);
+  const clockStamp = Date.now(),
+    key = 'x'.repeat(32);
+  vi.stubEnv('LADYLYNX_CLOCKS', JSON.stringify({ [propertyId]: { East: key } }));
+  const clockEvent = {
+    hotel: propertyId,
+    device: 'East',
+    timestamp: clockStamp,
+    eventId: 'evt1',
+    number: 'QA001',
+    arrival: '2026-01-03T07:00',
+    departure: '2026-01-03T09:00',
+    breakMinutes: 0,
+    outlet: 'Bar',
+  };
+  const signed = {
+    ...clockEvent,
+    signature: createHmac('sha256', key)
+      .update(JSON.stringify(Object.values(clockEvent)))
+      .digest('hex'),
+  };
+  await expect(device.receive({ ...signed, number: 'QA002' })).rejects.toThrow();
+  await expect(device.receive({ ...signed, template: 'forbidden' })).rejects.toThrow();
+  const logged = await device.receive(signed);
+  expect(logged.duplicate).toBe(false);
+  expect((await device.receive(signed)).duplicate).toBe(true);
+  await approve(b, logged.id);
+  await expect(device.receive(signed)).resolves.toMatchObject({ duplicate: true });
+  vi.unstubAllEnvs();
+
   const time = {
     employee,
     arrival: '2026-01-01T22:00',
@@ -263,7 +320,7 @@ it('separates employee records, approvals, previews, provider totals and self-se
   const data = board.records.find((x) => x.id === run)!.lines![0].details;
   expect(data.gross).toBe('127950.00');
   expect(data.recovery).toBe('1000.00');
-  expect(data.approvedMinutes).toBe('450');
+  expect(data.approvedMinutes).toBe(String(450 + 120));
   const providerLines = ['QA001', data.gross, data.deductions, data.net, data.employerCost].join(
     ',',
   );
@@ -470,6 +527,63 @@ it('separates employee records, approvals, previews, provider totals and self-se
     exports: 'Enabled',
     reference,
   });
+  expect((await fetchFile(pay, 'PAYESchedule', { id: run, group: 'Test' })).toString()).toContain(
+    'QA001',
+  );
+  await expect(fetchFile(pay, 'PAYESchedule', { id: run, group: 'Missing' })).rejects.toThrow();
+
+  await expect(fetchFile(pay, 'PensionDraft', { id: run })).rejects.toThrow();
+  const route = { employerCode: 'DEMO', activation: 'Live', reference };
+  const mapping = { pfa: 'Sample', pfaCode: '001', reference };
+  await submit(admin, manager, 'PensionRoute', route);
+  await submit(admin, manager, 'PensionCode', mapping);
+  await expect(fetchFile(worker, 'PensionDraft', { id: run })).rejects.toThrow();
+  const draftLine = {
+    period,
+    rsa: 'PEN123456789012',
+    staff: 'Test',
+    employee: 'Example',
+    pfa: 'Sample',
+    employeePension: '5.20',
+    employerPension: '7.80',
+  };
+  const routeRows = [
+    { id: 'one', kind: 'PensionRoute', fields: route },
+    { id: 'two', kind: 'PensionCode', fields: mapping },
+  ];
+  expect(
+    JSON.parse(Buffer.from(pensionDraft([draftLine], period, routeRows), 'base64').toString())
+      .data[0],
+  ).toMatchObject({ 'total_amt.(naira)': 13, pfa_code: '001' });
+  expect(() => pensionDraft([draftLine, draftLine], period, routeRows)).toThrow();
+
+  await expect(fetchFile(worker, 'FilingPack', { id: run })).rejects.toThrow();
+  expect(
+    (await PDFDocument.load(await fetchFile(pay, 'FilingPack', { id: run }))).getPageCount(),
+  ).toBe(6);
+  for (const form of [
+    'AnnualRegister',
+    'HealthSchedule',
+    'NHFSchedule',
+    'ITFSchedule',
+    'NSITFSchedule',
+    'PAYESchedule',
+    'PensionSchedule',
+    'RemittanceEvidence',
+    'SupplementRegister',
+  ]) {
+    await expect(fetchFile(worker, form, { id: run })).rejects.toThrow();
+    const file = (await fetchFile(pay, form, { id: run })).toString();
+    expect(file).toContain('period');
+    if (form === 'NHFSchedule') {
+      expect(file).toContain('N12345');
+      expect(file).not.toContain('PRIVATEQA');
+    }
+  }
+  expect(
+    (await PDFDocument.load(await fetchFile(worker, 'TaxStatement', { period }))).getPageCount(),
+  ).toBe(1);
+
   await expect(fetchFile(worker, 'CloseReport', { id: run })).rejects.toThrow();
   await expect(fetchFile(clerk, 'CloseReport', { id: run })).rejects.toThrow();
   expect(
@@ -707,10 +821,19 @@ it('separates employee records, approvals, previews, provider totals and self-se
         propertyId,
         name: 'QA',
         url: 'https://example.invalid',
-        events: ['transfer.cleared', 'ledger.posted'],
+        events: [
+          'transfer.disputed',
+          'transfer.cleared',
+          'ledger.posted',
+          'supplier.changed',
+          'device.changed',
+          'outlet.changed',
+        ],
         secretEncrypted: 'fixture',
       },
     });
+    await db.outlet.create({ data: { propertyId, type: 'restaurant', nameI18n: { en: 'Bar' } } });
+    expect(await db.webhookEvent.count({ where: { propertyId, type: 'outlet.changed' } })).toBe(1);
     await submit(clerk, reviewer, 'Disburse', order);
     await expect(create(clerk, 'Disburse', order)).rejects.toThrow();
     await expect(
@@ -745,10 +868,23 @@ it('separates employee records, approvals, previews, provider totals and self-se
     await service.tick(mock);
     await db.$executeRaw`update payroll_dispatch set due=now() where property_id=${propertyId}`;
     await Promise.all([service.tick(mock), service.tick(mock)]);
+    const costs = await db.$queryRaw<
+      { location: string }[]
+    >`select location from store_postings where property_id=${propertyId} and debit='Payroll expense'`;
+    expect(costs.length).toBeGreaterThan(0);
+    expect(costs.every((x) => x.location !== 'shared')).toBe(true);
     expect(sends).toBe(1);
     const state = await call(reviewer);
     expect(state).toMatchObject({ transfers: [{ status: 'cleared' }] });
     expect(JSON.stringify(state)).not.toContain(accountNo);
+    await db.$executeRaw`update payroll_dispatch set due=now() where property_id=${propertyId}`;
+    await service.tick(async () => {
+      throw Error('status check unavailable');
+    });
+    expect(await db.webhookEvent.count({ where: { propertyId, type: 'transfer.disputed' } })).toBe(
+      1,
+    );
+    expect(sends).toBe(1);
     const events = await db.webhookEvent.findMany({ where: { propertyId } });
     expect(events.filter((x) => x.type === 'transfer.cleared')).toHaveLength(1);
     expect(events.some((x) => x.type === 'ledger.posted')).toBe(true);

@@ -133,7 +133,7 @@ export class WebhookService {
         deliveries: { create: { subscriptionId: id, status: 'pending' } },
       },
     });
-    await this.log(actor, propertyId, 'webhook.test_queued', id, null, { eventId: event.id });
+    await this.log(actor, propertyId, 'webhook.test_queued', id, undefined, { eventId: event.id });
     return { eventId: event.id };
   }
   async replay(propertyId: string, deliveryId: string, actor: StaffUserData) {

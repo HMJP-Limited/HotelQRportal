@@ -1,6 +1,6 @@
 import { afterEach, it, expect, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { transact, credentials } from './pay-gateways.js';
+import { balance, transact, credentials } from './pay-gateways.js';
 afterEach(() => {
   vi.unstubAllEnvs();
 });
@@ -104,3 +104,45 @@ for (const gateway of ['Paystack', 'Monnify', 'Flutterwave', 'CoralPay'])
     expect(await transact('p', i, false, request)).toBe('attention');
     expect(posts).toBe(1);
   });
+it('isolates merchant aliases and verifies NGN wallet amounts', async () => {
+  const config = {
+    live: true,
+    secret: 'test-only-non-key',
+    apiKey: 'tester',
+    source: '0123456789',
+    limitMinor: 100000,
+  };
+  vi.stubEnv(
+    'LADYLYNX_PAYOUTS',
+    JSON.stringify({ qa: { 'Paystack@wages': config, Flutterwave: config, Monnify: config } }),
+  );
+  expect(() => credentials('qa', 'Paystack')).toThrow();
+  expect(() => credentials('other', 'Paystack', 'wages')).toThrow();
+  expect(
+    await balance('qa', 'Paystack', 'wages', async () =>
+      Response.json({ status: true, data: [{ balance: 301, currency: 'NGN' }] }),
+    ),
+  ).toBe(301);
+  expect(
+    await balance('qa', 'Flutterwave', 'primary', async () =>
+      Response.json({ status: 'success', data: { currency: 'NGN', available_balance: 3.01 } }),
+    ),
+  ).toBe(301);
+  expect(
+    await balance('qa', 'Monnify', 'primary', async () =>
+      Response.json({
+        requestSuccessful: true,
+        responseBody: {
+          accessToken: 'fixture',
+          accountNumber: config.source,
+          availableBalance: 3.01,
+        },
+      }),
+    ),
+  ).toBe(301);
+  await expect(
+    balance('qa', 'Flutterwave', 'primary', async () =>
+      Response.json({ status: 'success', data: { currency: 'USD', available_balance: 3.01 } }),
+    ),
+  ).rejects.toThrow();
+});

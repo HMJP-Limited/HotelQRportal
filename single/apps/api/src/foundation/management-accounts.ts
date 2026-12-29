@@ -202,7 +202,7 @@ async function post(
 export async function accrue(tx: Tx) {
   const plans = await tx.$queryRaw<
     { property_id: string; id: string; data: Data; period: string }[]
-  >`select h.property_id,h.id,h.data,to_char(now() at time zone p."timeZone",'YYYY-MM') period from hotel_controls h join properties p on p.id=h.property_id where p.status='active' and h.kind='AccrualPlan' and (now() at time zone p."timeZone")::date between (h.data->>'start')::date and (h.data->>'end')::date and not exists(select from hotel_controls x where x.property_id=h.property_id and x.kind='StopAccrual' and x.code=h.code) and not exists(select from store_postings e where e.property_id=h.property_id and e.event='management/'||h.id||'/'||to_char(now() at time zone p."timeZone",'YYYY-MM')) order by h.property_id,h.id limit 10`;
+  >`select h.property_id,h.id,h.data,to_char(now() at time zone p."timeZone",'YYYY-MM') period from hotel_controls h join properties p on p.id=h.property_id where p.status='active' and h.kind='AccrualPlan' and (now() at time zone p."timeZone")::date::text between h.data->>'start' and h.data->>'end' and not exists(select from store_periods22 z where z.property_id=h.property_id and z.opened_by is null and z.through_day>=(now() at time zone p."timeZone")::date) and not exists(select from hotel_controls x where x.property_id=h.property_id and x.kind='StopAccrual' and x.code=h.code) and not exists(select from store_postings e where e.property_id=h.property_id and e.event='management/'||h.id||'/'||to_char(now() at time zone p."timeZone",'YYYY-MM')) order by h.property_id,h.id limit 10`;
   for (const r of plans) {
     const p = r.property_id;
     await tx.$queryRaw`select 1 from pg_advisory_xact_lock(hashtextextended(${'hotel-controls/' + p},0))`;
