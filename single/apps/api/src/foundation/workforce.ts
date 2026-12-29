@@ -1,3 +1,6 @@
+import {randomInt} from 'node:crypto'
+import QRCode from 'qrcode'
+import {propose} from './rota.js'
 import {directory,personnelPDF} from './personnel.js'
 import { comparison, mapping, providerFile, obligations } from './compliance.js';
 import { csv } from './annual.js';
@@ -714,6 +717,19 @@ export async function workforce(
     };
   }
   const fromSelf = input?.kind === 'ApplyLeave';
+  if(input?.kind==='Station'){
+    const outlet=input.fields.outlet
+    permit(hr&&tools?.clock==='Enabled'&&policy?.timekeeping==='Enabled'&&rows.some(x=>x.kind==='Contract'&&x.fields.outlet===outlet))
+    const pin=String(randomInt(10000000,100000000))
+    await tx.$executeRaw`insert into workforce_station(property_id,issuer,outlet,digest,expires) values(${p},${who},${outlet},${digest(Buffer.from(pin))},now()+interval '2 minutes') on conflict(property_id,issuer) do update set outlet=excluded.outlet,digest=excluded.digest,expires=excluded.expires`
+    await audit('Create attendance station '+outlet)
+    return {pin,qr:await QRCode.toDataURL(pin)}
+  }
+  if(input?.kind==='GenerateRoster'){
+    permit(hr&&allowed('Duty'))
+    const f=input.fields
+    return {draft:propose(rows,f.start,f.end,f.outlet,f.open,f.close,f.breakMinutes,hotel.now)}
+  }
   if (input && fromSelf) {
     permit(me && allowed('ApplyLeave'));
     validate('ApplyLeave', input.fields);
@@ -722,6 +738,10 @@ export async function workforce(
   const fromClock = input?.kind === 'ClockOut';
   if (input && (input.kind === 'ClockIn' || fromClock)) {
     permit(me && rights.self);
+    const pin=input.fields.station
+    delete input.fields.station
+    const [station]=pin?await tx.$queryRaw<{outlet:string}[]>`select outlet from workforce_station where property_id=${p} and digest=${digest(Buffer.from(pin))} and expires>now()`:[]
+    if(pin)permit(station)
     if (!fromClock) {
       permit(clockAllowed);
       const work = rows
@@ -758,11 +778,12 @@ export async function workforce(
         }),
       );
       await tx.$executeRaw`insert into workforce_clock(property_id,employee,sealed) values(${p},${me.id},${sealed})`;
-      await audit('Clock in ' + input.id);
+      if(station)permit(work.fields.outlet===station.outlet)
+      await audit((station?'Kiosk check in ':'Clock in ')+input.id);
       return { ok: true };
     }
     requireThat(
-      current && !current.device && current.reference === input.fields.reference,
+      current && (!station||station.outlet===current.outlet)&& !current.device && current.reference === input.fields.reference,
       'Refresh your active shift',
     );
     await tx.$executeRaw`delete from workforce_clock where property_id=${p} and employee=${me.id}`;
@@ -898,6 +919,14 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if(hr){
+    sheets.push({area:'Attendance',title:'Approved daily register',rows:rows.filter(x=>x.kind==='Time').map(x=>({staff:employees.find(e=>e.id===x.fields.employee)?.fields.number??'',arrival:x.fields.arrival,departure:x.fields.departure,outlet:x.fields.outlet,minutes:String(interval(x.fields).minutes),source:x.author.startsWith('clock/')?'Terminal':'Staff'})).sort((a,b)=>b.arrival.localeCompare(a.arrival))})
+    sheets.push({area:'Attendance',title:'Terminal synchronisation',rows:[...new Set(rows.filter(x=>x.kind==='ClockDevice').map(x=>x.fields.deviceCode))].map(device=>{
+    const events=all.filter(x=>x.author==='clock/'+device&&x.kind==='PunchFile').sort((a,b)=>+b.created-+a.created)
+    const binding=rows.find(x=>x.kind==='ClockModel'&&x.fields.deviceCode===device)?.fields
+    return {device,model:binding?.terminalModel??'Unbound',binding:binding?.activation??'—',lastIntervalUTC:events[0]?.created.toISOString()??'None',pending:String(events.filter(x=>!x.decision).length),declined:String(events.filter(x=>x.decision==='Declined').length)}
+    })})
+    }
     if(hr)sheets.push(...directory(rows,hotel.today))
     if (admin || desk) {
       const queued = await tx.$queryRaw<
@@ -1020,7 +1049,7 @@ export async function workforce(
         area: 'Roster',
         title: 'Attendance follow-up',
         rows: rosterReport(rows, hotel.now)
-          .filter((d) => ['Late', 'Absent', 'Due'].includes(d.attendance))
+          .filter((d) => +d.earlyMinutes>0||['Late', 'Absent', 'Due'].includes(d.attendance))
           .map((d) => ({
             ...d,
             employee: employees.find((e) => e.id === d.employee)?.fields.number || '',

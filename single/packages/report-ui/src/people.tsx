@@ -1,4 +1,4 @@
-import {Batch} from './batch'
+import {Batch,Planner} from './batch'
 import { GuideLibrary } from './guides';
 import { useState, useEffect, Fragment, type FormEvent } from 'react';
 import { Users, RefreshCw, ChevronRight, ClipboardCheck, Search, LockKeyhole } from 'lucide-react';
@@ -691,6 +691,7 @@ export function People({
  await api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({kind:'BulkEntry',id:crypto.randomUUID(),fields:{batchType:f.kind,providerLines:JSON.stringify(rows)},reason:'Reviewed spreadsheet import'})})
  reset();notify('Batch submitted for independent review.')
  }}/>)}
+          {area==='Roster'&&forms.some(f=>f.kind==='Staffing')&&<Planner call={(kind,fields)=>api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),kind,fields,reason:'Staff scheduling'})})} post={async rows=>{await api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),kind:'BulkEntry',fields:{batchType:'Duty',providerLines:JSON.stringify(rows)},reason:'Proposed roster'})});reset();notify('Duties submitted for review.')}}/>}
           {state.sheets
             ?.filter((s) => s.area === area && s.rows.length)
             .map((s) => (
@@ -743,6 +744,7 @@ export function People({
                   <form onSubmit={(e) => submit(e, 'ClockOut')}>
                     <input type="hidden" name="reference" value={state.clock.reference} />
                     <input type="hidden" name="reason" value="Employee clock-out" />
+                    <label>Station PIN (optional)<input name="station" inputMode="numeric" pattern="[0-9]{8}" /></label>
                     <label>
                       Unpaid break in minutes
                       <input
@@ -771,6 +773,7 @@ export function People({
               ) : (
                 <form onSubmit={(e) => submit(e, 'ClockIn')}>
                   <input type="hidden" name="reason" value="Employee clock-in" />
+                    <label>Station PIN (optional)<input name="station" inputMode="numeric" pattern="[0-9]{8}" /></label>
                   <button disabled={busy} className="pp-primary">
                     Clock in
                   </button>

@@ -54,3 +54,15 @@ export function Batch({form,post}:{form:Form;post:(rows:Fields[])=>Promise<void>
  {error&&<p role="alert">{error}</p>}
  <button type="button" disabled={!lines.length||busy} onClick={submit}>Send {lines.length} for review</button></details>
 }
+export function Planner({call,post}:{call:(kind:string,fields:Fields)=>Promise<{pin:string;qr:string;draft:Fields[]}>;post:(rows:Fields[])=>Promise<void>}){
+ const [state,set]=useState<{pin:string;qr:string;draft:Fields[]}>(),[error,fail]=useState(''),[busy,wait]=useState(false)
+ return <details className="pp-batch"><summary>Generate a roster or display an attendance code</summary>
+ <p>Use daily staffing targets and approved contracts. Check coverage and rest periods before submitting. Staff can scan the QR with a phone and enter the displayed PIN while signed in.</p>
+ <form onSubmit={async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget)) as Fields;wait(true);fail('');try{set(await call(((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement).value,f))}catch(err){fail((err as Error).message)}finally{wait(false)}}} onChange={()=>set(undefined)}>
+ <label>Outlet<input required name="outlet"/></label><button disabled={busy} value="Station">New two-minute station PIN</button>
+ {state?.pin&&<figure><img src={state.qr} alt="Attendance PIN"/><figcaption>{state.pin}</figcaption></figure>}
+ <div className="pp-actions">{['start','end','open','close','breakMinutes'].map((k,i)=><label key={k}>{k}<input name={k} type={i<2?'date':i<4?'time':'number'} defaultValue={['','','08:00','16:00','0'][i]}/></label>)}</div>
+ <button disabled={busy} value="GenerateRoster">Preview duties</button></form>
+ {state?.draft&&<><table><thead><tr><th>Duty</th><th>Start</th><th>End</th></tr></thead><tbody>{state.draft.map(d=><tr key={d.reference}><td>{d.reference}</td><td>{d.arrival}</td><td>{d.departure}</td></tr>)}</tbody></table><button disabled={busy} onClick={async()=>{wait(true);try{await post(state.draft);set(undefined)}catch(err){fail((err as Error).message)}finally{wait(false)}}}>Submit proposed duties</button></>}
+ {error&&<p role="alert">{error}</p>}</details>
+}
