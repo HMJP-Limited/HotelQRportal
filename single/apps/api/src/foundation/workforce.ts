@@ -248,7 +248,7 @@ export async function workforce(
     (!settlementKinds.includes(k) || desk) &&
     (k !== 'ApplyLeave' || (!!me && policy?.leave === 'Enabled')) &&
     (k !== 'Supplement' || (tools?.offCycle === 'Enabled' && policy?.preview === 'Enabled')) &&
-    (k !== 'Document' || tools?.documents === 'Enabled') &&
+    (!['Document','FilingImage'].includes(k) || tools?.documents === 'Enabled') &&
     (k !== 'Correction' || tools?.corrections === 'Enabled') &&
     (!gates[k] || policy?.[gates[k]] === 'Enabled') &&
     (!['Exchange', 'Receipt'].includes(k) ||
@@ -718,6 +718,14 @@ export async function workforce(
     };
   }
   const fromSelf = input?.kind === 'ApplyLeave';
+  if(input?.kind==='FilingImageRead'){
+    const doc=all.find(x=>x.id===input!.fields.id&&x.kind==='FilingImage'&&x.decision!=='Declined')
+    permit(review&&doc&&tools?.documents==='Enabled')
+    const [file]=await tx.$queryRaw<{sealed:string}[]>`select sealed from workforce_scans where property_id=${p} and record_id=${doc.id}`
+    requireThat(file,'Missing receipt')
+    await audit('Read receipt '+doc.id)
+    return {content:crypto.decrypt(file.sealed)}
+  }
   if(input?.kind==='Estimate'){permit(pay&&allowed('Run'));await audit('Payroll simulation');return {estimate:estimate(rows,input.fields)}}
   if(input?.kind==='Station'){
     const outlet=input.fields.outlet
@@ -921,6 +929,19 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if((pay||review)&&tools?.exports==='Enabled'){
+      const monthly=reconciled.flatMap(run=>position(run,rows).liabilities.map(l=>({period:run.fields.period,...l})))
+      for(const scheme of ['PAYE','Pension','NHF','Health','NSITF','ITF','Group life']){
+       const register=monthly.filter(x=>x.creditor===scheme)
+       const calendar=obligations(rows,hotel.today).filter(x=>x.scheme.toLowerCase().includes(scheme.toLowerCase()))
+       const annual=[...new Set(register.map(x=>x.period.slice(0,4)))].sort().map(year=>{
+       const list=register.filter(x=>x.period.startsWith(year))
+       const sum=(k:'remaining'|'applied'|'due')=>money(list.reduce((s,x)=>s+amount(x[k]),0))
+       return {year,assessed:sum('due'),paid:sum('applied'),outstanding:sum('remaining')}
+       })
+       sheets.push({area:scheme,title:'Filing checklist · '+scheme,rows:calendar.length?calendar:[{scheme,authority:'Add an obligation in QR Admin',owner:'Unassigned',deadline:'—',status:'Setup required',route:'—',response:'—',receipt:'—',verified:'—',amount:'—'}]},{area:scheme,title:'Annual reconciliation · '+scheme,rows:annual},{area:scheme,title:'Monthly payment advice · '+scheme,rows:register.map(x=>({...x,ageMonths:+x.remaining?String((+hotel.today.slice(0,4)- +x.period.slice(0,4))*12+ +hotel.today.slice(5,7)- +x.period.slice(5,7)):'—'}))})
+      }
+    }
     if(pay||review)sheets.push({area:'Payroll',title:'Net pay changes and exceptions',rows:changes(reconciled)})
     if(hr){
     sheets.push({area:'Attendance',title:'Approved daily register',rows:rows.filter(x=>x.kind==='Time').map(x=>({staff:employees.find(e=>e.id===x.fields.employee)?.fields.number??'',arrival:x.fields.arrival,departure:x.fields.departure,outlet:x.fields.outlet,minutes:String(interval(x.fields).minutes),source:x.author.startsWith('clock/')?'Terminal':'Staff'})).sort((a,b)=>b.arrival.localeCompare(a.arrival))})
@@ -1414,7 +1435,7 @@ export async function workforce(
   if (deciding) {
     permit(target && canReview(target));
     if (input.kind === 'Decline') {
-      if (target.kind === 'Document' || target.kind === 'Guide')
+      if (target.kind==='FilingImage'||target.kind === 'Document' || target.kind === 'Guide')
         await tx.$executeRaw`delete from workforce_scans where property_id=${p} and record_id=${target.id}`;
       await tx.$executeRaw`update workforce_records set decision='Declined',reason=${crypto.encrypt(input.reason)},reviewer=${who},decided=clock_timestamp() where property_id=${p} and id=${target.id}`;
       await audit('Decline ' + target.id);
@@ -2454,6 +2475,7 @@ export async function workforce(
       ),
       'Overlapping exception',
     );
+  if(k==='FilingImage')requireThat(tools?.documents==='Enabled'&&(deciding||input.scan)&&v.day<=hotel.today&&rows.some(x=>x.kind==='Calendar'&&x.id===v.calendar),'Check date, obligation and receipt page')
   if (k === 'Filing') {
     unique('calendar');
     const response = rows.find(
@@ -2536,7 +2558,7 @@ export async function workforce(
   } else {
     const sealed = crypto.encrypt(JSON.stringify({ fields: v, reason: input.reason, lines }));
     await tx.$executeRaw`insert into workforce_records(property_id,id,author,kind,sealed) values(${p},${input.id},${who},${k},${sealed})`;
-    if (k === 'Document' || k === 'Guide') {
+    if (k==='FilingImage'||k === 'Document' || k === 'Guide') {
       const page = crypto.encrypt(await cleanScan(input.scan!));
       await tx.$executeRaw`insert into workforce_scans(property_id,record_id,sealed) values(${p},${input.id},${page})`;
     }

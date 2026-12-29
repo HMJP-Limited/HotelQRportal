@@ -1,3 +1,4 @@
+import {sheetDownload} from './spreadsheet'
 import {Batch,Planner,Estimate} from './batch'
 import { GuideLibrary } from './guides';
 import { useState, useEffect, Fragment, type FormEvent } from 'react';
@@ -448,7 +449,7 @@ export function People({
               kind === 'Slip' ||
               kind === 'CloseReport'
             ? ['application/pdf', 'pdf']
-            : kind === 'Scan' || kind === 'GuideImage'
+            : kind==='FilingImageRead'||kind === 'Scan' || kind === 'GuideImage'
               ? ['image/jpeg', 'jpg']
               : ['text/csv', 'csv'];
       const bytes = Uint8Array.from(atob(content), (c) => c.charCodeAt(0));
@@ -698,10 +699,10 @@ export function People({
             .map((s) => (
               <div key={s.title} className="pp-scroll">
                 <table>
-                  <caption>{s.title}</caption>
+                  <caption>{s.title} {state.canExport&&['PAYE','Pension','NHF','Health','NSITF','ITF','Group life','Compliance','Payroll'].includes(area)&&(['xlsx','csv'] as const).map(format=><button key={format} type="button" onClick={()=>sheetDownload(s.title,s.rows,format)}>{format.toUpperCase()}</button>)}</caption>
                   <thead>
                     <tr>
-                      {Object.keys(s.rows[0]).map((k) => (
+                      {Object.keys(s.rows[0]!).map((k) => (
                         <th key={k}>{label(k)}</th>
                       ))}
                     </tr>
@@ -709,7 +710,7 @@ export function People({
                   <tbody>
                     {s.rows.map((r, i) => (
                       <tr key={i}>
-                        {Object.keys(s.rows[0]).map((k) => (
+                        {Object.keys(s.rows[0]!).map((k) => (
                           <td key={k}>{r[k]}</td>
                         ))}
                       </tr>
@@ -933,7 +934,7 @@ export function People({
                 <caption>Training acknowledgements</caption>
                 <thead>
                   <tr>
-                    {Object.keys(state.training[0]).map((k) => (
+                    {Object.keys(state.training[0]!).map((k) => (
                       <th key={k}>{label(k)}</th>
                     ))}
                   </tr>
@@ -956,7 +957,7 @@ export function People({
                 <caption>Bank transfers · Refresh to check progress</caption>
                 <thead>
                   <tr>
-                    {Object.keys(state.transfers[0]).map((k) => (
+                    {Object.keys(state.transfers[0]!).map((k) => (
                       <th key={k}>{label(k)}</th>
                     ))}
                   </tr>
@@ -979,7 +980,7 @@ export function People({
                 <caption>Review and readiness</caption>
                 <thead>
                   <tr>
-                    {Object.keys(state.alerts[0]).map((k) => (
+                    {Object.keys(state.alerts[0]!).map((k) => (
                       <th key={k}>{label(k)}</th>
                     ))}
                   </tr>
@@ -1002,7 +1003,7 @@ export function People({
                 <caption>Scheduled recoveries</caption>
                 <thead>
                   <tr>
-                    {Object.keys(state.plans[0]).map((k) => (
+                    {Object.keys(state.plans[0]!).map((k) => (
                       <th key={k}>{label(k)}</th>
                     ))}
                   </tr>
@@ -1026,7 +1027,7 @@ export function People({
                 <caption>Labour productivity</caption>
                 <thead>
                   <tr>
-                    {Object.keys(state.productivity[0]).map((k) => (
+                    {Object.keys(state.productivity[0]!).map((k) => (
                       <th key={k}>{label(k)}</th>
                     ))}
                   </tr>
@@ -1049,7 +1050,7 @@ export function People({
               <table>
                 <thead>
                   <tr>
-                    {Object.keys(state.roster[0]).map((k) => (
+                    {Object.keys(state.roster[0]!).map((k) => (
                       <th key={k}>{label(k)}</th>
                     ))}
                   </tr>
@@ -1118,7 +1119,7 @@ export function People({
                     }
                   />
                 ))}
-                {(edit === 'Document' || edit === 'Guide') && (
+                {(edit==='FilingImage'||edit === 'Document' || edit === 'Guide') && (
                   <label>
                     Scan
                     <input required type="file" name="scan" accept="image/jpeg,image/png" />
@@ -1210,6 +1211,7 @@ export function People({
                             </button>
                           )}
                           {state.canReadScan&&r.kind==='Employee'&&r.decision==='Approved'&&<><button disabled={busy} onClick={()=>download('PersonnelPDF',{id:r.id})}>Personnel file PDF</button><button disabled={busy} onClick={()=>download('StaffCard',{id:r.id})}>Staff ID card</button></>}
+                          {r.kind==='FilingImage'&&r.decision!=='Declined'&&<button disabled={busy} onClick={()=>download('FilingImageRead',{id:r.id})}>View receipt page</button>}
                           <Breakdown item={r} />
                           {r.kind === 'Guide' && r.decision !== 'Declined' && (
                             <button
