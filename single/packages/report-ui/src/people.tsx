@@ -1005,6 +1005,14 @@ export function People({
                                 Download confidential scan
                               </button>
                             )}
+                          {r.kind === 'Exchange' && r.decision === 'Approved' && (
+                            <button
+                              disabled={busy}
+                              onClick={() => download('BatchCSV', { id: r.id })}
+                            >
+                              Download reviewed CSV
+                            </button>
+                          )}
                           {state.canExport && r.reconciled && (
                             <div className="pp-actions">
                               {['Register', 'Journal', 'Liabilities'].map((k) => (

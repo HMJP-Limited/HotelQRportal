@@ -139,6 +139,31 @@ form(
   'Hotel revenue in NGN and output units such as occupied room nights for the month. Compare with reconciled employer costs including supplements.',
 );
 
+form(
+  'ExchangePolicy',
+  'Exchange settings',
+  'QR Admin',
+  'admin',
+  'exchange bankPartner ledgerPartner authorityPartner accounts reference',
+  'Set processor names and ten comma-separated account codes in Journal order from Salary expense through Other deductions. Files are for independent validation only.',
+);
+form(
+  'Exchange',
+  'Prepare exchange file',
+  'Settlement',
+  'treasury',
+  'run channel reference',
+  'Prepare a reviewed batch from reconciled monthly payroll. Only verified unpaid beneficiaries are included in bank files. Download after independent review. No automatic transmission.',
+);
+form(
+  'Receipt',
+  'Provider response',
+  'Settlement',
+  'treasury',
+  'batchRef processorResult reference',
+  'Cite the original batch reference and provider response evidence. Rejections permit a replacement batch. Record individual outcomes separately before close.',
+);
+
 const modes = ['Unresolved', 'Enabled', 'Exempt', 'External'];
 const features = [
   'recruitment',
@@ -549,6 +574,9 @@ const choices: Record<string, string[]> = {
     'Qualification',
     'Reference',
   ],
+  exchange: ['Disabled', 'Enabled'],
+  channel: ['Bank', 'Ledger', 'Statutory'],
+  processorResult: ['Accepted', 'Rejected'],
   treatment: ['Arrears', 'Recovery'],
   returned: ['Returned', 'None issued'],
   accessClosed: ['Confirmed', 'No account'],

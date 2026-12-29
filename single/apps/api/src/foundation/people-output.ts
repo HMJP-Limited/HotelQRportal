@@ -45,7 +45,7 @@ export function accumulate(statements: Data[]) {
     })
     .reverse();
 }
-export async function privateSlip(x: Data) {
+export async function privateSlip(x: Data, closed = false) {
   const pdf = await PDFDocument.create();
   const page = pdf.addPage([595, 842]);
   const normal = await pdf.embedFont(StandardFonts.Helvetica),
@@ -61,7 +61,13 @@ export async function privateSlip(x: Data) {
       color: rgb(0.07, 0.2, 0.28),
     });
   };
-  text('PRIVATE   /   PAYROLL PREVIEW', 40, 790, 12, true);
+  text(
+    closed ? 'LadyLynx POS   /   FINAL PILOT PAYSLIP' : 'PRIVATE   /   PAYROLL PREVIEW',
+    40,
+    790,
+    12,
+    true,
+  );
   text(x.period, 555, 790, 13, true, true);
   text('Staff number  ' + x.number, 40, 756, 16, true);
   text('NGN', 555, 756, 12, true, true);
@@ -79,7 +85,7 @@ export async function privateSlip(x: Data) {
     ['Health', 'health'],
     ['Other deductions', 'recovery'],
     ['Total deductions', 'deductions'],
-    ['Estimated net', 'net'],
+    [closed ? 'Closed monthly net' : 'Estimated net', 'net'],
     ['Reconciled monthly previews this year', ''],
     ['Gross', 'ytdGross'],
     ['PAYE', 'ytdPaye'],

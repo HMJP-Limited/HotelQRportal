@@ -460,6 +460,23 @@ it('separates employee records, approvals, previews, provider totals and self-se
   expect(
     (await PDFDocument.load(await fetchFile(reviewer, 'CloseReport', { id: run }))).getPageCount(),
   ).toBe(1);
+  await submit(admin, manager, 'ExchangePolicy', {
+    exchange: 'Enabled',
+    bankPartner: 'Bank',
+    ledgerPartner: 'Books',
+    authorityPartner: 'Bureau',
+    accounts: 'A,B,C,D,E,F,G,H,I,J',
+    reference,
+  });
+  const request = { run, reference: 'EXP01', channel: 'Ledger' };
+  const batch = await create(clerk, 'Exchange', request);
+  await approve(reviewer, batch);
+  expect((await fetchFile(clerk, 'BatchCSV', { id: batch })).toString()).toContain('Books,EXP01');
+  await expect(fetchFile(worker, 'BatchCSV', { id: batch })).rejects.toThrow();
+  await expect(create(clerk, 'Exchange', { ...request, channel: 'Bank' })).rejects.toThrow();
+  await submit(clerk, reviewer, 'Receipt', { batchRef: 'EXP01', reference, processorResult: 'Accepted' });
+  await expect(fetchFile(clerk, 'BatchCSV', { id: batch })).rejects.toThrow();
+
   await expect(fetchFile(worker, 'Journal', { id: run })).rejects.toThrow();
   expect((await fetchFile(pay, 'Journal', { id: run })).toString()).toContain('Net payable');
   expect((await fetchFile(reviewer, 'Liabilities', { id: run })).toString()).toContain(

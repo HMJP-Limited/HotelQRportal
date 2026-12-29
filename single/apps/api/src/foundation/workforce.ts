@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   checkSettlement,
   position,
@@ -22,6 +23,7 @@ import { forms, descriptor, validate } from './workforce-forms.js';
 import { repayments, money, interval, payslip, type Entry } from './pay-engine.js';
 import type { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
+const digest = (file: Buffer) => createHash('sha256').update(file).digest('hex');
 type Snapshot = { employee: string; number: string; details: Data };
 type RecordRow = Entry & {
   author: string;
@@ -169,6 +171,7 @@ export async function workforce(
   const policy = rows
     .filter((x) => x.kind === 'Policy' && x.fields.start <= hotel.today)
     .sort((a, b) => b.fields.start.localeCompare(a.fields.start))[0]?.fields;
+  const exchange = rows.find((r) => r.kind === 'ExchangePolicy')?.fields;
   const tools = rows.find((r) => r.kind === 'Tools')?.fields;
   const settlementPolicy = rows.find((x) => x.kind === 'SettlementPolicy')?.fields;
   const desk = settlementPolicy?.settlementDesk === 'Enabled' && (review || treasury);
@@ -197,11 +200,14 @@ export async function workforce(
     (k !== 'Document' || tools?.documents === 'Enabled') &&
     (k !== 'Correction' || tools?.corrections === 'Enabled') &&
     (!gates[k] || policy?.[gates[k]] === 'Enabled') &&
+    (!['Exchange', 'Receipt'].includes(k) ||
+      (desk && exchange?.exchange === 'Enabled' && tools?.exports === 'Enabled')) &&
     (k !== 'Grant' || owner);
   const teamScope = (v: Data) => hr || team.some((x) => x.id === v.employee);
   const canSee = (r: RecordRow) => {
     const k = r.kind;
     if (settlementKinds.includes(k)) return review || (treasury && k !== 'PayrollClose');
+    if (['Exchange', 'Receipt'].includes(k)) return review || treasury;
     if (k === 'Departure') return hr || admin;
     if (k === 'Tools') return admin;
     if (k === 'Document') return hr;
@@ -233,6 +239,7 @@ export async function workforce(
     )
       return false;
     if (settlementKinds.includes(r.kind)) return review && !treasury;
+    if (['Exchange', 'Receipt'].includes(r.kind)) return review && !treasury;
     if (r.kind === 'Departure') return admin;
     if (r.kind === 'Request') return hr;
     if (r.kind === 'Grant') return admin;
@@ -262,6 +269,80 @@ export async function workforce(
         : [],
     );
 
+  const fileFor = (v: Data) => {
+    const run = reconciled.find((x) => x.id === v.run);
+    requireThat(
+      exchange?.exchange === 'Enabled' && desk && tools?.exports === 'Enabled' && run?.lines,
+      'Check approved processor, exports, access and reconciliation',
+    );
+    const period = run.fields.period;
+    const partner = exchange[v.channel.toLowerCase() + 'Partner'];
+    const lines = [...run.lines].sort((a, b) => a.number.localeCompare(b.number));
+    let data: string;
+    if (v.channel === 'Bank') {
+      requireThat(
+        !rows.some((x) => x.kind === 'PayrollClose' && x.fields.run === run.id),
+        'Month closed',
+      );
+      const unpaid = lines.filter(
+        (l) =>
+          +l.details.net > 0 &&
+          !all.some(
+            (x) =>
+              x.kind === 'Payment' &&
+              x.fields.run === run.id &&
+              x.fields.employee === l.employee &&
+              x.decision !== 'Declined' &&
+              (!x.decision || outcome(x, rows) !== 'Rejected'),
+          ),
+      );
+      requireThat(unpaid.length, 'No unpaid staff');
+      data =
+        'Month,Employee,Verified suffix,Net NGN\r\n' +
+        unpaid
+          .map((l) => {
+            const b = rows.find(
+              (x) => x.kind === 'Bank' && x.fields.employee === l.employee,
+            )?.fields;
+            requireThat(b && b.verifiedThrough >= hotel.today, 'Renew bank verification');
+            return [period, l.number, 'ending ' + b.lastFour, l.details.net].join(',');
+          })
+          .join('\r\n') +
+        '\r\n';
+    } else {
+      data = Buffer.from(
+        payrollCsv(v.channel === 'Ledger' ? 'Journal' : 'Liabilities', period, lines),
+        'base64',
+      ).toString();
+      if (v.channel === 'Ledger') {
+        const codes = exchange.accounts.split(',');
+        data =
+          data
+            .trimEnd()
+            .split('\r\n')
+            .map((line, i) => line + ',' + (i ? codes[i - 1] : 'GL code'))
+            .join('\r\n') + '\r\n';
+      }
+    }
+    return Buffer.from(
+      data
+        .trimEnd()
+        .split('\r\n')
+        .map((line, i) => line + ',' + (i ? partner + ',' + v.reference : 'Processor,Batch'))
+        .join('\r\n') + '\r\n',
+    );
+  };
+  if (input?.kind === 'BatchCSV') {
+    const batch = rows.find((x) => x.id === input!.fields.id && x.kind === 'Exchange');
+    permit(
+      batch &&
+        !rows.some((x) => x.kind === 'Receipt' && x.fields.batchRef === batch.fields.reference),
+    );
+    const file = fileFor(batch.fields);
+    requireThat(digest(file) === batch.fields.digest, 'Batch changed. Recheck before use');
+    await audit('Export batch ' + batch.id);
+    return { content: file.toString('base64') };
+  }
   if (input?.kind === 'LetterPDF') {
     permit(hr);
     const letter = rows.find((x) => x.kind === 'Letter' && x.id === input!.fields.id);
@@ -285,7 +366,12 @@ export async function workforce(
     const slip = personal().find((x) => x.period === input!.fields.period);
     permit(slip && rights.self);
     await audit('Private statement ' + slip.period);
-    return { content: await privateSlip(slip) };
+    const closed = reconciled.some(
+      (r) =>
+        r.fields.period === slip.period &&
+        rows.some((c) => c.kind === 'PayrollClose' && c.fields.run === r.id),
+    );
+    return { content: await privateSlip(slip, closed) };
   }
   if (input && ['Journal', 'Register', 'Liabilities'].includes(input.kind)) {
     permit((pay || review) && tools?.exports === 'Enabled');
@@ -740,7 +826,51 @@ export async function workforce(
   // Legacy requests are correspondence only. Only a Leave ledger approval debits credits.
   if (deciding && k === 'Request' && v.requestType === 'Leave') {
     requireThat(policy?.leave === 'Enabled', 'Leave requests are disabled');
+  } else if (k === 'Exchange' && deciding) {
+    const copy = { ...v };
+    delete copy.digest;
+    validate(k, copy);
   } else validate(k, v);
+  if (k === 'ExchangePolicy')
+    requireThat(
+      [v.bankPartner, v.ledgerPartner, v.authorityPartner, ...v.accounts.split(',')].every((s) =>
+        /^[A-Za-z0-9][A-Za-z0-9 ._-]*$/.test(s),
+      ) && v.accounts.split(',').length === 10,
+      'Check provider names and ten account codes',
+    );
+  if (k === 'Exchange') {
+    requireThat(
+      /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(v.reference) &&
+        !rows.some(
+          (x) =>
+            x.kind === 'Exchange' &&
+            (x.fields.reference === v.reference ||
+              (x.fields.run === v.run &&
+                x.fields.channel === v.channel &&
+                !rows.some(
+                  (t) =>
+                    t.kind === 'Receipt' &&
+                    t.fields.batchRef === x.fields.reference &&
+                    t.fields.processorResult === 'Rejected',
+                ))),
+        ),
+      'Use a unique batch code and resolve existing batches',
+    );
+    const hash = digest(fileFor(v));
+    if (deciding) requireThat(hash === v.digest, 'Batch changed');
+    else v.digest = hash;
+  }
+  if (k === 'Receipt')
+    requireThat(
+      rows.some((x) => x.kind === 'Exchange' && x.fields.reference === v.batchRef) &&
+        !rows.some(
+          (x) =>
+            x.kind === 'Receipt' &&
+            (x.fields.reference === v.reference || x.fields.batchRef === v.batchRef),
+        ),
+      'Check batch and receipt references',
+    );
+
   if (k === 'SettlementPolicy')
     requireThat(
       v.settlementDesk === 'Enabled' || v.certificates === 'Disabled',
