@@ -1,3 +1,4 @@
+import {outcomes} from './treasury-rehearsal.js'
 import { devices } from './clock-punch.js';
 import { providers, columns } from './compliance.js';
 import { creditors } from './payroll-settlement.js';
@@ -795,6 +796,7 @@ const toggle: Record<string, string[]> = Object.fromEntries(
   features.map((k) => [k, ['Disabled', 'Enabled']]),
 );
 const choices: Record<string, string[]> = {
+  scenario:outcomes,
   unpaidRule:['Review only','Prorate'],
   provider: providers,
   terminalModel: [...devices],
@@ -1021,3 +1023,4 @@ form('QualificationRecord','Professional qualifications','People','hr','employee
 form('ProbationReview','Probation and confirmation','People','hr','employee day deadline outcomeNote owner reference','Record the decision and follow-up deadline. Issue a confirmation letter separately.')
 form('StepPolicy','Annual grade progression','QR Admin','admin','grade start end percent unpaidRule reference','Apply a simple annual increase to grade components on the anniversary of the contract. Overrides remain fixed. Prorate excludes approved unpaid leave days. Schedule future terms only.')
 form('FilingImage','Upload authority acknowledgement','Compliance','review','calendar day reference','Attach a redacted receipt or certificate page. Record the filing evidence separately after independent verification.')
+form('Rehearsal','Simulate a transfer batch','Settlement','treasury','run gateway scenario value budget reference','Rehearsal only. Enter simulated wallet balance as Value and batch limit as Budget. No instructions, credentials, webhook calls or ledger postings are created.')

@@ -1,3 +1,4 @@
+import {rehearsal} from './treasury-rehearsal.js'
 import {changes,estimate} from './payroll-lab.js'
 import {randomInt} from 'node:crypto'
 import QRCode from 'qrcode'
@@ -245,7 +246,7 @@ export async function workforce(
   const allowed = (k: string) =>
     Object.hasOwn(forms, k) &&
     rights[forms[k].duty] &&
-    (!settlementKinds.includes(k) || desk) &&
+    (!settlementKinds.includes(k) || desk) && (k!=='Rehearsal'||desk) &&
     (k !== 'ApplyLeave' || (!!me && policy?.leave === 'Enabled')) &&
     (k !== 'Supplement' || (tools?.offCycle === 'Enabled' && policy?.preview === 'Enabled')) &&
     (!['Document','FilingImage'].includes(k) || tools?.documents === 'Enabled') &&
@@ -257,7 +258,7 @@ export async function workforce(
   const teamScope = (v: Data) => hr || team.some((x) => x.id === v.employee);
   const canSee = (r: RecordRow) => {
     const k = r.kind;
-    if (settlementKinds.includes(k)) return review || (treasury && k !== 'PayrollClose');
+    if(k==='Rehearsal')return review||treasury; if (settlementKinds.includes(k)) return review || (treasury && k !== 'PayrollClose');
     if (['Exchange', 'Receipt'].includes(k)) return review || treasury;
     if (k === 'Departure') return hr || admin;
     if (k === 'Tools') return admin;
@@ -301,7 +302,7 @@ export async function workforce(
       mine.some((a) => a.assignment === v.assignment)
     )
       return false;
-    if (settlementKinds.includes(r.kind)) return review && !treasury;
+    if(r.kind==='Rehearsal')return review; if (settlementKinds.includes(r.kind)) return review && !treasury;
     if (['Exchange', 'Receipt'].includes(r.kind)) return review && !treasury;
     if (r.kind === 'Departure') return admin;
     if (r.kind === 'Request') return hr;
@@ -718,6 +719,15 @@ export async function workforce(
     };
   }
   const fromSelf = input?.kind === 'ApplyLeave';
+  const dryRun=(v:Data)=>{
+   const run=reconciled.find(x=>x.id===v.run)
+   requireThat(run?.lines,'Reconcile payroll before testing')
+   const ready=new Set(run.lines.filter(l=>['Bank','Destination'].every(kind=>{
+     const proof=rows.find(x=>x.kind===kind&&x.fields.employee===l.employee&&(kind==='Bank'||x.fields.gateway===v.gateway))
+     return proof&&proof.fields.verifiedThrough>=hotel.today
+   })).map(l=>l.employee))
+   return rehearsal(v,run.lines,ready)
+  }
   if(input?.kind==='FilingImageRead'){
     const doc=all.find(x=>x.id===input!.fields.id&&x.kind==='FilingImage'&&x.decision!=='Declined')
     permit(review&&doc&&tools?.documents==='Enabled')
@@ -929,6 +939,7 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if(desk)sheets.push({area:'Settlement',title:'Rehearsals · current beneficiary checks · no funds sent',rows:rows.filter(r=>r.kind==='Rehearsal').slice(0,10).flatMap(r=>dryRun(r.fields))})
     if((pay||review)&&tools?.exports==='Enabled'){
       const monthly=reconciled.flatMap(run=>position(run,rows).liabilities.map(l=>({period:run.fields.period,...l})))
       for(const scheme of ['PAYE','Pension','NHF','Health','NSITF','ITF','Group life']){
@@ -1464,6 +1475,7 @@ export async function workforce(
     delete copy.merchant;
     validate(k, copy);
   } else validate(k, v);
+  if(k==='Rehearsal'){permit(desk);dryRun(v)}
   if (k === 'ClockModel') {
     requireThat(
       rows.some((x) => x.kind === 'ClockDevice' && x.fields.deviceCode === v.deviceCode),
