@@ -1,3 +1,4 @@
+import {operations} from './hospitality.js'
 import {rehearsal} from './treasury-rehearsal.js'
 import {changes,estimate} from './payroll-lab.js'
 import {randomInt} from 'node:crypto'
@@ -939,6 +940,7 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if(hr)sheets.push(...operations(rows,hotel.today))
     if(desk)sheets.push({area:'Settlement',title:'Rehearsals · current beneficiary checks · no funds sent',rows:rows.filter(r=>r.kind==='Rehearsal').slice(0,10).flatMap(r=>dryRun(r.fields))})
     if((pay||review)&&tools?.exports==='Enabled'){
       const monthly=reconciled.flatMap(run=>position(run,rows).liabilities.map(l=>({period:run.fields.period,...l})))
@@ -2137,6 +2139,19 @@ export async function workforce(
     unique('start');
   }
   if(k==='StepPolicy')requireThat(v.start>hotel.today&&v.end>=v.start&&amount(v.percent)<=10000&&rows.some(x=>x.kind==='Grade'&&x.fields.code===v.grade)&&!same.some(x=>x.grade===v.grade&&x.start<=v.end&&x.end>=v.start),'Use a future non-overlapping grade period and 0 to 100 percent')
+  if(k==='HotelOutput'){
+    requireThat(/^\d{1,8}$/.test(v.goalUnits)&&+v.goalUnits>0&&amount(v.percent)<=10000,'Check target and commission percentage')
+    unique('employee','period','outlet','measure')
+  }
+  if(k==='ServiceLog'){
+    unique('reference')
+    requireThat(+v.units>0,'Enter a positive quantity')
+    if(v.serviceAction==='Laundry returned')requireThat(same.filter(x=>x.employee===v.employee&&x.day<=v.day).reduce((s,x)=>s+(x.serviceAction==='Laundry sent'?+x.units:x.serviceAction==='Laundry returned'?-Number(x.units):0),0)>=+v.units,'Return only items held')
+  }
+  if(k==='LossCase'){
+    const prev=same.find(x=>x.caseRef===v.caseRef)
+    requireThat(v.deadline>=v.day&&v.day<=hotel.today&&(prev?['Open','Investigating'].includes(prev.investigation)&&v.investigation!=='Open'&&['employee','lossType','outlet','value','day'].every(key=>prev[key]===v[key]):v.investigation==='Open'),'Check case history, outcome and dates')
+  }
   if (k === 'Grade') unique('code', 'start');
   if (k === 'Policy')
     requireThat(

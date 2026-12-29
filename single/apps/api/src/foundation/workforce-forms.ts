@@ -796,6 +796,7 @@ const toggle: Record<string, string[]> = Object.fromEntries(
   features.map((k) => [k, ['Disabled', 'Enabled']]),
 );
 const choices: Record<string, string[]> = {
+  measure:['Rooms serviced','Occupied room nights','Kitchen covers','Restaurant covers','Sales orders'],serviceAction:['Staff meal','Laundry sent','Laundry returned','Uniform cleaning','Recognition','Staff consumption'],lossType:['Stock shortage','Till shortage','Till overage','Breakage','Damage'],investigation:['Open','Investigating','Cleared','Referred'],
   scenario:outcomes,
   unpaidRule:['Review only','Prorate'],
   provider: providers,
@@ -1024,3 +1025,6 @@ form('ProbationReview','Probation and confirmation','People','hr','employee day 
 form('StepPolicy','Annual grade progression','QR Admin','admin','grade start end percent unpaidRule reference','Apply a simple annual increase to grade components on the anniversary of the contract. Overrides remain fixed. Prorate excludes approved unpaid leave days. Schedule future terms only.')
 form('FilingImage','Upload authority acknowledgement','Compliance','review','calendar day reference','Attach a redacted receipt or certificate page. Record the filing evidence separately after independent verification.')
 form('Rehearsal','Simulate a transfer batch','Settlement','treasury','run gateway scenario value budget reference','Rehearsal only. Enter simulated wallet balance as Value and batch limit as Budget. No instructions, credentials, webhook calls or ledger postings are created.')
+form('HotelOutput','Outlet output and targets','Hospitality','hr','employee outlet period measure units goalUnits value budget percent reference','Enter actual units, target units, revenue, sales target and commission percentage on sales above target. This calculates a proposal only.')
+form('ServiceLog','Meals, laundry and recognition','Hospitality','hr','employee outlet day serviceAction units value reference','Record quantity, internal value and evidence. This does not deduct pay or issue stock.')
+form('LossCase','Investigate a variance','Hospitality','hr','employee outlet day lossType caseRef value owner deadline investigation reference','Use a stable case reference from opening through closure. No financial recovery or disciplinary action is automatic.')
