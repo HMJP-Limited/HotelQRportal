@@ -50,6 +50,7 @@ const gates: Data = {
   Applicant: 'recruitment',
   Development: 'training',
   Incident: 'cases',
+  AttendanceCase: 'timekeeping',
   Time: 'timekeeping',
   Leave: 'leave',
   Balance: 'leave',
@@ -658,7 +659,7 @@ export async function workforce(
     const options = (k: string, key: string) => {
       if (key === 'dutyRef' || key === 'secondDuty')
         return duties(rows)
-          .filter((d) => d.arrival > hotel.now)
+          .filter((d) => (k === 'AttendanceCase' ? d.arrival <= hotel.now : d.arrival > hotel.now))
           .map((d) => [d.reference, d.reference + ' · ' + d.arrival + ' · ' + d.outlet]);
       if (key === 'vacancy')
         return rows
@@ -860,6 +861,20 @@ export async function workforce(
         rows: due,
       });
     }
+    if (hr && policy?.timekeeping === 'Enabled')
+      sheets.push({
+        area: 'Roster',
+        title: 'Attendance follow-up',
+        rows: rosterReport(rows, hotel.now)
+          .filter((d) => ['Late', 'Absent', 'Due'].includes(d.attendance))
+          .map((d) => ({
+            ...d,
+            employee: employees.find((e) => e.id === d.employee)?.fields.number || '',
+            disposition:
+              rows.find((r) => r.kind === 'AttendanceCase' && r.fields.dutyRef === d.duty)?.fields
+                .disposition || 'Open',
+          })),
+      });
     const records = all.filter(canSee).map((r) => ({
       ...r,
       reconciled:
@@ -1545,12 +1560,31 @@ export async function workforce(
       }
     } else v.pair = pair;
   }
+  if (k === 'ClockDevice')
+    requireThat(
+      [v.deviceCode, v.outlet].every((x) => /^[a-zA-Z0-9_-]{1,40}$/.test(x)),
+      'Check device and outlet codes',
+    );
+  if (k === 'AttendanceCase')
+    requireThat(
+      hr &&
+        rosterReport(rows, hotel.now).some(
+          (d) => d.duty === v.dutyRef && d.employee !== me?.id && d.arrival <= hotel.now,
+        ),
+      'Check duty and independent reviewer',
+    );
   if (k === 'PunchFile') {
     permit(hr);
     const times: Data[] = [];
     for (const line of v.providerLines.split(/\r?\n/)) {
       const parts = line.split(',').map((x) => x.trim());
       const [number, arrival, departure, breakMinutes, outlet, reference] = parts;
+      if (target?.author.startsWith('clock/')) {
+        const clock = rows.find(
+          (r) => r.kind === 'ClockDevice' && r.fields.deviceCode === target!.author.slice(6),
+        );
+        permit(clock?.fields.activation === 'Live' && clock.fields.outlet === outlet);
+      }
       const employee = employees.find((e) => e.fields.number === number);
       requireThat(
         parts.length === 6 &&

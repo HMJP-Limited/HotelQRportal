@@ -106,6 +106,22 @@ form(
   'Plan distinct staff per day and outlet. The latest approval replaces an earlier target.',
 );
 form(
+  'ClockDevice',
+  'Attendance terminal',
+  'QR Admin',
+  'admin',
+  'deviceCode outlet activation reference',
+  'Register a signed bridge device code and exact outlet code. Use a dedicated server key. Pause before changing hardware.',
+);
+form(
+  'AttendanceCase',
+  'Attendance exception',
+  'Roster',
+  'hr',
+  'dutyRef disposition reference',
+  'Document follow-up with the supervisor. A correction requires a separate verified attendance record. No pay deductions are automatic.',
+);
+form(
   'PunchFile',
   'Import attendance',
   'Roster',
@@ -730,6 +746,7 @@ const choices: Record<string, string[]> = {
   hold: ['Hold', 'Released'],
   learning: ['Optional', 'Required'],
   finding: ['Investigating', 'Confirmed reversal', 'Confirmed paid'],
+  disposition: ['Investigating', 'Excused', 'Correction required', 'Resolved'],
   activation: ['Paused', 'Live'],
   gateway: ['Paystack', 'Monnify', 'Flutterwave', 'CoralPay'],
   exchange: ['Disabled', 'Enabled'],

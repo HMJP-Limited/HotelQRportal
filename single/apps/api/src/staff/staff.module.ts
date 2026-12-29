@@ -1,3 +1,4 @@
+import { ClockBridge } from '../foundation/time-bridge.js';
 import { DeskController } from './desk.controller.js';
 import { FoundationController } from '../foundation/foundation.controller.js';
 import { ResourcesController } from './resources.controller.js';
@@ -24,6 +25,7 @@ import { ConfigService } from '@nestjs/config';
 @Module({
   imports: [OrderModule, AuthModule, NotificationModule, PaymentModule, PmsModule],
   controllers: [
+    ClockBridge,
     FoundationController,
     DeskController,
     BackupSettingsController,
