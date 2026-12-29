@@ -165,4 +165,47 @@ button.oo-start {
   font-size: 0.88em;
 }
 
-.oo-panel.oo-page { width:100%; max-height:none; background:var(--staff-paper,#fff); color:var(--staff-ink,#16344d); border-color:var(--staff-line,#ccd5de); }
+.oo-panel.oo-page {
+  width: 100%;
+  max-height: none;
+  background: var(--staff-paper, #fff);
+  color: var(--staff-ink, #16344d);
+  border-color: var(--staff-line, #ccd5de);
+}
+.oo-panel .oo-bulk {
+  border-left: 4px solid #11654e;
+}
+.oo-bulk fieldset {
+  border: none;
+  min-width: 0;
+  padding: 12px 0 0;
+  display: grid;
+  gap: 12px;
+}
+.oo-bulk .oo-pick {
+  max-height: 32vh;
+  overflow: auto;
+}
+.oo-panel .oo-pick label {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid #dae4e4;
+  padding: 10px;
+  cursor: pointer;
+  text-transform: none;
+}
+.oo-panel .oo-pick input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+}
+.oo-pick small {
+  display: block;
+  font-weight: 400;
+}
+.oo-pick label:has(:checked) {
+  background: #e5f4ee;
+  color: #143932;
+}

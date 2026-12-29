@@ -128,6 +128,7 @@ const reasons = {
     'Missed register entry',
   ],
   order: [
+    'Incorrect executive beneficiary',
     'Payment recorded in error',
     'Wrong split portion',
     'Guest requested cancellation',

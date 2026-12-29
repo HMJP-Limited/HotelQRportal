@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { directorScope } from '../manager/director-policy.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
@@ -97,6 +98,18 @@ export const request = z.discriminatedUnion('action', [
       reason: reason.optional(),
       method: z.enum(['manual_pos', 'manual_transfer', 'cash_on_delivery']).optional(),
       beneficiary: uuid.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('bulkReassign'),
+      source: uuid,
+      beneficiary: uuid,
+      reason,
+      orders: z
+        .array(z.object({ id: uuid, revision: z.number().int().positive() }).strict())
+        .min(2)
+        .max(100),
     })
     .strict(),
 ]);
@@ -232,7 +245,7 @@ async function subject(tx: Tx, p: string, id: string) {
       email: true,
       propertyId: true,
       roleAssignments: {
-        where: { propertyId: p },
+        where: { propertyId: p, OR: [{ scope: null }, { scope: { not: 'unassigned' } }] },
         select: { outletId: true, propertyId: true, role: true },
       },
     },
@@ -599,6 +612,22 @@ export class OwnerOrdersController {
             actions.push('confirm', 'reject');
           else actions.push('confirm', 'personal', 'correct', 'reject');
 
+        // A proxy confirmation never grants the beneficiary's other choices.
+        if (
+          admin &&
+          !reporting &&
+          !mine &&
+          !own &&
+          state === 'requested' &&
+          people.some((u) => u.id === r.beneficiary)
+        ) {
+          const assignments = directorSites.filter((s) => s.userId === r.beneficiary);
+          if (
+            !assignments.length ||
+            assignments.some((s) => !s.outletId || s.outletId === r.outlet_id)
+          )
+            actions.push('confirm');
+        }
         if (review && state === 'disputed') actions.push('cover', 'waste');
         if (manager && state === 'disputed' && r.status === 'placed') actions.push('stop');
       }
@@ -730,7 +759,9 @@ export class OwnerOrdersController {
     const admin = role(a, p, ['group_admin']);
     if (a.roles.some((r) => r.role === 'director')) {
       allowed(
-        b.action === 'decide' && ['confirm', 'reject', 'correct', 'reassign'].includes(b.decision),
+        b.action === 'bulkReassign' ||
+          (b.action === 'decide' &&
+            ['confirm', 'reject', 'correct', 'reassign'].includes(b.decision)),
       );
       if (!this.auth.verifyStepUp(token, a.id))
         throw new ForbiddenException({
@@ -738,6 +769,7 @@ export class OwnerOrdersController {
         });
       const rights = await directorScope(this.db, p, a.id);
       allowed(rights.config.grants.includes('approve'));
+      if (b.action === 'bulkReassign') return this.moveBatch(p, a, b);
       const row = await find(this.db, p, b.id);
       allowed(
         (b.decision === 'reassign' || (row.beneficiary === a.id && row.creator !== a.id)) &&
@@ -848,6 +880,7 @@ export class OwnerOrdersController {
         return { ok: true };
       });
     }
+    if (b.action === 'bulkReassign') return this.moveBatch(p, a, b);
     if (b.action === 'decide') return this.decide(p, a, b);
     const converting = b.action === 'convert';
     check(admin || b.beneficiary !== a.id, 'Another member of staff must enter your order.');
@@ -1032,16 +1065,61 @@ export class OwnerOrdersController {
     );
   }
 
-  private async decide(p: string, a: Actor, b: Extract<Input, { action: 'decide' }>) {
+  private async moveBatch(p: string, a: Actor, b: Extract<Input, { action: 'bulkReassign' }>) {
+    if (b.source === b.beneficiary || new Set(b.orders.map((o) => o.id)).size !== b.orders.length)
+      throw new BadRequestException('Choose distinct orders and a different beneficiary.');
+    return this.db.$transaction(
+      async (tx) => {
+        await lock(tx, p);
+        const batch = {
+          tx,
+          source: b.source,
+          id: randomUUID(),
+          eligible: await directory(tx, p, await policy(tx, p)),
+        };
+        for (const { id, revision } of b.orders) {
+          await this.decide(
+            p,
+            a,
+            {
+              action: 'decide',
+              decision: 'reassign',
+              id,
+              revision,
+              beneficiary: b.beneficiary,
+              reason: b.reason,
+            },
+            batch,
+          );
+        }
+        return { id: batch.id, count: b.orders.length };
+      },
+      { isolationLevel: 'Serializable', timeout: 25000 },
+    );
+  }
+
+  private async decide(
+    p: string,
+    a: Actor,
+    b: Extract<Input, { action: 'decide' }>,
+    batch?: { tx: Tx; source: string; id: string; eligible: Awaited<ReturnType<typeof directory>> },
+  ) {
     const choice = b.decision;
     const admin = role(a, p, ['group_admin']);
-    const before = await find(this.db, p, b.id);
+    const before = await find(batch?.tx ?? this.db, p, b.id);
+    const proxy =
+      admin &&
+      choice === 'confirm' &&
+      before.state === 'requested' &&
+      before.beneficiary !== a.id &&
+      before.creator !== a.id;
+    const reason = proxy ? 'Accepted on behalf of ' + before.snapshot.name : b.reason;
     check(before.revision === b.revision, 'This request changed. Refresh before deciding.');
     if (!['confirm', 'personal'].includes(choice) && !b.reason)
       throw new BadRequestException('Provide a reason.');
     const apply = async (tx: Tx, placed?: string, checkoutVat?: CheckoutVat) => {
-      await lock(tx, p);
-      const r = await find(tx, p, b.id);
+      if (!batch) await lock(tx, p);
+      const r = batch ? before : await find(tx, p, b.id);
       check(r.revision === b.revision, 'This request was already reviewed.');
       if (admin) allowed(role(await subject(tx, p, a.id), p, ['group_admin']));
       if (a.roles.some((x) => x.role === 'director')) {
@@ -1053,11 +1131,16 @@ export class OwnerOrdersController {
         );
       }
       const name = r.snapshot.name;
-      const eligible = await directory(tx, p, await policy(tx, p));
+      const eligible = batch?.eligible ?? (await directory(tx, p, await policy(tx, p)));
       const self = a.id === r.beneficiary;
       const independent = !self && a.id !== r.creator;
       const manager = admin || (independent && role(a, p, supervisor, r.outlet_id));
       if (choice === 'reassign') {
+        if (batch)
+          check(
+            r.beneficiary === batch.source,
+            'The selected orders must belong to one beneficiary. Refresh and select again.',
+          );
         const next = eligible.find((u) => u.id === b.beneficiary);
         allowed(next && next.id !== r.beneficiary);
         if (!admin) {
@@ -1080,6 +1163,7 @@ export class OwnerOrdersController {
         const state = r.state === 'correction' && !r.order_id ? 'requested' : r.state;
         const change = {
           ...event(a, 'reassign', b.reason),
+          ...(batch ? { batchId: batch.id } : {}),
           from: r.beneficiary,
           to: next.id,
           fromName: name,
@@ -1107,12 +1191,15 @@ export class OwnerOrdersController {
         });
         return;
       }
-      // A cashier proposal cannot enter service until its named beneficiary decides.
+      // Check the original beneficiary and current authority again under the property lock.
       if (r.state === 'requested') {
         allowed(
-          self && r.creator !== a.id && choice !== 'release' && eligible.some((u) => u.id === a.id),
+          (self || (proxy && r.beneficiary === before.beneficiary)) &&
+            r.creator !== a.id &&
+            choice !== 'release' &&
+            eligible.some((u) => u.id === r.beneficiary),
         );
-        allowed(await executiveOutlet(tx, p, a.id, r.outlet_id));
+        allowed(await executiveOutlet(tx, p, r.beneficiary, r.outlet_id));
       }
       if (r.snapshot.breakfastRevision !== undefined && r.state === 'requested' && r.order_id) {
         const release = choice === 'release';
@@ -1138,12 +1225,13 @@ export class OwnerOrdersController {
         }
         const state = exception ? 'released' : approved ? 'approved' : 'rejected';
         const change = {
-          ...event(a, choice, b.reason),
+          ...event(a, choice, reason),
+          ...(proxy ? { onBehalfOf: r.beneficiary } : {}),
           state,
           ...(admin ? { authority: 'group_admin' } : {}),
         };
         await tx.$executeRaw`UPDATE owner_orders SET state=${state},revision=revision+1,changed=now(),history=history||${JSON.stringify([change])}::jsonb,exception_at=${exception ? new Date() : null},exception_by=${exception ? a.id : null} WHERE id=${r.id}`;
-        await record(tx, p, a, r.id, choice, b.reason);
+        await record(tx, p, a, r.id, choice, reason);
         return;
       }
       const linked = r.order_id ?? placed;
@@ -1271,7 +1359,8 @@ export class OwnerOrdersController {
       }
       const history = [
         {
-          ...event(a, choice, b.reason ?? b.method),
+          ...event(a, choice, reason ?? b.method),
+          ...(proxy ? { onBehalfOf: r.beneficiary } : {}),
           ...(admin ? { authority: 'group_admin' } : {}),
           state,
         },
@@ -1280,18 +1369,19 @@ export class OwnerOrdersController {
       await tx.$executeRaw`UPDATE owner_orders SET snapshot=snapshot||${taxSnapshot}::jsonb,state=${state},revision=revision+1,order_id=${linked ?? null},changed=now(),history=history||${JSON.stringify(history)}::jsonb WHERE id=${b.id}`;
       if (choice === 'release')
         await tx.$executeRaw`UPDATE owner_orders SET exception_at=now(),exception_by=${a.id} WHERE id=${b.id}`;
-      await record(tx, p, a, b.id, choice, b.reason);
+      await record(tx, p, a, b.id, choice, reason);
     };
     if (!before.order_id && ['confirm', 'release', 'personal'].includes(choice)) {
       allowed(before.state === 'requested' && before.snapshot.draft);
-      allowed(choice === 'release' ? false : before.beneficiary === a.id);
+      allowed(choice !== 'release' && (before.beneficiary === a.id || proxy));
       const creator = await subject(this.db, p, before.creator);
       await this.orders.assistedOrder(
         creator,
         { ...before.snapshot.draft, requestId: b.id, expectedTotalMinor: before.amount },
         { reference: b.id, attach: apply },
       );
-    } else await this.db.$transaction((tx) => apply(tx), { isolationLevel: 'Serializable' });
+    } else if (batch) await apply(batch.tx);
+    else await this.db.$transaction((tx) => apply(tx), { isolationLevel: 'Serializable' });
     return { id: b.id };
   }
 }

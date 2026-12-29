@@ -619,12 +619,19 @@ function Settings({ data, p, done }: { data: Data; p: Props; done: () => void })
 function Decision({ data, p, r, done }: { data: Data; p: Props; r: Entry; done: () => void }) {
   const { post, busy, error } = usePost(p, done),
     [decision, select] = useState('');
+  const proxy = data.admin && !r.mine && r.state === 'requested';
+  const decisionLabel = (a: string) =>
+    a === 'confirm' && proxy
+      ? 'Accept on behalf'
+      : a === 'personal' && !r.mine
+        ? 'Return to till'
+        : labels[a];
   return (
     <>
       <div className="oo-row">
         {r.actions.map((a) => (
           <button key={a} type="button" aria-pressed={decision === a} onClick={() => select(a)}>
-            {a === 'personal' && !r.mine ? 'Return to till' : labels[a]}
+            {decisionLabel(a)}
           </button>
         ))}
       </div>
@@ -659,7 +666,15 @@ function Decision({ data, p, r, done }: { data: Data; p: Props; r: Entry; done: 
               </select>
             </label>
           ) : decision === 'confirm' ? (
-            <p>Release for preparation if waiting. The hotel covers fulfilled items.</p>
+            proxy ? (
+              <p>
+                Accept {ref(r)} for <strong>{r.name}</strong> · {money(r.amount)}. The beneficiary
+                stays the same. This releases the request for preparation and the hotel covers
+                fulfilled items.
+              </p>
+            ) : (
+              <p>Release for preparation if waiting. The hotel covers fulfilled items.</p>
+            )
           ) : (
             <>
               {decision === 'reassign' && (
@@ -701,11 +716,167 @@ function Decision({ data, p, r, done }: { data: Data; p: Props; r: Entry; done: 
           )}
           {error && <p role="alert">{error}</p>}
           <button disabled={busy} className="oo-green">
-            Apply · {decision === 'personal' && !r.mine ? 'Return to till' : labels[decision]}
+            {decision === 'confirm' && proxy
+              ? 'Accept for ' + r.name
+              : 'Apply · ' + decisionLabel(decision)}
           </button>
         </form>
       )}
     </>
+  );
+}
+function BulkMove({
+  rows,
+  data,
+  p,
+  done,
+}: {
+  rows: Entry[];
+  data: Data;
+  p: Props;
+  done: () => void;
+}) {
+  const [source, setSource] = useState(''),
+    [selected, select] = useState<Entry[]>([]),
+    [target, setTarget] = useState('');
+  const { post, busy, error } = usePost(p, () => {
+    select([]);
+    setSource('');
+    setTarget('');
+    done();
+  });
+  const available = rows.filter((r) => r.actions.includes('reassign'));
+  const groups = new Map<string, Entry[]>();
+  for (const r of available) {
+    const group = groups.get(r.beneficiaryId) ?? [];
+    group.push(r);
+    groups.set(r.beneficiaryId, group);
+  }
+  const options = Array.from(groups).filter(([, group]) => group.length >= 2);
+  if (!options.length && !source) return null;
+  const list = groups.get(source) ?? [];
+  const recipients = data.people.filter(
+    (u) => u.id !== source && selected.every((r) => !r.reassignTo || r.reassignTo.includes(u.id)),
+  );
+  const stale = selected.some(
+    (r) => !list.some((item) => item.id === r.id && item.revision === r.revision),
+  );
+  const valid = !stale && selected.length >= 2 && recipients.some((u) => u.id === target);
+  return (
+    <details className="oo-bulk">
+      <summary>Bulk move · Change beneficiary</summary>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (valid)
+            void post({
+              action: 'bulkReassign',
+              source,
+              beneficiary: target,
+              reason: new FormData(e.currentTarget).get('reason'),
+              orders: selected.map(({ id, revision }) => ({ id, revision })),
+            });
+        }}
+      >
+        <fieldset disabled={busy}>
+          <label>
+            Move from
+            <select
+              required
+              value={source}
+              onChange={(e) => {
+                setSource(e.target.value);
+                select([]);
+                setTarget('');
+              }}
+            >
+              <option value="">Choose a beneficiary</option>
+              {options.map(([id, group]) => (
+                <option key={id} value={id}>
+                  {group[0]?.name} · {group.length} orders
+                </option>
+              ))}
+            </select>
+          </label>
+          {source && (
+            <>
+              <div className="oo-row">
+                <button type="button" onClick={() => select(list.slice(0, 100))}>
+                  {list.length > 100 ? 'Select first 100' : 'Select all shown'}
+                </button>
+                <button type="button" onClick={() => select([])}>
+                  Clear selection
+                </button>
+                Choose 2–100 orders
+              </div>
+              <div className="oo-pick">
+                {list.map((r) => {
+                  const checked = selected.some((item) => item.id === r.id);
+                  return (
+                    <label key={r.id}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={!checked && selected.length >= 100}
+                        onChange={() =>
+                          select(
+                            checked
+                              ? selected.filter((item) => item.id !== r.id)
+                              : [...selected, r],
+                          )
+                        }
+                      />
+                      <span>
+                        {ref(r)} · {r.outlet}
+                        <small>
+                          {new Date(r.created).toLocaleString('en-GB', { timeZone: data.zone })} ·{' '}
+                          {r.state}
+                        </small>
+                      </span>
+                      <strong>{money(r.amount)}</strong>
+                    </label>
+                  );
+                })}
+              </div>
+              {stale && (
+                <p role="alert">
+                  An order changed. Clear the selection and review the orders again.
+                </p>
+              )}
+              <strong>
+                {selected.length} selected · {money(selected.reduce((sum, r) => sum + r.amount, 0))}
+              </strong>
+              <label>
+                Move to
+                <select required value={target} onChange={(e) => setTarget(e.target.value)}>
+                  <option value="">Choose a new beneficiary</option>
+                  {recipients.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {person(u)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {!recipients.length && <p>No recipient is eligible for every selected order.</p>}
+              <label key={source}>
+                Reason for all selected orders
+                <ReasonField
+                  category="order"
+                  name="reason"
+                  minLength={3}
+                  maxLength={400}
+                  required
+                />
+              </label>
+              {error && <p role="alert">{error}</p>}
+              <button className="oo-green" disabled={!valid || busy}>
+                {busy ? 'Moving…' : 'Move ' + selected.length + ' orders'}
+              </button>
+            </>
+          )}
+        </fieldset>
+      </form>
+    </details>
   );
 }
 function period(today: string, n: string) {
@@ -1000,6 +1171,13 @@ export function OwnerOrders(p: Props) {
                   </select>
                 ))}
               </div>
+              <BulkMove
+                key={JSON.stringify([p.propertyId, view, filters, range, allDates])}
+                rows={rows}
+                data={d}
+                p={p}
+                done={done}
+              />
               {view === 'all' && <Statistics rows={rows} />}
               {view !== 'inbox' && (
                 <>

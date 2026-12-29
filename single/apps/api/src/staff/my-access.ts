@@ -204,6 +204,12 @@ export async function personalAccess(db: DB, actor: Actor) {
     if (owner) {
       add(
         executive,
+        'Accept pending requests on behalf of eligible beneficiaries',
+        false,
+        'Executive orders → Accept on behalf',
+      );
+      add(
+        executive,
         'Manage executive beneficiaries',
         false,
         'Executive orders → Executive accounts',

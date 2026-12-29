@@ -210,6 +210,128 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
         },
       ],
     };
+    const proxy = {
+      ...owner,
+      id: randomUUID(),
+      name: 'Admin QA',
+      email: randomUUID() + '@example.invalid',
+    };
+    await prisma.user.create({
+      data: {
+        id: proxy.id,
+        propertyId,
+        name: proxy.name,
+        email: proxy.email,
+        roleAssignments: { create: { role: 'group_admin', propertyId, scope: 'hotel' } },
+      },
+    });
+    const requestId = randomUUID();
+    await controller.change(propertyId, operator(), {
+      action: 'request',
+      id: requestId,
+      beneficiary: owner.id,
+      purpose: 'Personal meal',
+      occasion: '',
+      guests: 1,
+      expected: 1075000,
+      draft,
+    });
+    const inbox = await controller.list(propertyId, proxy, undefined, undefined, 'inbox');
+    expect(inbox.entries.find((r) => r.id === requestId)?.actions).toEqual(['confirm', 'reassign']);
+    const confirm = {
+      action: 'decide' as const,
+      decision: 'confirm' as const,
+      id: requestId,
+      revision: 1,
+    };
+    for (const actor of [
+      manager,
+      operator(),
+      { ...proxy, roles: [{ propertyId, role: 'group_admin', outletId }] },
+    ])
+      await expect(controller.change(propertyId, actor, confirm)).rejects.toMatchObject({
+        status: 403,
+      });
+    await expect(
+      controller.change(propertyId, proxy, {
+        ...confirm,
+        decision: 'personal',
+        method: 'cash_on_delivery',
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    await controller.change(propertyId, proxy, confirm);
+    await expect(controller.change(propertyId, proxy, confirm)).rejects.toMatchObject({
+      status: 409,
+    });
+    const placed = await prisma.order.findMany({
+      where: { idempotencyKey: 'director:' + requestId },
+    });
+    expect(placed).toMatchObject([{ totalMinor: 1075000, paymentMethod: 'owner_internal' }]);
+    const [row] = await prisma.$queryRaw<
+      { beneficiary: string; state: string; history: unknown[] }[]
+    >`select beneficiary,state,history from owner_orders where id=${requestId}`;
+    expect(row).toMatchObject({
+      beneficiary: owner.id,
+      state: 'approved',
+      history: [
+        { action: 'request', actor: operator().id },
+        { action: 'confirm', actor: proxy.id, onBehalfOf: owner.id, authority: 'group_admin' },
+      ],
+    });
+    const second = randomUUID();
+    await controller.change(propertyId, operator(), {
+      action: 'request',
+      id: second,
+      beneficiary: owner.id,
+      purpose: 'Personal meal',
+      occasion: '',
+      guests: 1,
+      expected: 1075000,
+      draft,
+    });
+    const batch = {
+      action: 'bulkReassign' as const,
+      source: owner.id,
+      beneficiary: proxy.id,
+      reason: 'Correct account',
+      orders: [
+        { id: requestId, revision: 2 },
+        { id: second, revision: 1 },
+      ],
+    };
+    await expect(controller.change(propertyId, operator(), batch)).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(
+      controller.change(propertyId, proxy, { ...batch, source: randomUUID() }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      controller.change(propertyId, proxy, {
+        ...batch,
+        orders: [batch.orders[0]!, { id: second, revision: 2 }],
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    const moved = await controller.change(propertyId, proxy, batch);
+    expect(moved).toMatchObject({ count: 2 });
+    const logs = await prisma.auditLog.findMany({
+      where: { targetId: { in: [requestId, second] }, action: 'owner_order.reassign' },
+    });
+    expect(logs).toHaveLength(2);
+    for (const log of logs)
+      expect(log.after).toMatchObject({
+        from: owner.id,
+        to: proxy.id,
+        batchId: (moved as { id: string }).id,
+      });
+    const refreshed = await controller.list(propertyId, proxy, undefined, undefined, 'inbox');
+    expect(refreshed.entries.find((r) => r.id === second)).toMatchObject({
+      beneficiaryId: proxy.id,
+      state: 'requested',
+      revision: 2,
+    });
+    await expect(controller.change(propertyId, proxy, batch)).rejects.toMatchObject({
+      status: 409,
+    });
     for (const decision of ['confirm', 'personal'] as const) {
       const id = randomUUID();
       await controller.change(propertyId, operator(), {

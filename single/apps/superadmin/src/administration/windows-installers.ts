@@ -4,6 +4,12 @@ type Release = { version: string; sha256: string; size: number; expires: number 
 // bootstrap to the update service or associate it with a different payload.
 const autoSetups = [
   {
+    version: '1.0.0-rc.48.128-legacy',
+    payload: '7d95d4a67491063055e341558560f47be98cba9a8881e44a53d2f6fa96963aa4',
+    sha256: 'bf35886e8feae8b5a5d5669d2b71694a7c7a769aa5bc68c75d806910cb3d4383',
+    size: 378247176,
+  },
+  {
     version: '1.0.0-rc.48.127-legacy',
     payload: 'b612ce485fd8613facbc733e2f196fc6ca2fb4eabd01779199a3ce59d75240cc',
     sha256: '7aaa3c6643310a16ec1a11aef6b8782191244a51eee0e222b29c6fa1b2dd0fdd',
