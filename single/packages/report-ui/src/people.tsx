@@ -48,6 +48,7 @@ type Settlement = {
   liabilities: { creditor: string; due: string; applied: string; remaining: string }[];
 };
 type State = {
+  documents?:{id:string;title:string;expires:string}[];
   training?: Fields[];
   setup?: { kind: string; task: string; status: string; employee?: string }[];
   sheets?: { area: string; title: string; rows: Fields[] }[];
@@ -449,7 +450,7 @@ export function People({
               kind === 'Slip' ||
               kind === 'CloseReport'
             ? ['application/pdf', 'pdf']
-            : kind==='FilingImageRead'||kind === 'Scan' || kind === 'GuideImage'
+            : kind==='MyPage'||kind==='FilingImageRead'||kind === 'Scan' || kind === 'GuideImage'
               ? ['image/jpeg', 'jpg']
               : ['text/csv', 'csv'];
       const bytes = Uint8Array.from(atob(content), (c) => c.charCodeAt(0));
@@ -694,6 +695,7 @@ export function People({
  }}/>)}
           {area==='Roster'&&forms.some(f=>f.kind==='Staffing')&&<Planner call={(kind,fields)=>api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),kind,fields,reason:'Staff scheduling'})})} post={async rows=>{await api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),kind:'BulkEntry',fields:{batchType:'Duty',providerLines:JSON.stringify(rows)},reason:'Proposed roster'})});reset();notify('Duties submitted for review.')}}/>}
           {area==='Payroll'&&forms.some(f=>f.kind==='Run')&&<Estimate staff={forms.find(f=>f.kind==='Salary')?.fields.find(x=>x.key==='employee')?.choices??[]} run={fields=>api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),kind:'Estimate',fields,reason:'Payroll simulation'})})}/>}
+          {area==='Self service'&&!!state.documents?.length&&<div className="pp-batch"><h3>My documents</h3>{state.documents.map(d=><button key={d.id} disabled={busy} onClick={()=>download('MyPage',{id:d.id})}>{d.title} · until {d.expires}</button>)}</div>}
           {state.sheets
             ?.filter((s) => s.area === area && s.rows.length)
             .map((s) => (

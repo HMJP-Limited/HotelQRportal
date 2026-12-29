@@ -112,6 +112,8 @@ export class FoundationController {
         await lock(tx, p);
         if(body.kind==='BulkEntry'){
  const kind=body.fields.batchType
+ const switches=await tx.$queryRaw<{sealed:string}[]>`select sealed from workforce_records where property_id=${p} and kind='ModuleSwitch' and decision='Approved' order by decided desc`
+ if(switches.map(x=>JSON.parse(this.encryption.decrypt(x.sealed)).fields).find(f=>f.featureName==='Bulk import')?.activation==='Paused')throw new ForbiddenException()
  if(!['Employee','Salary','Adjustment','Duty'].includes(kind)) throw new ForbiddenException()
  let raw:unknown
  try{raw=JSON.parse(body.fields.providerLines)}catch{raw=null}

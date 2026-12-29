@@ -796,6 +796,7 @@ const toggle: Record<string, string[]> = Object.fromEntries(
   features.map((k) => [k, ['Disabled', 'Enabled']]),
 );
 const choices: Record<string, string[]> = {
+  featureName:['Personnel files','Roster planner','Station','Pay estimates','Treasury rehearsal','Hospitality','My workspace','Executive intelligence','Bulk import'],
   measure:['Rooms serviced','Occupied room nights','Kitchen covers','Restaurant covers','Sales orders'],serviceAction:['Staff meal','Laundry sent','Laundry returned','Uniform cleaning','Recognition','Staff consumption'],lossType:['Stock shortage','Till shortage','Till overage','Breakage','Damage'],investigation:['Open','Investigating','Cleared','Referred'],
   scenario:outcomes,
   unpaidRule:['Review only','Prorate'],
@@ -913,7 +914,7 @@ const choices: Record<string, string[]> = {
   stage: ['Vacancy', 'Interview', 'Offer', 'Accepted', 'Declined'],
   leaveType: ['Annual', 'Sick', 'Maternity', 'Compassionate', 'Unpaid', 'Other'],
   outcome: ['Rejected', 'Unknown', 'Cleared'],
-  requestType: ['Profile correction', 'Hours correction', 'Pay dispute', 'Confirm details'],
+  requestType: ['Profile correction', 'Hours correction', 'Pay dispute', 'Confirm details','Salary advance','Shift swap','Confidential complaint','Training request','Employment letter','Support request'],
 };
 const currency =
   'fee taxAmount budget minimum floor ceiling basic housing transport other rent otherRelief value amount gross paye employeePension otherDeductions net employerCost liability withheld'.split(
@@ -1028,3 +1029,5 @@ form('Rehearsal','Simulate a transfer batch','Settlement','treasury','run gatewa
 form('HotelOutput','Outlet output and targets','Hospitality','hr','employee outlet period measure units goalUnits value budget percent reference','Enter actual units, target units, revenue, sales target and commission percentage on sales above target. This calculates a proposal only.')
 form('ServiceLog','Meals, laundry and recognition','Hospitality','hr','employee outlet day serviceAction units value reference','Record quantity, internal value and evidence. This does not deduct pay or issue stock.')
 form('LossCase','Investigate a variance','Hospitality','hr','employee outlet day lossType caseRef value owner deadline investigation reference','Use a stable case reference from opening through closure. No financial recovery or disciplinary action is automatic.')
+form('SharePage','Release employee document','People','hr','employee scanId verifiedThrough reference','Share an approved staff document with its owner until the review date. Verify the recipient before approving.')
+form('ModuleSwitch','People workspace controls','QR Admin','admin','featureName activation reference','Pause new activity for a feature. Retain the approval history. Existing payroll policies continue until superseded.')

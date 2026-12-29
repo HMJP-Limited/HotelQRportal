@@ -244,7 +244,9 @@ export async function workforce(
       >`select sealed from workforce_clock where property_id=${p} and employee=${me.id}`
     : [];
   const current: Data | undefined = punch ? JSON.parse(crypto.decrypt(punch.sealed)) : undefined;
-  const allowed = (k: string) =>
+  const enabled=(feature:string)=>rows.find(r=>r.kind==='ModuleSwitch'&&r.fields.featureName===feature)?.fields.activation!=='Paused'
+  const modules:Data={Personnel:'Personnel files',QualificationRecord:'Personnel files',ProbationReview:'Personnel files',SharePage:'My workspace',Rehearsal:'Treasury rehearsal',HotelOutput:'Hospitality',LossCase:'Hospitality',ServiceLog:'Hospitality'}
+  const allowed = (k: string) => enabled(modules[k])&&
     Object.hasOwn(forms, k) &&
     rights[forms[k].duty] &&
     (!settlementKinds.includes(k) || desk) && (k!=='Rehearsal'||desk) &&
@@ -330,7 +332,7 @@ export async function workforce(
     tx.$executeRaw`insert into workforce_access(property_id,actor,action) values(${p},${who},${action})`;
   if(input && ['PersonnelPDF','StaffCard'].includes(input.kind)){
     const employee=employees.find(x=>x.id===input!.fields.id)
-    permit(hr&&employee&&tools?.documents==='Enabled')
+    permit(enabled('Personnel files')&&hr&&employee&&tools?.documents==='Enabled')
     const history=rows.filter(x=>x.fields.employee===employee.id&&['Profile','Personnel','QualificationRecord','ProbationReview','Contract','Assignment','Induction','Development','Document','Exit'].includes(x.kind))
     const photo=history.find(x=>x.kind==='Document'&&x.fields.documentType==='Staff photograph')
     const [image]=photo&&input.kind==='StaffCard'?await tx.$queryRaw<{sealed:string}[]>`select sealed from workforce_scans where property_id=${p} and record_id=${photo.id}`:[]
@@ -729,6 +731,14 @@ export async function workforce(
    })).map(l=>l.employee))
    return rehearsal(v,run.lines,ready)
   }
+  if(input?.kind==='MyPage'){
+    const link=rows.find(x=>x.kind==='SharePage'&&x.id===input!.fields.id)
+    permit(enabled('My workspace')&&tools?.documents==='Enabled'&&me&&rights.self&&link&&link.fields.employee===me.id&&link.fields.verifiedThrough>=hotel.today)
+    const [file]=await tx.$queryRaw<{sealed:string}[]>`select sealed from workforce_scans where property_id=${p} and record_id=${link.fields.scanId}`
+    requireThat(file,'Document no longer available')
+    await audit('Read my document '+link.id)
+    return {content:crypto.decrypt(file.sealed)}
+  }
   if(input?.kind==='FilingImageRead'){
     const doc=all.find(x=>x.id===input!.fields.id&&x.kind==='FilingImage'&&x.decision!=='Declined')
     permit(review&&doc&&tools?.documents==='Enabled')
@@ -737,17 +747,17 @@ export async function workforce(
     await audit('Read receipt '+doc.id)
     return {content:crypto.decrypt(file.sealed)}
   }
-  if(input?.kind==='Estimate'){permit(pay&&allowed('Run'));await audit('Payroll simulation');return {estimate:estimate(rows,input.fields)}}
+  if(input?.kind==='Estimate'){permit(enabled('Pay estimates')&&pay&&allowed('Run'));await audit('Payroll simulation');return {estimate:estimate(rows,input.fields)}}
   if(input?.kind==='Station'){
     const outlet=input.fields.outlet
-    permit(hr&&tools?.clock==='Enabled'&&policy?.timekeeping==='Enabled'&&rows.some(x=>x.kind==='Contract'&&x.fields.outlet===outlet))
+    permit(enabled('Station')&&hr&&tools?.clock==='Enabled'&&policy?.timekeeping==='Enabled'&&rows.some(x=>x.kind==='Contract'&&x.fields.outlet===outlet))
     const pin=String(randomInt(10000000,100000000))
     await tx.$executeRaw`insert into workforce_station(property_id,issuer,outlet,digest,expires) values(${p},${who},${outlet},${digest(Buffer.from(pin))},now()+interval '2 minutes') on conflict(property_id,issuer) do update set outlet=excluded.outlet,digest=excluded.digest,expires=excluded.expires`
     await audit('Create attendance station '+outlet)
     return {pin,qr:await QRCode.toDataURL(pin)}
   }
   if(input?.kind==='GenerateRoster'){
-    permit(hr&&allowed('Duty'))
+    permit(enabled('Roster planner')&&hr&&allowed('Duty'))
     const f=input.fields
     return {draft:propose(rows,f.start,f.end,f.outlet,f.open,f.close,f.breakMinutes,hotel.now)}
   }
@@ -762,7 +772,7 @@ export async function workforce(
     const pin=input.fields.station
     delete input.fields.station
     const [station]=pin?await tx.$queryRaw<{outlet:string}[]>`select outlet from workforce_station where property_id=${p} and digest=${digest(Buffer.from(pin))} and expires>now()`:[]
-    if(pin)permit(station)
+    if(pin)permit(station&&enabled('Station'))
     if (!fromClock) {
       permit(clockAllowed);
       const work = rows
@@ -940,7 +950,30 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
-    if(hr)sheets.push(...operations(rows,hotel.today))
+    if(me&&rights.self&&enabled('My workspace')){
+    const own=rows.filter(x=>x.fields.employee===me.id)
+    const expose=(title:string,kinds:string[],keys:string[])=>sheets.push({area:'Self service',title,rows:own.filter(x=>kinds.includes(x.kind)).map(x=>Object.fromEntries(keys.map(k=>[k,x.fields[k]??'—'])))})
+    expose('My employment and transfers',['Contract','Assignment'],['start','end','grade','outlet'])
+    expose('My performance and training',['Milestone'],['milestone','day','goal','percent','verifiedThrough'])
+    expose('My benefits',['Benefit'],['benefit','provider','start','end'])
+    expose('My equipment and accommodation',['Custody'],['day','assetType','assetTag','movement'])
+    if(policy?.timekeeping==='Enabled')expose('My approved hours',['Time'],['arrival','departure','outlet','breakMinutes'])
+    if(policy?.statements==='Enabled'){
+    const schedule=repayments(own)
+    sheets.push({area:'Self service',title:'My loan schedule · projected balances',rows:schedule.map(({loan,period,instalment,scheduledBalance})=>({loan,period,instalment,scheduledBalance}))})
+    sheets.push({area:'Self service',title:'My tax and pension · employer remittance status',rows:reconciled.flatMap(run=>{
+    const line=run.lines?.find(l=>l.employee===me.id)
+    if(!line)return []
+    const status=(key:string)=>{
+      const liability=position(run,rows).liabilities.find(l=>l.creditor===key)
+      return !liability?'None due':+liability.remaining===0?'Employer recorded settlement':'Outstanding'
+    }
+    return [{period:run.fields.period,paye:line.details.paye,taxBatch:status('PAYE'),employeePension:line.details.employeePension,employerPension:line.details.employerPension,pensionBatch:status('Pension')}]
+    })})
+    }
+    }
+
+    if(hr&&enabled('Hospitality'))sheets.push(...operations(rows,hotel.today))
     if(desk)sheets.push({area:'Settlement',title:'Rehearsals · current beneficiary checks · no funds sent',rows:rows.filter(r=>r.kind==='Rehearsal').slice(0,10).flatMap(r=>dryRun(r.fields))})
     if((pay||review)&&tools?.exports==='Enabled'){
       const monthly=reconciled.flatMap(run=>position(run,rows).liabilities.map(l=>({period:run.fields.period,...l})))
@@ -964,7 +997,7 @@ export async function workforce(
     return {device,model:binding?.terminalModel??'Unbound',binding:binding?.activation??'—',lastIntervalUTC:events[0]?.created.toISOString()??'None',pending:String(events.filter(x=>!x.decision).length),declined:String(events.filter(x=>x.decision==='Declined').length)}
     })})
     }
-    if(hr)sheets.push(...directory(rows,hotel.today))
+    if(hr&&enabled('Personnel files'))sheets.push(...directory(rows,hotel.today))
     if (admin || desk) {
       const queued = await tx.$queryRaw<
         { gateway: string; sealed: string; status: string }[]
@@ -1354,6 +1387,7 @@ export async function workforce(
         clockAllowed || current
           ? { arrival: current?.arrival, outlet: current?.outlet, reference: current?.reference }
           : undefined,
+      documents:me&&rights.self&&tools?.documents==='Enabled'&&enabled('My workspace')?rows.filter(x=>x.kind==='SharePage'&&x.fields.employee===me.id&&x.fields.verifiedThrough>=hotel.today&&!rows.some(r=>r.kind==='Dispose'&&r.fields.scanId===x.fields.scanId)).map(x=>({id:x.id,title:rows.find(d=>d.id===x.fields.scanId)?.fields.documentType??'Document',expires:x.fields.verifiedThrough})):[],
       canReadScan: hr && tools?.documents === 'Enabled',
       canExport: (pay || review) && tools?.exports === 'Enabled',
       reminders: hr
@@ -1460,6 +1494,7 @@ export async function workforce(
   }
   const k = deciding ? target!.kind : input.kind,
     v = deciding ? target!.fields : input.fields;
+  permit(enabled(modules[k]))
   // Legacy requests are correspondence only. Only a Leave ledger approval debits credits.
   if (deciding && k === 'Request' && v.requestType === 'Leave') {
     requireThat(policy?.leave === 'Enabled', 'Leave requests are disabled');
@@ -2139,6 +2174,7 @@ export async function workforce(
     unique('start');
   }
   if(k==='StepPolicy')requireThat(v.start>hotel.today&&v.end>=v.start&&amount(v.percent)<=10000&&rows.some(x=>x.kind==='Grade'&&x.fields.code===v.grade)&&!same.some(x=>x.grade===v.grade&&x.start<=v.end&&x.end>=v.start),'Use a future non-overlapping grade period and 0 to 100 percent')
+  if(k==='SharePage')requireThat(tools?.documents==='Enabled'&&v.verifiedThrough>=hotel.today&&rows.some(x=>x.kind==='Document'&&x.id===v.scanId&&x.fields.employee===v.employee)&&!rows.some(x=>x.kind==='Dispose'&&x.fields.scanId===v.scanId),'Check owner, document and expiry')
   if(k==='HotelOutput'){
     requireThat(/^\d{1,8}$/.test(v.goalUnits)&&+v.goalUnits>0&&amount(v.percent)<=10000,'Check target and commission percentage')
     unique('employee','period','outlet','measure')
