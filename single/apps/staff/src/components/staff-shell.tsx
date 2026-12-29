@@ -905,6 +905,7 @@ function StaffWorkspace({
           'Transaction Centre',
           'Outlet stock',
           'Credentials',
+          'My shift',
           'Shifts & team',
           'God View',
           'Tax & Compliance',

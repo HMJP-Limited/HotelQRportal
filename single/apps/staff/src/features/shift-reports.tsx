@@ -423,7 +423,7 @@ function Grid({
   rows: ReactNode[][];
   sort?: { column: number; desc: boolean };
   toggle?: (i: number) => void;
-  empty?: string | undefined;
+  empty?: ReactNode;
 }) {
   return rows.length ? (
     <div className="shift-scroll">
@@ -685,6 +685,13 @@ export function ShiftReports({
         ) : (
           <div className="shift-list">
             <Grid
+              empty={
+                <span className="shift-empty">
+                  <CalendarDays size={28} aria-hidden="true" />
+                  <strong>No shifts match these filters</strong>
+                  <span>Try a wider date range or reset the employee filter.</span>
+                </span>
+              }
               columns={[
                 'Employee',
                 'Outlet',

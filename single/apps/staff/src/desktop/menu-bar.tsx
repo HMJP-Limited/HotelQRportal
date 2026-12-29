@@ -140,6 +140,11 @@ export function DesktopMenuBar({
         entries: items.filter((i) => sidebarGroup(i) === 'Credentials'),
       },
       {
+        label: 'My shift',
+        icon: ClipboardList,
+        entries: items.filter((i) => sidebarGroup(i) === 'My shift'),
+      },
+      {
         label: 'Shifts & team',
         icon: ClipboardList,
         entries: items.filter((i) => sidebarGroup(i) === 'Shifts & team'),
@@ -165,6 +170,7 @@ export function DesktopMenuBar({
               'Credentials',
               'Outlet stock',
               'Tax & Compliance',
+              'My shift',
               'Shifts & team',
               'God View',
               'Transaction Centre',

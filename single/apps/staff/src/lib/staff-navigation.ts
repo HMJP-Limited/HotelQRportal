@@ -87,6 +87,7 @@ export interface StaffNavItem {
 }
 // Sidebar headings are independent from the operating roles used by the mobile dock and Overview.
 export function sidebarGroup({ to, group }: StaffNavItem) {
+  if (['/my-shifts', '/my-balances', '/shift-handover'].includes(to)) return 'My shift';
   if (to === '/breakfast' || to === '/breakfast-receipts') return 'Breakfast';
   if (to === '/finance' || to === '/reports' || to === '/summary') return 'Finance & reports';
   if (to.startsWith('/assisted-orders') || to === '/all-orders' || to === '/my-orders')

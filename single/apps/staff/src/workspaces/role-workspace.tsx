@@ -1,3 +1,4 @@
+import { DeskTable, Metrics } from './desk-table.js';
 import { ShiftBalances, balancePages, useBalanceRights } from '../features/shift-balances.js';
 import { Activity, type TradingDay } from './activity.js';
 import { ShiftReports } from '../features/shift-reports.js';
@@ -531,7 +532,17 @@ function Workspace({
           (!r.outletId || r.outletId === outlet),
       )
     : !!d && !d.blind;
-  const tools = useDeskTools(p, user, f, outlet, page, go, !f && (!d || !!d.blind), a?.day || '');
+  const tools = useDeskTools(
+    p,
+    user,
+    f,
+    outlet,
+    page,
+    go,
+    !f && (!d || !!d.blind),
+    a?.day || '',
+    focus,
+  );
   const label = workspaceLabel(user.roles, p, f);
   const management = label === 'Hotel Manager';
   const nav: Nav[] = [
@@ -1119,6 +1130,35 @@ function Workspace({
       .map((t) => ({ t, r })),
   );
   const has = (text: string) => text.toLowerCase().includes(search.trim().toLowerCase());
+  const results = rows.filter((r) =>
+    has([r.ref, r.name, r.location, r.state, r.detail, r.value].join(' ')),
+  );
+  const bankRows = [...results.filter((r) => !r.out), ...results.filter((r) => r.out)];
+  const recordTable = (items: Entry[]) => (
+    <DeskTable
+      label={f ? 'Receipts' : 'Documents'}
+      headers={[
+        f ? 'Receipt' : 'Document',
+        f ? 'Method' : 'Type',
+        'Outlet',
+        'Status',
+        f ? 'Amount' : 'Quantity',
+      ]}
+      numeric={[4]}
+      rows={items.map((r) => ({
+        key: r.id,
+        cells: [
+          <button className="ws-link" onClick={r.open}>
+            {r.ref}
+          </button>,
+          r.name,
+          r.location,
+          <span className={'ws-tag ' + (r.out ? 'good' : 'watch')}>{r.state}</span>,
+          r.value,
+        ],
+      }))}
+    />
+  );
   const hits =
     s?.products.filter(
       (i) =>
@@ -1126,7 +1166,7 @@ function Workspace({
         (has(i.name + ' ' + i.sku) || d?.codes?.some((c) => c.item === i.id && has(c.code))),
     ) || [];
   const panelTitles: Record<string, string> = {
-    search: 'Find a task or record',
+    search: f ? 'Find receipts' : 'Find stock & documents',
     scan: 'Scan SKU',
     detail: doc?.ref || payment?.number || 'Record',
     balance: 'Stock by location',
@@ -1419,7 +1459,7 @@ function Workspace({
           </main>
         )}
         {panel && (
-          <main className="desk-page" key={panel}>
+          <main className="desk-page" data-view={panel} key={panel}>
             <div className="head">
               <h1>{panelTitles[panel] || title}</h1>
             </div>
@@ -1450,24 +1490,30 @@ function Workspace({
                       placeholder={
                         panel === 'scan'
                           ? 'Scan barcode or enter SKU / name'
-                          : 'Filter records and actions'
+                          : f
+                            ? 'Search receipt, outlet, payment method or reference'
+                            : 'Filter records and actions'
                       }
                       value={search}
                       onChange={(e) => find(e.target.value)}
                     />
                   )}
-                  {panel === 'search' &&
-                    nav
-                      .filter(([, n]) => has(n))
-                      .map(([id, n, I]) => line(n, '', I, () => run(id)))}
+                  {panel === 'search' && (
+                    <>
+                      <h3>
+                        {f ? 'Receipts' : 'Documents'} · {results.length}
+                      </h3>
+                      {recordTable(results)}
+                      <h3>Quick links</h3>
+                      <div className="ws-shortcuts">
+                        {nav
+                          .filter(([id, n]) => id !== 'search' && has(n))
+                          .map(([id, n, I]) => line(n, '', I, () => run(id)))}
+                      </div>
+                    </>
+                  )}
                   {(panel === 'search' || panel === 'scan') && (
                     <>
-                      {(panel === 'search' ? rows : [])
-                        .filter((r) =>
-                          has([r.ref, r.name, r.location, r.state, r.detail].join(' ')),
-                        )
-                        .slice(0, 50)
-                        .map((r) => line(r.ref, r.name + ' · ' + r.state, Files, r.open, r.id))}
                       {hits.map((i) =>
                         line(
                           i.name,
@@ -1485,7 +1531,8 @@ function Workspace({
                           i.id,
                         ),
                       )}
-                      {search &&
+                      {panel === 'scan' &&
+                        search &&
                         !hits.length &&
                         !rows.some((r) =>
                           has([r.ref, r.name, r.location, r.state, r.detail].join(' ')),
@@ -1613,21 +1660,14 @@ function Workspace({
                         )}
                       {native &&
                         line('Cash desk', 'Review tills and handovers', Wallet, () => go('cash'))}
-                      {[...unmatched, ...payments.filter((t) => t.status === 'Matched')]
-                        .filter((t) =>
-                          has(
-                            t.number + ' ' + t.method + ' ' + t.status + ' ' + (t.reference || ''),
-                          ),
-                        )
-                        .map((t) =>
-                          line(
-                            t.number,
-                            t.status + ' · ' + amount(t.amount) + ' · ' + t.outlet,
-                            Files,
-                            () => inspect(t.id),
-                            t.id,
-                          ),
-                        )}
+                      <Metrics
+                        items={[
+                          ['Receipts shown', bankRows.length],
+                          ['Matched', bankRows.filter((r) => r.out).length],
+                          ['To review', bankRows.filter((r) => !r.out).length],
+                        ]}
+                      />
+                      {recordTable(bankRows)}
                     </>
                   )}
                   {panel === 'sales' && (
@@ -1636,14 +1676,39 @@ function Workspace({
                         {date} · Delivered sales after credits, allocated to supplying outlets.
                         Executive consumption is excluded.
                       </p>
-                      {a?.stats.map((t) => (
-                        <div key={t.id} className="row">
-                          <b>{t.name}</b>
-                          <span>
-                            {amount(t.sales)} · {amount(t.due)} due
-                          </span>
-                        </div>
-                      ))}
+                      <Metrics
+                        items={[
+                          ['Delivered sales', amount(sum('sales'))],
+                          ['Balance due', amount(sum('due'))],
+                          ['Outlets', a?.stats.length],
+                        ]}
+                      />
+                      <DeskTable
+                        label="Sales by outlet"
+                        headers={['Outlet', 'Share of sales', 'Delivered sales', 'Balance due']}
+                        numeric={[2, 3]}
+                        rows={(a?.stats ?? []).map((t) => {
+                          const share = sum('sales') > 0 ? (t.sales / sum('sales')) * 100 : 0;
+                          return {
+                            key: t.id,
+                            cells: [
+                              <strong>{t.name}</strong>,
+                              <span className="ws-share">
+                                <progress
+                                  max={100}
+                                  value={Math.max(0, share)}
+                                  aria-label={t.name}
+                                />
+                                {share.toFixed(1)}%
+                              </span>,
+                              amount(t.sales),
+                              <span className={t.due > 0 ? 'ws-tag watch' : ''}>
+                                {amount(t.due)}
+                              </span>,
+                            ],
+                          };
+                        })}
+                      />
                       {native && (
                         <button className="primary full" onClick={() => go('overview')}>
                           Finance reports
@@ -1661,20 +1726,40 @@ function Workspace({
                           delivery.
                         </p>
                       )}
-                      {closeChecks}
-                      {nav.some(([id]) => id === 'transactions') &&
-                        line(
-                          'Order reconciliation',
-                          'Check paid tickets still marked placed',
-                          Receipt,
-                          () => go('transactions'),
-                        )}
+                      <Metrics
+                        items={[
+                          ['Open business days', a?.openDays.length],
+                          ['Receipts to review', unmatched.length],
+                          ['Balance due', amount(sum('due'))],
+                        ]}
+                      />
+                      <div className="ws-shortcuts">
+                        {' '}
+                        {closeChecks}
+                        {nav.some(([id]) => id === 'transactions') &&
+                          line(
+                            'Order reconciliation',
+                            'Check paid tickets still marked placed',
+                            Receipt,
+                            () => go('transactions'),
+                          )}
+                      </div>{' '}
                       <h3>Currently open business days</h3>
-                      {a?.openDays.map((t) => (
-                        <p key={t.name + t.date}>
-                          {t.name} · {t.date}
-                        </p>
-                      ))}
+                      <DeskTable
+                        label="Open business days"
+                        headers={['Outlet', 'Business date', 'Status']}
+                        empty="No open business days"
+                        rows={(a?.openDays ?? []).map((t, i) => ({
+                          key: t.name + t.date + i,
+                          cells: [
+                            t.name,
+                            t.date,
+                            <span className="ws-tag watch">
+                              {t.date < (a?.today ?? '') ? 'Carried forward' : 'Open'}
+                            </span>,
+                          ],
+                        }))}
+                      />
                       {books &&
                         line(
                           'Review pending approvals',

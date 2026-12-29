@@ -1,3 +1,4 @@
+import { DeskTable, Metrics } from './desk-table.js';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../lib/api.js';
@@ -19,12 +20,14 @@ export function DeskLedger({
   outlet,
   day,
   tax,
+  initial,
 }: {
   p: string;
   user: string;
   outlet: string;
   day: string;
   tax: boolean;
+  initial: string;
 }) {
   const area = tax ? 'tax' : 'transactions',
     base = '/api/v1/staff/oversight/' + p;
@@ -37,7 +40,7 @@ export function DeskLedger({
   const [from, start] = useState(day),
     [through, end] = useState(day),
     [band, select] = useState(''),
-    [text, find] = useState('');
+    [text, find] = useState(initial);
   const valid = !!from && !!through && through >= from;
   const to = valid
     ? new Date(Date.parse(through + 'T00:00Z') + 86400000).toISOString().slice(0, 16)
@@ -128,43 +131,59 @@ export function DeskLedger({
         </div>
       ) : (
         <>
-          <section className="rk-card">
-            <small>Matching orders</small>
-            <h2>
-              {rows.length} ·{' '}
-              {currency(
-                rows.reduce(
-                  (sum, b) => sum + (paymentBand(b) === 'Balance due' ? (b.due ?? 0) : 0),
-                  0,
+          <Metrics
+            items={[
+              ['Matching orders', rows.length],
+              [
+                'Balance due',
+                currency(
+                  rows.reduce(
+                    (sum, b) => sum + (paymentBand(b) === 'Balance due' ? (b.due ?? 0) : 0),
+                    0,
+                  ),
                 ),
-              )}{' '}
-              due
-            </h2>
-            A captured payment does not confirm delivery. Check the service record before resolving
-            a placed ticket.
-          </section>
-          {rows.map((b) => (
-            <details key={b.ref || b.number} className="rk-card">
-              <summary>
-                {b.number} · {b.outlet} · {b.destination} · {currency(b.amount)} · {paymentBand(b)}
-              </summary>
-              <p>
-                {b.status} · {b.method} · {b.staff} ·{' '}
-                {new Date(b.at).toLocaleString('en-GB', { timeZone: o.zone })}
-              </p>
-              {b.lines?.map((line, i) => (
-                <p key={i}>
-                  {line.qty} × {line.product} · {currency(line.amount)} · {line.status}
-                </p>
-              ))}
-              {b.parts?.map((line, i) => (
-                <p key={i}>
-                  Split · {line.outlet} · {line.staff} · {currency(line.net)} · {currency(line.due)}{' '}
-                  due
-                </p>
-              ))}
-            </details>
-          ))}
+              ],
+              ['Paid · placed', rows.filter((b) => paymentBand(b) === 'Paid · placed').length],
+            ]}
+          />
+          <p>Open an order to check service details. Payment alone does not confirm delivery.</p>
+          <DeskTable
+            label="Order reconciliation"
+            headers={['Order', 'Outlet', 'Destination', 'Payment', 'Service', 'Amount']}
+            numeric={[5]}
+            rows={rows.map((b) => ({
+              key: b.ref || b.number,
+              cells: [
+                b.number,
+                b.outlet,
+                b.destination,
+                <span className={'ws-tag ' + (paymentBand(b) === 'Balance due' ? 'watch' : '')}>
+                  {paymentBand(b)}
+                </span>,
+                b.status,
+                currency(b.amount),
+              ],
+              detail: (
+                <>
+                  <p>
+                    {b.status} · {b.method} · {b.staff} ·{' '}
+                    {new Date(b.at).toLocaleString('en-GB', { timeZone: o.zone })}
+                  </p>
+                  {b.lines?.map((line, i) => (
+                    <p key={i}>
+                      {line.qty} × {line.product} · {currency(line.amount)} · {line.status}
+                    </p>
+                  ))}
+                  {b.parts?.map((line, i) => (
+                    <p key={i}>
+                      Split · {line.outlet} · {line.staff} · {currency(line.net)} ·{' '}
+                      {currency(line.due)} due
+                    </p>
+                  ))}
+                </>
+              ),
+            }))}
+          />
         </>
       )}
     </>
