@@ -1,3 +1,10 @@
+import {
+  checkSettlement,
+  position,
+  closeReport,
+  outcome,
+  settlementKinds,
+} from './payroll-settlement.js';
 import { payrollCsv, accumulate, cleanScan, privateSlip } from './people-output.js';
 import {
   members,
@@ -154,6 +161,16 @@ export async function workforce(
     .filter((x) => x.kind === 'Policy' && x.fields.start <= hotel.today)
     .sort((a, b) => b.fields.start.localeCompare(a.fields.start))[0]?.fields;
   const tools = rows.find((r) => r.kind === 'Tools')?.fields;
+  const settlementPolicy = rows.find((x) => x.kind === 'SettlementPolicy')?.fields;
+  const desk = settlementPolicy?.settlementDesk === 'Enabled' && (review || treasury);
+  const certificate =
+    desk && review && settlementPolicy?.certificates === 'Enabled' && tools?.exports === 'Enabled';
+  const reconciled = rows.filter(
+    (x) =>
+      x.kind === 'Run' &&
+      x.lines &&
+      rows.some((t) => t.kind === 'Reconcile' && t.fields.run === x.id),
+  );
   const clockAllowed =
     !!me && rights.self && tools?.clock === 'Enabled' && policy?.timekeeping === 'Enabled';
   const [punch] = me
@@ -165,6 +182,7 @@ export async function workforce(
   const allowed = (k: string) =>
     Object.hasOwn(forms, k) &&
     rights[forms[k].duty] &&
+    (!settlementKinds.includes(k) || desk) &&
     (k !== 'ApplyLeave' || (!!me && policy?.leave === 'Enabled')) &&
     (k !== 'Supplement' || (tools?.offCycle === 'Enabled' && policy?.preview === 'Enabled')) &&
     (k !== 'Document' || tools?.documents === 'Enabled') &&
@@ -174,6 +192,7 @@ export async function workforce(
   const teamScope = (v: Data) => hr || team.some((x) => x.id === v.employee);
   const canSee = (r: RecordRow) => {
     const k = r.kind;
+    if (settlementKinds.includes(k)) return review || (treasury && k !== 'PayrollClose');
     if (k === 'Tools') return admin;
     if (k === 'Document') return hr;
     if (k === 'Request') return hr || r.author === who;
@@ -203,6 +222,7 @@ export async function workforce(
       mine.some((a) => a.assignment === v.assignment)
     )
       return false;
+    if (settlementKinds.includes(r.kind)) return review && !treasury;
     if (r.kind === 'Request') return hr;
     if (r.kind === 'Grant') return admin;
     if (r.kind === 'Run' || r.kind === 'Supplement') return review && !pay;
@@ -231,6 +251,16 @@ export async function workforce(
         : [],
     );
 
+  if (input?.kind === 'CloseReport') {
+    permit(certificate);
+    const run = reconciled.find((x) => x.id === input!.fields.id);
+    const close = rows.find((x) => x.kind === 'PayrollClose' && x.fields.run === run?.id);
+    requireThat(run && close, 'Choose a closed monthly preview');
+    const board = position(run, rows);
+    requireThat(board.ready, 'Check settlement evidence');
+    await audit('Download settlement certificate ' + close.id);
+    return { content: await closeReport(board, close, policy?.employer ?? '') };
+  }
   if (input?.kind === 'Slip') {
     const slip = personal().find((x) => x.period === input!.fields.period);
     permit(slip && rights.self);
@@ -372,6 +402,19 @@ export async function workforce(
         return Array.from(
           new Set(rows.filter((x) => x.kind === 'Grade').map((x) => x.fields.code)),
         ).map((x) => [x, x]);
+      if (key === 'attempt')
+        return rows
+          .filter((x) => x.kind === 'Payment' && outcome(x, rows) === 'Unknown')
+          .map((x) => [
+            x.id,
+            x.fields.reference +
+              ' · ' +
+              employees.find((e) => e.id === x.fields.employee)?.fields.number,
+          ]);
+      if (key === 'run' && (settlementKinds.includes(k) || k === 'Payment'))
+        return reconciled
+          .filter((x) => !rows.some((t) => t.kind === 'PayrollClose' && t.fields.run === x.id))
+          .map((x) => [x.id, x.fields.period + ' · ' + x.fields.reference]);
       if (key === 'run')
         return rows
           .filter((x) => x.kind === 'Run')
@@ -434,6 +477,12 @@ export async function workforce(
                 staff.find((x) => x.assignment === r.fields.assignment)?.name ?? 'Inactive',
             }
           : {}),
+        ...(r.fields.attempt
+          ? {
+              attempt:
+                rows.find((x) => x.id === r.fields.attempt)?.fields.reference ?? r.fields.attempt,
+            }
+          : {}),
         ...(r.fields.run ? { run: rows.find((x) => x.id === r.fields.run)?.fields.reference } : {}),
         ...(r.fields.employee
           ? {
@@ -452,6 +501,10 @@ export async function workforce(
     }));
     return {
       today: hotel.today,
+      settlements: desk
+        ? reconciled.map((x) => position(x, rows)).sort((a, b) => b.period.localeCompare(a.period))
+        : undefined,
+      canCertify: certificate,
       records,
       summary,
       trends: summary
@@ -606,6 +659,29 @@ export async function workforce(
   if (deciding && k === 'Request' && v.requestType === 'Leave') {
     requireThat(policy?.leave === 'Enabled', 'Leave requests are disabled');
   } else validate(k, v);
+  if (k === 'SettlementPolicy')
+    requireThat(
+      v.settlementDesk === 'Enabled' || v.certificates === 'Disabled',
+      'Enable the desk before certificates',
+    );
+  if (settlementKinds.includes(k)) {
+    permit(desk);
+    checkSettlement(k, v, rows, all, deciding ? target!.id : input.id, hotel.today);
+  }
+  if (k === 'Payment' || settlementKinds.includes(k)) {
+    requireThat(
+      !rows.some(
+        (x) =>
+          (settlementKinds.includes(x.kind) || x.kind === 'Payment') &&
+          x.fields.reference.toLowerCase() === v.reference.toLowerCase(),
+      ),
+      'Duplicate settlement reference',
+    );
+    requireThat(
+      !rows.some((x) => x.kind === 'PayrollClose' && x.fields.run === v.run),
+      'Settlement already closed',
+    );
+  }
   if (k === 'Document' || k === 'Correction')
     requireThat(
       tools?.[k === 'Document' ? 'documents' : 'corrections'] === 'Enabled',
@@ -773,12 +849,9 @@ export async function workforce(
   if (k === 'Bank') requireThat(v.verifiedThrough >= hotel.today, 'Expired verification');
   if (k === 'Payment')
     requireThat(
-      rows.some(
-        (x) =>
-          x.kind === 'Bank' &&
-          x.fields.employee === v.employee &&
-          x.fields.verifiedThrough >= hotel.today,
-      ),
+      amount(v.value) > 0 &&
+        (rows.find((x) => x.kind === 'Bank' && x.fields.employee === v.employee)?.fields
+          .verifiedThrough ?? '') >= hotel.today,
       'Verify payee details first',
     );
   if (k === 'Time' || k === 'Leave' || k === 'Contract')
@@ -1005,7 +1078,13 @@ export async function workforce(
         'Verify reconciled net amount',
       );
       requireThat(
-        !same.some((x) => x.run === v.run && x.employee === v.employee && x.outcome !== 'Rejected'),
+        !rows.some(
+          (x) =>
+            x.kind === 'Payment' &&
+            x.fields.run === v.run &&
+            x.fields.employee === v.employee &&
+            outcome(x, rows) !== 'Rejected',
+        ),
         'Already settled or unknown response outstanding',
       );
     }

@@ -258,7 +258,90 @@ it('separates employee records, approvals, previews, provider totals and self-se
     outcome: 'Rejected',
     reference: 'rejected attempt',
   });
+  const attempt = await submit(clerk, reviewer, 'Payment', {
+    ...payment,
+    outcome: 'Unknown',
+    reference: 'query',
+  });
+  const day = '2026-01-31';
+  const investigate = { run, employee, day, attempt, result: 'Rejected', reference: 'response' };
+  await expect(create(clerk, 'Resolution', investigate)).rejects.toThrow();
+  await submit(admin, manager, 'SettlementPolicy', {
+    settlementDesk: 'Enabled',
+    certificates: 'Enabled',
+    reference,
+  });
+  const resolution = await create(clerk, 'Resolution', investigate);
+  await expect(create(clerk, 'Payment', payment)).rejects.toThrow('unknown response');
+  await expect(approve(clerk, resolution)).rejects.toThrow();
+  await approve(other, resolution);
+  await expect(
+    create(clerk, 'Resolution', { ...investigate, reference: 'second' }),
+  ).rejects.toThrow();
   await submit(clerk, reviewer, 'Payment', payment);
+  const statement = {
+    run,
+    day,
+    reference: 'matched statement',
+    providerLines: 'QA001,' + data.net + ',' + reference,
+  };
+  await expect(
+    create(clerk, 'Statement', { ...statement, providerLines: 'QA001,0.00,' + reference }),
+  ).rejects.toThrow();
+  await expect(
+    create(clerk, 'Statement', {
+      ...statement,
+      providerLines: statement.providerLines + '\n' + statement.providerLines,
+    }),
+  ).rejects.toThrow();
+  await submit(clerk, other, 'Statement', statement);
+  const closing = {
+    day,
+    run,
+    net: data.net,
+    employerCost: data.employerCost,
+    reference: 'monthly close',
+  };
+  await expect(create(reviewer, 'PayrollClose', closing)).rejects.toThrow();
+  const desk = await call(clerk);
+  if (!('settlements' in desk) || !desk.settlements) throw Error('Missing settlement desk');
+  const position = desk.settlements[0];
+  expect(position).toMatchObject({
+    matched: true,
+    outstanding: '0.00',
+    balanced: true,
+    ready: false,
+  });
+  expect(await call(worker)).not.toHaveProperty('settlements', expect.any(Array));
+  expect(JSON.stringify(await call(admin))).not.toContain('matched statement');
+  for (const line of position.liabilities) {
+    const due = {
+      run,
+      day,
+      creditor: line.creditor,
+      value: line.remaining,
+      reference: 'settle ' + line.creditor,
+    };
+    await expect(create(clerk, 'Remittance', { ...due, value: '99999999' })).rejects.toThrow();
+    if (line === position.liabilities[0]) {
+      await submit(clerk, reviewer, 'Remittance', { ...due, value: '0.01', reference: 'partial' });
+      await expect(create(clerk, 'Remittance', due)).rejects.toThrow();
+      due.value = (Number(due.value) - 0.01).toFixed(2);
+    }
+    await submit(clerk, reviewer, 'Remittance', due);
+    await expect(create(clerk, 'Remittance', { ...due, reference: 'again' })).rejects.toThrow();
+  }
+  await expect(create(reviewer, 'PayrollClose', { ...closing, net: '0' })).rejects.toThrow();
+  await expect(create(reviewer, 'PayrollClose', { ...closing, day: '2026-01-30' })).rejects.toThrow(
+    'predate',
+  );
+  const close = await create(reviewer, 'PayrollClose', closing);
+  await expect(approve(reviewer, close)).rejects.toThrow();
+  await approve(other, close);
+  await expect(
+    create(reviewer, 'PayrollClose', { ...closing, reference: 'again' }),
+  ).rejects.toThrow('closed');
+
   await expect(create(clerk, 'Payment', { ...payment, reference: 'retry' })).rejects.toThrow();
   await expect(create(pay, 'Run', { period, reference: 'repeat' })).rejects.toThrow();
   const self = await call(worker);
@@ -279,6 +362,7 @@ it('separates employee records, approvals, previews, provider totals and self-se
     1,
   );
   await expect(fetchFile(outsider, 'Slip', { period })).rejects.toThrow();
+  await expect(fetchFile(reviewer, 'CloseReport', { id: run })).rejects.toThrow();
   await expect(fetchFile(pay, 'Journal', { id: run })).rejects.toThrow();
   await submit(admin, manager, 'Tools', {
     documents: 'Enabled',
@@ -288,6 +372,11 @@ it('separates employee records, approvals, previews, provider totals and self-se
     exports: 'Enabled',
     reference,
   });
+  await expect(fetchFile(worker, 'CloseReport', { id: run })).rejects.toThrow();
+  await expect(fetchFile(clerk, 'CloseReport', { id: run })).rejects.toThrow();
+  expect(
+    (await PDFDocument.load(await fetchFile(reviewer, 'CloseReport', { id: run }))).getPageCount(),
+  ).toBe(1);
   await expect(fetchFile(worker, 'Journal', { id: run })).rejects.toThrow();
   expect((await fetchFile(pay, 'Journal', { id: run })).toString()).toContain('Net payable');
   expect((await fetchFile(reviewer, 'Liabilities', { id: run })).toString()).toContain(

@@ -1,3 +1,4 @@
+import { creditors } from './payroll-settlement.js';
 import { z } from 'zod';
 import { amount, requireThat, type Data } from './model.js';
 export const schemes = [
@@ -276,6 +277,46 @@ form(
   'Record a simulated bank response against a reconciled preview. Investigate unknown responses before a retry. No transfer is initiated.',
 );
 form(
+  'SettlementPolicy',
+  'Settlement controls',
+  'QR Admin',
+  'admin',
+  'settlementDesk certificates reference',
+  'Enable the monthly reconciliation desk for Treasury and Payroll Review. Certificates additionally require export access. No bank files are submitted.',
+);
+form(
+  'Resolution',
+  'Investigate bank response',
+  'Settlement',
+  'treasury',
+  'run employee attempt result day reference',
+  'Choose the unknown attempt and record the confirmed outcome. Use a fresh investigation reference. Only a reviewed rejection permits another attempt.',
+);
+form(
+  'Statement',
+  'Match bank statement',
+  'Settlement',
+  'treasury',
+  'run day providerLines reference',
+  'Paste one line per positive net payee with no header. Enter staff number, cleared amount and original payment reference separated by commas. Exclude bank account details.',
+);
+form(
+  'Remittance',
+  'Record remittance',
+  'Settlement',
+  'treasury',
+  'run creditor value day reference',
+  'Record a full or partial settlement against a creditor. Use a distinct receipt reference per allocation. Keep filing acknowledgements in Filing evidence.',
+);
+form(
+  'PayrollClose',
+  'Verify monthly settlement',
+  'Settlement',
+  'review',
+  'run net employerCost day reference',
+  'Enter independent payroll and employer totals after bank and liability reconciliation. A second reviewer is required. This locks the settlement evidence only.',
+);
+form(
   'Filing',
   'Filing evidence',
   'Settlement',
@@ -351,6 +392,10 @@ const toggle: Record<string, string[]> = Object.fromEntries(
   features.map((k) => [k, ['Disabled', 'Enabled']]),
 );
 const choices: Record<string, string[]> = {
+  creditor: Object.keys(creditors),
+  result: ['Cleared', 'Rejected'],
+  settlementDesk: ['Disabled', 'Enabled'],
+  certificates: ['Disabled', 'Enabled'],
   action: ['Grant', 'Revoke'],
   duty: ['review', 'treasury'],
   ...toggle,

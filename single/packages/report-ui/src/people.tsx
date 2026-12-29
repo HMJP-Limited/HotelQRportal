@@ -28,7 +28,24 @@ type Item = {
   comment?: string;
   lines?: { number: string; details: Fields }[];
 };
+type Settlement = {
+  id: string;
+  period: string;
+  reference: string;
+  cleared: string;
+  net: string;
+  outstanding: string;
+  unsettled: string;
+  ready: boolean;
+  closed: boolean;
+  matched: boolean;
+  balanced: boolean;
+  payees: { number: string; net: string; reference: string; status: string }[];
+  liabilities: { creditor: string; due: string; applied: string; remaining: string }[];
+};
 type State = {
+  settlements?: Settlement[];
+  canCertify?: boolean;
   today: string;
   personal: (Fields & { period: string; net: string })[];
   summary?: Fields;
@@ -85,6 +102,9 @@ const labels: Fields = {
   payDay: 'Payday (1–31)',
   preview: 'Monthly preview',
   statements: 'Private preview slips',
+  attempt: 'Unknown payment reference',
+  certificates: 'Settlement certificates',
+  settlementDesk: 'Monthly settlement desk',
 };
 const label = (k: string) =>
   labels[k] ?? k.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (x) => x.toUpperCase());
@@ -102,12 +122,12 @@ function Facts({ fields }: { fields: Fields }) {
     </dl>
   );
 }
-function Input({ f }: { f: Field }) {
+function Input({ f, caption }: { f: Field; caption?: string }) {
   const opts = f.choices ?? f.options?.map((x) => [x, x]);
   const common = { name: f.key, required: !f.optional, defaultValue: f.initial ?? '' };
   return (
     <label>
-      {label(f.key)}
+      {caption ?? label(f.key)}
       {f.optional ? ' (optional)' : ''}
       {opts ? (
         <select {...common}>
@@ -218,6 +238,137 @@ function Breakdown({ item }: { item: Item }) {
     </div>
   );
 }
+function SettlementDesk({
+  selected,
+  pick,
+  runs,
+  certificate,
+  busy,
+}: {
+  selected: string;
+  pick: (id: string) => void;
+  runs: Settlement[];
+  certificate?: (id: string) => void;
+  busy: boolean;
+}) {
+  const [exceptions, filter] = useState(false);
+  const r = runs.find((x) => x.id === selected) ?? runs[0];
+  if (!r) return <p>Reconcile a monthly preview to start matching payments.</p>;
+  const open = r.payees.filter((x) => x.status !== 'Cleared');
+  const next = r.closed
+    ? 'Closed'
+    : !r.balanced
+      ? 'Review journal difference'
+      : open.length
+        ? 'Check outstanding payments'
+        : !r.matched
+          ? 'Match the bank statement'
+          : r.ready
+            ? 'Ready for final review'
+            : 'Record remaining remittances';
+  return (
+    <section className="pp-settlement">
+      <div className="pp-heading">
+        <div>
+          <h2>Monthly settlement</h2>
+          <strong>{next}</strong>
+        </div>
+        <label>
+          Reconciled preview
+          <select value={r.id} onChange={(e) => pick(e.target.value)}>
+            {runs.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.period} · {x.reference}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <Facts
+        fields={{
+          netPay: r.net,
+          cleared: r.cleared,
+          stillPayable: r.outstanding,
+          creditorsDue: r.unsettled,
+        }}
+      />
+      <div className="pp-heading">
+        <h3>Bank results · {r.payees.length} payees</h3>
+        <button aria-pressed={exceptions} onClick={() => filter(!exceptions)}>
+          {exceptions ? 'Show all payees' : 'Outstanding only (' + open.length + ')'}
+        </button>
+      </div>
+      <div className="pp-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Staff number</th>
+              <th>Net (NGN)</th>
+              <th>Original reference</th>
+              <th>Result</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(exceptions ? open : r.payees).map((x) => (
+              <tr key={x.number}>
+                <td>{x.number}</td>
+                <td>{display(x.net)}</td>
+                <td>{x.reference || '—'}</td>
+                <td>
+                  <strong data-result={x.status}>{x.status}</strong>
+                </td>
+              </tr>
+            ))}
+            {!(exceptions ? open : r.payees).length && (
+              <tr>
+                <td colSpan={4}>No matching payments.</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <p>
+        {r.matched
+          ? 'No statement outstanding.'
+          : 'Match the original bank references after all payments clear.'}{' '}
+        Investigate unknown responses before retrying.
+      </p>
+      <h3>Creditor balances · NGN</h3>
+      <div className="pp-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Creditor</th>
+              <th>Due</th>
+              <th>Accounted for</th>
+              <th>Remaining</th>
+            </tr>
+          </thead>
+          <tbody>
+            {r.liabilities.map((x) => (
+              <tr key={x.creditor}>
+                <td>{x.creditor}</td>
+                <td>{display(x.due)}</td>
+                <td>{display(x.applied)}</td>
+                <td>{display(x.remaining)}</td>
+              </tr>
+            ))}
+            {!r.liabilities.length && (
+              <tr>
+                <td colSpan={4}>No liabilities for this preview.</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      {r.closed && certificate && (
+        <button className="pp-primary" disabled={busy} onClick={() => certificate(r.id)}>
+          Download A4 verification PDF
+        </button>
+      )}
+    </section>
+  );
+}
 export function People({
   property,
   api,
@@ -229,6 +380,7 @@ export function People({
 }) {
   const url = '/api/v1/staff/hotel-controls/' + property + '/people';
   const [state, set] = useState<State>(),
+    [selected, pick] = useState(''),
     [epoch, reload] = useState(0),
     [busy, wait] = useState(false),
     [error, fail] = useState(''),
@@ -275,7 +427,7 @@ export function People({
         }),
       });
       const [type, extension] =
-        kind === 'Slip'
+        kind === 'Slip' || kind === 'CloseReport'
           ? ['application/pdf', 'pdf']
           : kind === 'Scan'
             ? ['image/jpeg', 'jpg']
@@ -619,6 +771,15 @@ export function People({
                 {x.number} · {x.type} · {x.days} days remaining
               </p>
             ))}
+          {area === 'Settlement' && state.settlements && !form && (
+            <SettlementDesk
+              selected={selected}
+              pick={pick}
+              runs={state.settlements}
+              busy={busy}
+              certificate={state.canCertify ? (id) => download('CloseReport', { id }) : undefined}
+            />
+          )}
           {area !== 'Overview' && area !== 'Reviews' && (
             <div className="pp-actions">
               {forms
@@ -641,7 +802,21 @@ export function People({
               <p>{form.description}</p>
               <div className="pp-fields">
                 {form.fields.map((f) => (
-                  <Input key={f.key} f={f} />
+                  <Input
+                    key={f.key}
+                    f={
+                      area === 'Settlement' &&
+                      f.key === 'run' &&
+                      f.choices?.some(([id]) => id === selected)
+                        ? { ...f, initial: selected }
+                        : f
+                    }
+                    caption={
+                      edit === 'Statement' && f.key === 'providerLines'
+                        ? 'Statement lines'
+                        : undefined
+                    }
+                  />
                 ))}
                 {edit === 'Document' && (
                   <label>
