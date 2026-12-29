@@ -1,4 +1,4 @@
-import {Batch,Planner} from './batch'
+import {Batch,Planner,Estimate} from './batch'
 import { GuideLibrary } from './guides';
 import { useState, useEffect, Fragment, type FormEvent } from 'react';
 import { Users, RefreshCw, ChevronRight, ClipboardCheck, Search, LockKeyhole } from 'lucide-react';
@@ -692,6 +692,7 @@ export function People({
  reset();notify('Batch submitted for independent review.')
  }}/>)}
           {area==='Roster'&&forms.some(f=>f.kind==='Staffing')&&<Planner call={(kind,fields)=>api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),kind,fields,reason:'Staff scheduling'})})} post={async rows=>{await api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),kind:'BulkEntry',fields:{batchType:'Duty',providerLines:JSON.stringify(rows)},reason:'Proposed roster'})});reset();notify('Duties submitted for review.')}}/>}
+          {area==='Payroll'&&forms.some(f=>f.kind==='Run')&&<Estimate staff={forms.find(f=>f.kind==='Salary')?.fields.find(x=>x.key==='employee')?.choices??[]} run={fields=>api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),kind:'Estimate',fields,reason:'Payroll simulation'})})}/>}
           {state.sheets
             ?.filter((s) => s.area === area && s.rows.length)
             .map((s) => (

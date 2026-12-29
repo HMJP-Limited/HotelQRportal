@@ -1,3 +1,4 @@
+import {changes,estimate} from './payroll-lab.js'
 import {randomInt} from 'node:crypto'
 import QRCode from 'qrcode'
 import {propose} from './rota.js'
@@ -717,6 +718,7 @@ export async function workforce(
     };
   }
   const fromSelf = input?.kind === 'ApplyLeave';
+  if(input?.kind==='Estimate'){permit(pay&&allowed('Run'));await audit('Payroll simulation');return {estimate:estimate(rows,input.fields)}}
   if(input?.kind==='Station'){
     const outlet=input.fields.outlet
     permit(hr&&tools?.clock==='Enabled'&&policy?.timekeeping==='Enabled'&&rows.some(x=>x.kind==='Contract'&&x.fields.outlet===outlet))
@@ -919,6 +921,7 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if(pay||review)sheets.push({area:'Payroll',title:'Net pay changes and exceptions',rows:changes(reconciled)})
     if(hr){
     sheets.push({area:'Attendance',title:'Approved daily register',rows:rows.filter(x=>x.kind==='Time').map(x=>({staff:employees.find(e=>e.id===x.fields.employee)?.fields.number??'',arrival:x.fields.arrival,departure:x.fields.departure,outlet:x.fields.outlet,minutes:String(interval(x.fields).minutes),source:x.author.startsWith('clock/')?'Terminal':'Staff'})).sort((a,b)=>b.arrival.localeCompare(a.arrival))})
     sheets.push({area:'Attendance',title:'Terminal synchronisation',rows:[...new Set(rows.filter(x=>x.kind==='ClockDevice').map(x=>x.fields.deviceCode))].map(device=>{
@@ -2100,6 +2103,7 @@ export async function workforce(
     parseTable(v.instructions);
     unique('start');
   }
+  if(k==='StepPolicy')requireThat(v.start>hotel.today&&v.end>=v.start&&amount(v.percent)<=10000&&rows.some(x=>x.kind==='Grade'&&x.fields.code===v.grade)&&!same.some(x=>x.grade===v.grade&&x.start<=v.end&&x.end>=v.start),'Use a future non-overlapping grade period and 0 to 100 percent')
   if (k === 'Grade') unique('code', 'start');
   if (k === 'Policy')
     requireThat(
@@ -2349,7 +2353,7 @@ export async function workforce(
       'Start after the last reconciled month',
     );
   }
-  if (k === 'Adjustment' && ['Notice pay', 'Leave payout', 'Severance'].includes(v.category)) {
+  if (k === 'Adjustment' && ['Notice pay', 'Leave payout', 'Severance','Gratuity'].includes(v.category)) {
     unique('employee', 'period', 'category');
     requireThat(
       rows.some(

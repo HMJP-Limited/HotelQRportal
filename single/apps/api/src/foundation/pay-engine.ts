@@ -101,7 +101,7 @@ export function payslip(rows: Entry[], employee: string, period: string) {
   const exit = person.find((x) => x.kind === 'Exit')?.fields.day;
   const components = ['basic', 'housing', 'transport', 'other'];
   const sums = [0, 0, 0, 0];
-  let paidDays = 0;
+  let paidDays = 0, unpaidDays=0;
   const rates = new Set<string>();
   for (let i = 0; i < count; i++) {
     const day = dayOffset(start, i);
@@ -113,6 +113,13 @@ export function payslip(rows: Entry[], employee: string, period: string) {
       day,
     )?.fields;
     requireThat(grade, 'Missing approved grade for ' + day);
+    const rule=latest(rows.filter(x=>x.fields.grade===job.grade),'StepPolicy',day)?.fields
+    if(rule?.unpaidRule==='Prorate'&&person.some(x=>x.kind==='Leave'&&x.fields.leaveType==='Unpaid'&&x.fields.start<=day&&day<=x.fields.end)){
+      unpaidDays++
+      continue
+    }
+    const baseDay=latest(terms,'Contract',day)?.fields.start??job.start
+    const anniversary=Math.max(0,+day.slice(0,4)-Number(baseDay.slice(0,4))-Number(day.slice(5)<baseDay.slice(5)))
     const rate = latest(person, 'Salary', day)?.fields ?? grade;
     requireThat(
       components.reduce((sum, k) => sum + amount(rate[k]), 0) >= amount(config.minimum),
@@ -120,7 +127,9 @@ export function payslip(rows: Entry[], employee: string, period: string) {
     );
     rates.add(job.grade + (rate !== grade ? ' (override)' : ''));
     components.forEach((k, j) => {
-      sums[j] += amount(rate[k]);
+      const base=amount(rate[k])
+      const increment=rule&&rate===grade?ratio(base,anniversary*amount(rule.percent),10000):0
+      sums[j] += base+increment
     });
     paidDays++;
   }
@@ -167,12 +176,12 @@ export function payslip(rows: Entry[], employee: string, period: string) {
     total('Notice pay') +
     total('Leave payout') +
     total('Severance') +
-    total('Acting');
+    total('Gratuity')+total('Commission')+total('Acting');
   const scheduled = repayments(person)
     .filter((x) => x.period === period)
     .reduce((n, x) => n + amount(x.instalment), 0);
   const recovery =
-    scheduled + correction('Recovery') + total('Loan') + total('Dues') + total('Advance');
+    scheduled + correction('Recovery') + total('Loan') + total('Welfare')+total('Dues') + total('Advance');
   const gross = basic + housing + transport + other + variable;
   const proof = person.find(
     (x) => x.kind === 'Declaration' && x.fields.year === period.slice(0, 4),
@@ -273,7 +282,7 @@ export function payslip(rows: Entry[], employee: string, period: string) {
   return {
     ruleVersion: 'NG · 2026 / monthly estimate v1',
     grades: [...rates].join(', '),
-    paidDays: String(paidDays),
+    paidDays: String(paidDays),unpaidDays:String(unpaidDays),
     approvedMinutes: String(time),
     checks: notes.join(', ') || 'Confirm year-to-date and eligibility',
     ...Object.fromEntries(Object.entries(results).map(([k, v]) => [k, money(v)])),

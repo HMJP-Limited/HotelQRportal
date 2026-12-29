@@ -66,3 +66,10 @@ export function Planner({call,post}:{call:(kind:string,fields:Fields)=>Promise<{
  {state?.draft&&<><table><thead><tr><th>Duty</th><th>Start</th><th>End</th></tr></thead><tbody>{state.draft.map(d=><tr key={d.reference}><td>{d.reference}</td><td>{d.arrival}</td><td>{d.departure}</td></tr>)}</tbody></table><button disabled={busy} onClick={async()=>{wait(true);try{await post(state.draft);set(undefined)}catch(err){fail((err as Error).message)}finally{wait(false)}}}>Submit proposed duties</button></>}
  {error&&<p role="alert">{error}</p>}</details>
 }
+export function Estimate({staff,run}:{staff:[string,string][];run:(fields:Fields)=>Promise<{estimate:Fields}>}){
+ const [answer,set]=useState(''),[busy,wait]=useState(false)
+ return <details className="pp-batch"><summary>Estimate gross or net pay</summary><p>Calculate the extra bonus needed to reach a target using approved terms, deductions and contribution settings. No pay is recorded.</p>
+ <form onChange={()=>set('')} onSubmit={async e=>{e.preventDefault();wait(true);try{const r=await run(Object.fromEntries(new FormData(e.currentTarget)) as Fields);set(Object.entries(r.estimate).map(([k,v])=>k.replace(/[A-Z]/g,m=>' '+m.toLowerCase())+' ₦'+v).join(' · '))}catch(err){set((err as Error).message)}finally{wait(false)}}}>
+ <label>Employee<select name="employee" required>{staff.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label><label>Month<input required name="period" type="month"/></label>
+ <label>Target<select name="target"><option>Net</option><option>Gross</option></select></label><label>Amount (NGN)<input name="value" type="number" required min="0" step=".01"/></label><button disabled={busy}>Calculate</button></form><output>{answer}</output></details>
+}

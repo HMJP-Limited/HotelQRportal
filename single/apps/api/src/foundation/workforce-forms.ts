@@ -795,6 +795,7 @@ const toggle: Record<string, string[]> = Object.fromEntries(
   features.map((k) => [k, ['Disabled', 'Enabled']]),
 );
 const choices: Record<string, string[]> = {
+  unpaidRule:['Review only','Prorate'],
   provider: providers,
   terminalModel: [...devices],
   response: ['Submitted', 'Accepted', 'Rejected'],
@@ -875,6 +876,7 @@ const choices: Record<string, string[]> = {
   employment: ['Permanent', 'Part time', 'Fixed term', 'Casual', 'Trainee', 'Agency', 'Contractor'],
   category: [
     'Acting',
+    'Gratuity','Commission','Welfare',
     'Meal allowance',
     'Accommodation allowance',
     'Notice pay',
@@ -1017,3 +1019,4 @@ export function validate(kind: string, v: Data) {
 form('Personnel','Family and employment history','People','hr','employee nextOfKin relationship kinContact guarantor guarantorContact previousEmployer previousRole reference','Record verified contacts and previous employment. Use None where inapplicable.')
 form('QualificationRecord','Professional qualifications','People','hr','employee qualification institution day verifiedThrough reference','Record the qualification and certificate review date.')
 form('ProbationReview','Probation and confirmation','People','hr','employee day deadline outcomeNote owner reference','Record the decision and follow-up deadline. Issue a confirmation letter separately.')
+form('StepPolicy','Annual grade progression','QR Admin','admin','grade start end percent unpaidRule reference','Apply a simple annual increase to grade components on the anniversary of the contract. Overrides remain fixed. Prorate excludes approved unpaid leave days. Schedule future terms only.')
