@@ -1,3 +1,4 @@
+import { setup, type Sheet } from './workforce-board.js';
 import { credentials, type Instruction } from './pay-gateways.js';
 import { posting } from './pay-dispatch.js';
 import { trainingStatus } from './guides.js';
@@ -773,6 +774,8 @@ export async function workforce(
               ];
             })
           : undefined,
+      setup: setup(rows, hotel.today, rights),
+      sheets: [] as Sheet[],
       alerts,
       training: admin ? await trainingStatus(tx, p, rows, staff) : undefined,
       today: hotel.today,

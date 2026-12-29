@@ -46,6 +46,8 @@ type Settlement = {
 };
 type State = {
   training?: Fields[];
+  setup?: { kind: string; task: string; status: string; employee?: string }[];
+  sheets?: { area: string; title: string; rows: Fields[] }[];
   alerts?: Fields[];
   transfers?: Fields[];
   plans?: Fields[];
@@ -393,6 +395,7 @@ export function People({
     [busy, wait] = useState(false),
     [error, fail] = useState(''),
     [area, choose] = useState(admin ? 'QR Admin' : 'Overview'),
+    [subject, setSubject] = useState(''),
     [edit, editForm] = useState(''),
     [open, view] = useState(''),
     [q, search] = useState(''),
@@ -612,6 +615,79 @@ export function People({
               </button>
             ))}
           </nav>
+          {(area === 'Overview' || area === 'QR Admin') && !!state.setup?.length && (
+            <details open={!state.setup.some((s) => s.status === 'Complete')}>
+              <summary>
+                Setup and onboarding · {state.setup.filter((s) => s.status !== 'Complete').length}{' '}
+                to review
+              </summary>
+              <div className="pp-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Step</th>
+                      <th>Approval status</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {state.setup.map((s, i) => {
+                      const target = forms.find((x) => x.kind === s.kind);
+                      return (
+                        <tr key={i}>
+                          <td>{s.task}</td>
+                          <td>{s.status}</td>
+                          <td>
+                            {target && (
+                              <button
+                                onClick={() => {
+                                  choose(target.area);
+                                  editForm(target.kind);
+                                  setSubject(s.employee ?? '');
+                                  requestAnimationFrame(() =>
+                                    document
+                                      .querySelector('.pp-fields')
+                                      ?.scrollIntoView({ block: 'center' }),
+                                  );
+                                }}
+                              >
+                                Open {target.title}
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          )}
+          {state.sheets
+            ?.filter((s) => s.area === area && s.rows.length)
+            .map((s) => (
+              <div key={s.title} className="pp-scroll">
+                <table>
+                  <caption>{s.title}</caption>
+                  <thead>
+                    <tr>
+                      {Object.keys(s.rows[0]).map((k) => (
+                        <th key={k}>{label(k)}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {s.rows.map((r, i) => (
+                      <tr key={i}>
+                        {Object.keys(s.rows[0]).map((k) => (
+                          <td key={k}>{r[k]}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ))}
           {area === 'Overview' && (
             <div className="pp-metrics">
               <button onClick={() => choose('Reviews')}>
@@ -969,7 +1045,10 @@ export function People({
                   <button
                     key={x.kind}
                     aria-pressed={edit === x.kind}
-                    onClick={() => editForm(edit === x.kind ? '' : x.kind)}
+                    onClick={() => {
+                      setSubject('');
+                      editForm(edit === x.kind ? '' : x.kind);
+                    }}
                   >
                     {x.title}
                     <ChevronRight size={15} />
@@ -986,11 +1065,13 @@ export function People({
                   <Input
                     key={f.key}
                     f={
-                      area === 'Settlement' &&
-                      f.key === 'run' &&
-                      f.choices?.some(([id]) => id === selected)
-                        ? { ...f, initial: selected }
-                        : f
+                      f.key === 'employee' && subject && f.choices?.some(([id]) => id === subject)
+                        ? { ...f, initial: subject }
+                        : area === 'Settlement' &&
+                            f.key === 'run' &&
+                            f.choices?.some(([id]) => id === selected)
+                          ? { ...f, initial: selected }
+                          : f
                     }
                     caption={
                       edit === 'Statement' && f.key === 'providerLines'
