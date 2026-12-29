@@ -318,11 +318,22 @@ it('separates employee records, approvals, previews, provider totals and self-se
     expect(await library(account)).toContainEqual(expect.objectContaining({ id: handbook }));
   }
   for (const [id, pages] of [
+    ['staff-lifecycle', 5],
+    ['roster', 4],
+    ['pay-control', 4],
+    ['exchange', 4],
+    ['controls', 4],
+    ['publishing', 3],
     [handbook, 13],
     ['staff-self-service', 3],
     ['guide-library', 2],
   ] as const) {
     const pdf = await library(admin, id);
+    const reader = await db.$transaction((tx) =>
+      guides(tx, propertyId, admin, cipher, id, false, true),
+    );
+    if (!('sections' in reader)) throw Error('No reader');
+    expect(reader.sections).toHaveLength(pages - 1);
     if (!('content' in pdf)) throw Error('Missing guide');
     const file = await PDFDocument.load(Buffer.from(pdf.content, 'base64'));
     expect(file.getPageCount()).toBe(pages);
@@ -468,13 +479,26 @@ it('separates employee records, approvals, previews, provider totals and self-se
     accounts: 'A,B,C,D,E,F,G,H,I,J',
     reference,
   });
+  const statutory = await submit(clerk, reviewer, 'Exchange', {
+    run,
+    reference: 'STAT01',
+    channel: 'Statutory',
+  });
+  expect((await fetchFile(reviewer, 'BatchCSV', { id: statutory })).toString()).toContain(
+    'Bureau,STAT01',
+  );
+
   const request = { run, reference: 'EXP01', channel: 'Ledger' };
   const batch = await create(clerk, 'Exchange', request);
   await approve(reviewer, batch);
   expect((await fetchFile(clerk, 'BatchCSV', { id: batch })).toString()).toContain('Books,EXP01');
   await expect(fetchFile(worker, 'BatchCSV', { id: batch })).rejects.toThrow();
   await expect(create(clerk, 'Exchange', { ...request, channel: 'Bank' })).rejects.toThrow();
-  await submit(clerk, reviewer, 'Receipt', { batchRef: 'EXP01', reference, processorResult: 'Accepted' });
+  await submit(clerk, reviewer, 'Receipt', {
+    batchRef: 'EXP01',
+    reference,
+    processorResult: 'Accepted',
+  });
   await expect(fetchFile(clerk, 'BatchCSV', { id: batch })).rejects.toThrow();
 
   await expect(fetchFile(worker, 'Journal', { id: run })).rejects.toThrow();
@@ -491,6 +515,47 @@ it('separates employee records, approvals, previews, provider totals and self-se
       .png()
       .toBuffer()
   ).toString('base64');
+  const manual = {
+    id: uuid(),
+    kind: 'Guide',
+    scan,
+    reason: reference,
+    fields: {
+      code: 'POS',
+      title: 'Counter checks',
+      topic: 'Till',
+      audience: 'waiter',
+      introduction: 'Check the terminal',
+      instructions: 'Open the till',
+      video: 'None',
+      learning: 'Required',
+      deadline: '2099-12-31',
+      reference,
+    },
+  };
+  await call(admin, manual);
+  await expect(library(worker, manual.id)).rejects.toThrow();
+  await approve(manager, manual.id);
+  await expect(library(pay, manual.id)).rejects.toThrow();
+  const uploaded = await library(worker, manual.id);
+  if (!('content' in uploaded)) throw Error('Guide PDF');
+  expect((await PDFDocument.load(Buffer.from(uploaded.content, 'base64'))).getAuthor()).toBe(
+    'LadyLynx POS',
+  );
+  await db.$transaction((tx) => guides(tx, propertyId, worker, cipher, manual.id, true));
+  expect(await library(worker)).toContainEqual(
+    expect.objectContaining({ id: manual.id, acknowledged: true }),
+  );
+  const revision = { ...manual, id: uuid() };
+  await call(admin, revision);
+  await approve(manager, revision.id);
+  await expect(library(worker, manual.id)).rejects.toThrow();
+  expect(await library(worker)).toContainEqual(
+    expect.objectContaining({ id: revision.id, edition: 'v2', acknowledged: false }),
+  );
+  await submit(admin, manager, 'Withdraw', { code: 'POS', reference });
+  await expect(library(worker, revision.id)).rejects.toThrow();
+
   await call(a, { ...doc, scan });
   await submit(admin, manager, 'Retention', { units: '365', hold: 'Released', reference });
   await expect(create(b, 'Dispose', { scanId: id, reference })).rejects.toThrow();

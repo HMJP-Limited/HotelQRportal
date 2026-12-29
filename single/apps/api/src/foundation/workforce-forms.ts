@@ -82,6 +82,14 @@ form(
   'Schedule a future shift. Check staffing coverage and approved leave first.',
 );
 form(
+  'Swap',
+  'Exchange two shifts',
+  'Roster',
+  'hr',
+  'dutyRef secondDuty reference',
+  'Select two duties and reference consent from both employees. Independent review applies both changes together.',
+);
+form(
   'Cover',
   'Swap or replace',
   'Roster',
@@ -195,6 +203,23 @@ form(
   'hr',
   'scanId reference',
   'Permanently delete the encrypted document image after independent HR approval. The audit record remains. Check legal holds before submission.',
+);
+
+form(
+  'Guide',
+  'Publish illustrated guide',
+  'QR Admin',
+  'admin',
+  'code title topic audience introduction instructions video learning deadline reference',
+  'Use a stable short code and a redacted screenshot up to 585 KiB. A second administrator reviews the edition before release. Enter a YouTube or Vimeo URL or None. Use one step per line.',
+);
+form(
+  'Withdraw',
+  'Retire a guide',
+  'QR Admin',
+  'admin',
+  'code reference',
+  'Withdraw the current local edition from the library. Prior training history stays on file.',
 );
 
 const modes = ['Unresolved', 'Enabled', 'Exempt', 'External'];
@@ -615,6 +640,7 @@ const choices: Record<string, string[]> = {
     'Statutory review',
   ],
   hold: ['Hold', 'Released'],
+  learning: ['Optional', 'Required'],
   exchange: ['Disabled', 'Enabled'],
   channel: ['Bank', 'Ledger', 'Statutory'],
   processorResult: ['Accepted', 'Rejected'],
@@ -696,7 +722,7 @@ export function descriptor(k: string) {
             k.endsWith('Rate') ||
             ['minutes', 'payDay', 'points', 'units', 'percent', 'breakMinutes'].includes(k)
           ? 'number'
-          : k === 'providerLines'
+          : k === 'providerLines' || k === 'instructions'
             ? 'textarea'
             : 'text';
   return { key: k, type, options: choices[k], initial: defaults[k], optional: k === 'login' };

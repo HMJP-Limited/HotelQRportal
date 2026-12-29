@@ -151,3 +151,73 @@ it('handles prior arrears and recoveries in the target month only', () => {
   expect(preview(revisions)).toMatchObject({ gross: '301000.00', recovery: '1000.00' });
   expect(payslip([...revisions, ...inputs], employee, '2026-05').gross).toBe('300000.00');
 });
+
+import { repayments } from './pay-engine.js';
+import { exchangeDuties, premiums, rosterReport } from './rota.js';
+it('allocates instalments across December without losing a kobo', () => {
+  const plan = repayments([
+    entry('Loan', { employee, reference: 'L', value: '1000' }),
+    entry('Schedule', { employee, loanRef: 'L', period: '2026-12', units: '3' }),
+  ]);
+  expect(plan.map((x) => [x.period, x.instalment])).toEqual([
+    ['2026-12', '333.33'],
+    ['2027-01', '333.34'],
+    ['2027-02', '333.33'],
+  ]);
+  expect(plan[2].scheduledBalance).toBe('0.00');
+});
+it('exchanges overlapping duties together and rejects a conflict with leave', () => {
+  const job = {
+    arrival: '2026-12-01T08:00',
+    departure: '2026-12-01T16:00',
+    breakMinutes: '30',
+    outlet: 'Lobby',
+  };
+  const rows = ['a', 'b'].flatMap((employee) => [
+    entry('Contract', { employee, start, end: '2027-01-01' }),
+    entry('Duty', { ...job, employee, reference: employee }),
+  ]);
+  const v = { dutyRef: 'a', secondDuty: 'b', reference: 'both' };
+  expect(exchangeDuties(v, rows, start).map((x) => x.employee)).toEqual(['b', 'a']);
+  expect(() =>
+    exchangeDuties(
+      v,
+      [...rows, entry('Leave', { employee: 'a', start: '2026-12-01', end: '2026-12-02' })],
+      start,
+    ),
+  ).toThrow();
+  expect(
+    rosterReport(
+      [...rows, entry('Time', { ...job, employee: 'b', arrival: '2026-12-01T08:15' })],
+      '2026-12-02',
+    ).map((x) => x.attendance),
+  ).toEqual(['Absent', 'Late']);
+});
+it('stacks holiday and overnight premiums, suppressing only manual overtime', () => {
+  const rows = [
+    entry('Premium', {
+      start,
+      minutes: '420',
+      extraRate: '10',
+      holidayRate: '20',
+      nightRate: '5',
+      outlet: 'A',
+    }),
+    entry('Time', {
+      employee,
+      arrival: '2026-04-01T22:00',
+      departure: '2026-04-02T06:00',
+      breakMinutes: '0',
+      outlet: 'A',
+    }),
+    entry('Holiday', { day: '2026-04-02' }),
+  ];
+  expect(premiums(rows, employee, '2026-04')).toEqual({
+    overtime: 1000,
+    holiday: 12000,
+    night: 4000,
+  });
+  expect(
+    premiums([...rows, entry('Overtime', { work: 'Time' })], employee, '2026-04').overtime,
+  ).toBe(0);
+});

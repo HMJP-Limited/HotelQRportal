@@ -45,9 +45,25 @@ export class FoundationController {
     @CurrentUser() actor: StaffUserData,
     @Param('propertyId', ParseUUIDPipe) p: string,
     @Param('guide') guide?: string,
+    @Query('view') view?: string,
   ) {
-    return this.db.$transaction((tx) => guides(tx, p, actor, this.encryption, guide), {
-      isolationLevel: 'RepeatableRead',
+    return this.db.$transaction(
+      (tx) => guides(tx, p, actor, this.encryption, guide, false, view === 'reader'),
+      {
+        isolationLevel: 'RepeatableRead',
+      },
+    );
+  }
+  @Post(':propertyId/guides/:guide/acknowledge')
+  @HttpCode(200)
+  acknowledge(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Param('guide') id: string,
+  ) {
+    return this.db.$transaction(async (tx) => {
+      await lock(tx, p);
+      return guides(tx, p, actor, this.encryption, id, true);
     });
   }
   @Get(':propertyId/people')

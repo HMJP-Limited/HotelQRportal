@@ -2,7 +2,7 @@ const { chromium } = require('./repo/single/node_modules/@playwright/test'),
   fs = require('fs'),
   { PDFDocument } = require('./repo/single/apps/api/node_modules/pdf-lib');
 const brand = 'LadyLynx POS',
-  edition = 'RC48.135';
+  edition = 'RC48.141';
 const file = (f, m) => 'data:' + m + ';base64,' + fs.readFileSync(f).toString('base64');
 const style = `@font-face{font-family:Inter;src:url(${file('repo/single/apps/api/assets/reports/inter-400.ttf', 'font/ttf')})}
 @page{size:794px 1123px;margin:0}*{box-sizing:border-box}body{margin:0;font:17px/1.55 Inter;color:#123646;-webkit-print-color-adjust:exact}
@@ -12,7 +12,7 @@ header{padding-bottom:16px;border-bottom:2px solid #149086;margin-bottom:26px}
 header b{font:bold 21px Arial;letter-spacing:-.6px}footer{position:absolute;bottom:35px;left:53px;right:53px;border-top:1px solid #acbfc2;padding-top:14px}
 h1,h2,h3{font-family:Arial;margin:0;line-height:1.1}h1{font-size:72px;letter-spacing:-3px;max-width:600px;margin:28px 0 25px}h2{font-size:39px;letter-spacing:-1.4px;margin:10px 0 15px}
 small{font-size:13px;letter-spacing:2px;color:#006e69;font-weight:bold;text-transform:uppercase}
-p{margin:10px 0 18px}figure{margin:19px 0 16px}img{display:block;width:100%;border:1px solid #b8cdd0;border-radius:9px}
+p{margin:10px 0 18px}figure{margin:12px 0 10px}img{display:block;margin:auto;max-height:420px;object-fit:contain;width:100%;border:1px solid #b8cdd0;border-radius:9px}
 figcaption{font-size:12px;color:#47646b;margin:8px 0}
 ol{padding:0;list-style:none;counter-reset:step}li{padding:0 0 13px 44px;position:relative;counter-increment:step}
 li:before{content:counter(step);position:absolute;left:0;background:#d8f4eb;color:#006452;text-align:center;width:29px;line-height:29px;border-radius:9px;font-weight:bold}
@@ -264,10 +264,206 @@ page(
   ],
   'The examples use fictional records. Follow the hotel’s own procedures for approvals, privacy and record keeping.',
 );
+const fieldGuides = [
+  [
+    'staff-lifecycle',
+    'Staff lifecycle',
+    'HR and hiring managers can use this guide to document hiring decisions, follow up probation and manage staff departures.',
+    [
+      [
+        'Vacancy',
+        'Approve headcount',
+        'Recruitment',
+        'Confirm the position and department with the hiring manager.|Enter the funded headcount, budget and effective date. Use a distinct short code for this vacancy.|Record the budget approval reference and ask another HR officer to review.',
+        'Use the same vacancy code when you add candidates.',
+      ],
+      [
+        'Selection',
+        'Record each hiring decision',
+        'Recruitment',
+        'Start with Applied. Use a private candidate ID and record the actual date.|Enter Interviewed, References checked, Offered, Accepted and Appointed in sequence. Record a decline if the process stops.|Use Employment letters at offer and appointment. Review the start date and signed terms before downloading.',
+        'Appointment consumes an approved position. Create the employee record, employment terms and induction evidence separately.',
+      ],
+      [
+        'Milestone',
+        'Review performance',
+        'People',
+        'Select an employee and the type of assessment. Record the goal and measured percentage.|Attach an evidence reference and set the next review date and owner.|For a promotion, submit the effective grade change separately. Record sensitive case evidence outside the score field.',
+        'Follow up expiring qualifications before scheduling affected work.',
+      ],
+      [
+        'Departure',
+        'Close a staff record',
+        'People',
+        'Agree the last paid day, property return and clearance. Record the exit and confirm the final pay inputs.|Only after the last paid day, request access revocation for the correct login.|Have an administrator verify the person and approve. Check privileged and multi-hotel logins separately.',
+        'This action affects access. Never demonstrate it with a live account.',
+      ],
+    ],
+  ],
+  [
+    'roster',
+    'Roster and attendance',
+    'For shift leads, HR and administrators. Plan cover and compare planned shifts with independently checked attendance.',
+    [
+      [
+        'Duty',
+        'Plan a duty',
+        'Roster',
+        'Set staffing targets by outlet and day. Choose an available employee and outlet.|Enter local start and finish dates, including the next day for overnight duties. Deduct unpaid breaks in minutes.|Check leave and overlaps before approval. Compare the coverage count with the staffing target.',
+        'Use Exchange two shifts to approve both changes together. Use Swap or replace for a single replacement.',
+      ],
+      [
+        'PunchFile',
+        'Import a clock file',
+        'Roster',
+        'Export intervals from the attendance device. Remove the header and any personal biometric data.|Use the six fields shown. Verify every staff number, outlet and unique event reference against the device log.|Submit and have HR review the intervals. Check the roster for missing or late arrivals.',
+        'A duplicate or conflicting event can block a batch. Check the original device record before resubmitting.',
+      ],
+      [
+        'Premium',
+        'Confirm additional rates',
+        'QR Admin',
+        'Select an outlet and start date. Enter the normal minutes per interval and additional hourly rates.|Enter approved holidays in Holiday calendar. Check combined night and holiday rates on a sample shift.|Compare the payroll preview with time records before reconciliation.',
+        'Manual approved overtime takes precedence for its interval. Night hours run from 22:00 to 06:00.',
+      ],
+    ],
+  ],
+  [
+    'pay-control',
+    'Payroll adjustments',
+    'For payroll staff and reviewers. Work from approved evidence and check amounts before locking a monthly preview.',
+    [
+      [
+        'Schedule',
+        'Schedule repayments',
+        'Payroll',
+        'Approve a signed loan or advance. Select the employee and enter the exact loan reference.|Choose the first open month and number of instalments. Submit the plan for independent review.|Check Scheduled recoveries on Overview. For NGN 1,000 over three months expect 333.33, 333.34 and 333.33.',
+        'A scheduled balance assumes each instalment runs. Check actual deductions and outstanding debt on departure.',
+      ],
+      [
+        'Adjustment',
+        'Prepare final pay',
+        'Payroll',
+        'Approve the exit date and identify the final payroll month.|Use separate references for notice pay, leave payout and severance. Check the amounts with the signed calculation.|Review the prorated monthly preview, outstanding debts and any separately approved off-cycle figures.',
+        'Never include the same payment in an adjustment and an off-cycle review. Confirm tax treatment independently.',
+      ],
+      [
+        'CostBase',
+        'Compare labour cost',
+        'Payroll',
+        'Use hotel revenue for the same month as the reconciled payroll.|Enter a positive output quantity such as occupied room nights. Keep a consistent measure between months.|Compare cost per unit and labour share on Overview. Check approved supplements when explaining changes.',
+        'This comparison uses entered revenue. Check the source report and scope before making staffing decisions.',
+      ],
+    ],
+  ],
+  [
+    'exchange',
+    'Provider exchanges',
+    'For treasury and independent reviewers. Prepare controlled pilot files for review with your external provider.',
+    [
+      [
+        'ExchangePolicy',
+        'Map accounts',
+        'QR Admin',
+        'Enable exports and the settlement desk. Record the approved partner names.|Map ten account codes in journal order. Check salary, employer expense, net payable and each creditor with Finance.|Approve the settings independently before creating a batch.',
+        'Use test data and confirm the provider file format first. These files do not initiate payments or filings.',
+      ],
+      [
+        'Exchange',
+        'Review a batch',
+        'Settlement',
+        'Select a reconciled run, choose Bank, Ledger or Statutory and give it a unique batch code.|Check bank suffixes and unpaid amounts, or the journal balance and creditor totals. A second reviewer must approve.|Download the approved CSV from its record. Retain its digest and reference with the evidence.',
+        'A changed batch must be investigated. Files contain confidential data.',
+      ],
+      [
+        'Receipt',
+        'Record a response',
+        'Settlement',
+        'Match the batch to independent provider evidence. Check the response before selecting Accepted or Rejected.|Enter the original batch code and new evidence reference. Submit for review.|Continue individual payment, statement and remittance checks in Payroll settlement.',
+        'Never retry an uncertain transfer. A batch acknowledgement alone does not prove payment.',
+      ],
+    ],
+  ],
+  [
+    'controls',
+    'Readiness and retention',
+    'For hotel administrators and independent reviewers. Check the evidence behind each control before recommending a payroll change.',
+    [
+      [
+        'Assurance',
+        'Record evidence',
+        'QR Admin',
+        'Choose a control. Check the source evidence with the responsible officer.|Enter the owner, expiry and evidence reference. Request independent approval.|Review missing controls, deadlines and payment exceptions on Overview.',
+        'A shared bank suffix is a reason to investigate. It does not prove that two employees share an account.',
+      ],
+      [
+        'Retention',
+        'Protect personnel scans',
+        'QR Admin',
+        'Set the approved retention duration in days. Use Hold to suspend disposal.|Check both the document expiry and upload date. Resolve investigation holds before release.|HR can submit an eligible expired scan for independent disposal approval. Check the evidence before approving.',
+        'Disposal permanently removes the image. Keep the approval history and manage backups separately.',
+      ],
+      [
+        'Readiness',
+        'Review two payroll cycles',
+        'Settlement',
+        'Check two independently closed months and their verification certificates.|Resolve expiring evidence, overdue filings, large net changes and unknown bank outcomes.|Enter the review date and decision reference. Request a second review.',
+        'This review records evidence only. Live operation requires separate authorization and provider validation.',
+      ],
+    ],
+  ],
+  [
+    'publishing',
+    'Publishing guides',
+    'For QR Admin. Prepare illustrated instructions for a specific hotel role and check who has acknowledged the current edition.',
+    [
+      [
+        'Guide',
+        'Prepare a guide',
+        'QR Admin',
+        'Choose a stable code, title, topic and role. Use All only for hotel-wide instructions.|Introduce the task. Write one step per line and attach a redacted JPEG or PNG screenshot.|Set optional or required reading, a deadline and a supported video link or None. Request independent review.',
+        'Review the screenshot and audience before approval. Each approved revision requires a new acknowledgement.',
+      ],
+      [
+        'Withdraw',
+        'Update or retire',
+        'QR Admin',
+        'Check Training acknowledgements for the current edition. Follow up required reading with the named staff.|To replace a guide, submit a corrected edition using its existing code.|To remove it from the library, submit the code and withdrawal reference for approval.',
+        'Withdrawal prevents new downloads. Follow your hotel procedure for previously saved files.',
+      ],
+    ],
+  ],
+];
+for (const [id, title, intro, entries] of fieldGuides) {
+  book(
+    id,
+    title,
+    intro,
+    entries.map(([, name], i) => [name, i + 2]),
+  );
+  entries.forEach(([shot, name, area, steps, note], i) =>
+    page(
+      '0' + (i + 1) + ' / ' + area,
+      name,
+      'Open People & Payroll and choose ' + area + '.',
+      shot,
+      'LadyLynx POS   /   Training example',
+      steps.split('|'),
+      note,
+    ),
+  );
+}
+
 (async () => {
   const b = await chromium.launch({ args: ['--no-sandbox'] });
   try {
     for (const book of books) {
+      fs.writeFileSync(
+        'repo/single/apps/api/assets/guides/' + book.id + '.json',
+        JSON.stringify(
+          book.pages.map((x) => ({ ...x, shot: x.shot ? file(x.shot + '.png', 'image/png') : '' })),
+        ),
+      );
       let idx = 0;
       function sheet(body, cls = '') {
         return `<section class="${cls}" id="p${++idx}"><header><b>${brand}</b><span>GUIDE LIBRARY   /   ${edition}</span></header><article>${body}</article><footer><span>${brand}   /   ${book.title}</span><strong>${String(idx).padStart(2, '0')}   /   ${book.pages.length + 1}</strong></footer></section>`;

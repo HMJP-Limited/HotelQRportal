@@ -1,10 +1,62 @@
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import type { Data } from './model.js';
 import { readFile } from 'node:fs/promises';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import type { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import { members, permit, type Tx } from './model.js';
 
-type Audience = { roles: string[]; settlement: boolean };
+type Audience = { roles: string[]; hr: boolean; admin: boolean; settlement: boolean };
+const topics = [
+  [
+    'staff-lifecycle',
+    'Recruitment and development',
+    'From a funded post through performance reviews and departure.',
+    'hr',
+  ],
+  [
+    'roster',
+    'Roster and attendance',
+    'Plan cover, import clock events and check premium rates.',
+    'hr',
+  ],
+  [
+    'pay-control',
+    'Payroll adjustments',
+    'Check recovery schedules, final pay and hotel costs.',
+    'settlement',
+  ],
+  [
+    'exchange',
+    'Provider exchanges',
+    'Reconcile file batches, responses and posting codes.',
+    'settlement',
+  ],
+  [
+    'controls',
+    'Readiness and retention',
+    'Review operational controls, holds and payroll readiness.',
+    'admin',
+  ],
+  [
+    'publishing',
+    'Publishing guides',
+    'Create illustrated training and track acknowledgements.',
+    'admin',
+  ],
+] as const;
 const catalogue = [
+  ...topics.map(([id, title, description, group]) => ({
+    id,
+    title,
+    description,
+    category: 'People & Payroll',
+    audience: {
+      hr: 'HR and administrators',
+      settlement: 'Payroll and settlement teams',
+      admin: 'Administrators',
+    }[group],
+    visible: (a: Audience) => a[group],
+  })),
   {
     id: 'payroll-settlement',
     category: 'People & Payroll',
@@ -37,6 +89,8 @@ export async function guides(
   user: StaffUserData,
   crypto: PhoneEncryptionService,
   id?: string,
+  ack = false,
+  reader = false,
 ) {
   permit(user.familyId && !user.lockedStation && !user.mcpGrantId);
   const mine = (await members(tx, p)).filter(
@@ -68,7 +122,15 @@ export async function guides(
           ?.action === 'Grant',
     );
   }
-  const audience = { roles: mine.map((m) => m.role), settlement };
+  const admin = hotel.some((x) =>
+    ['group_admin', 'property_admin', 'hotel_manager'].includes(x.role),
+  );
+  const audience = {
+    admin,
+    hr: admin || hotel.some((x) => x.duty === 'HR'),
+    roles: mine.map((m) => m.role),
+    settlement,
+  };
   const available = catalogue
     .filter((g) => g.visible(audience))
     .map(({ id, title, category, audience, description }) => ({
@@ -77,14 +139,172 @@ export async function guides(
       category,
       audience,
       description,
-      edition: 'RC48.135',
+      edition: 'RC48.141',
     }));
-  if (id === undefined) return available;
-  const guide = available.find((g) => g.id === id);
+  const records = await tx.$queryRaw<
+    { id: string; kind: string; sealed: string }[]
+  >`select id,kind,sealed from workforce_records where property_id=${p} and kind in ('Guide','Withdraw') and decision='Approved' order by decided desc,created desc`;
+  const local = active(
+    records.map((r) => ({ ...r, fields: JSON.parse(crypto.decrypt(r.sealed)).fields as Data })),
+  ).filter(
+    (r) => r.fields.audience === 'All' || audience.roles.some((x) => x === r.fields.audience),
+  );
+  const done = await tx.$queryRaw<
+    { action: string }[]
+  >`select action from workforce_access where property_id=${p} and actor=${user.id} and action like 'Training %'`;
+  const items = [
+    ...local.map(({ id, fields: f, edition }) => ({
+      id,
+      title: f.title,
+      description: f.introduction,
+      category: f.topic,
+      audience: f.audience,
+      edition,
+      video: f.video,
+      steps: f.instructions,
+      required: f.learning === 'Required',
+      deadline: f.deadline,
+    })),
+    ...available,
+  ].map((g) => ({
+    ...g,
+    acknowledged: done.some((x) => x.action === 'Training ' + g.id + ' ' + g.edition),
+  }));
+  if (id === undefined) return items;
+  const guide = items.find((g) => g.id === id);
   permit(guide);
+  if (ack) {
+    if (!guide.acknowledged)
+      await tx.$executeRaw`insert into workforce_access(property_id,actor,action) values(${p},${user.id},${'Training ' + id + ' ' + guide.edition})`;
+    return { ok: true };
+  }
+  const entry = local.find((g) => g.id === id);
+  if (entry) {
+    const [image] = await tx.$queryRaw<
+      { sealed: string }[]
+    >`select sealed from workforce_scans where property_id=${p} and record_id=${id}`;
+    permit(image);
+    if (reader)
+      return {
+        sections: [
+          {
+            title: entry.fields.title,
+            lead: entry.fields.introduction,
+            steps: entry.fields.instructions.split('\n'),
+            shot: 'data:image/jpeg;base64,' + crypto.decrypt(image.sealed),
+          },
+        ],
+      };
+    return { content: await illustrate(entry.fields, guide.edition, crypto.decrypt(image.sealed)) };
+  }
+  if (reader)
+    return {
+      sections: JSON.parse(
+        await readFile(
+          new URL('../../assets/guides/' + guide.id + '.json', import.meta.url),
+          'utf8',
+        ),
+      ) as unknown[],
+    };
   return {
     content: (
       await readFile(new URL('../../assets/guides/' + guide.id + '.pdf', import.meta.url))
     ).toString('base64'),
   };
+}
+type Row = { kind: string; id: string; fields: Data };
+function active(rows: Row[]) {
+  const seen = new Set<string>();
+  return rows
+    .filter((x) => ['Guide', 'Withdraw'].includes(x.kind))
+    .flatMap((r) => {
+      if (seen.has(r.fields.code)) return [];
+      seen.add(r.fields.code);
+      return r.kind === 'Guide'
+        ? [
+            {
+              ...r,
+              edition:
+                'v' +
+                rows.filter((x) => x.kind === 'Guide' && x.fields.code === r.fields.code).length,
+            },
+          ]
+        : [];
+    });
+}
+export async function trainingStatus(
+  tx: Tx,
+  p: string,
+  rows: Row[],
+  staff: Awaited<ReturnType<typeof members>>,
+) {
+  const done = await tx.$queryRaw<
+    { actor: string; action: string }[]
+  >`select actor,action from workforce_access where property_id=${p} and action like 'Training %'`;
+  return active(rows).flatMap((r) =>
+    [
+      ...new Set(
+        staff
+          .filter((s) => r.fields.audience === 'All' || r.fields.audience === s.role)
+          .map((x) => x.id),
+      ),
+    ].map((actor) => ({
+      guide: r.fields.title,
+      edition: r.edition,
+      staff: staff.find((x) => x.id === actor)?.name ?? actor,
+      due: r.fields.learning === 'Required' ? r.fields.deadline : 'Optional',
+      status: done.some(
+        (x) => x.actor === actor && x.action === 'Training ' + r.id + ' ' + r.edition,
+      )
+        ? 'Acknowledged'
+        : 'Unread',
+    })),
+  );
+}
+async function illustrate(v: Data, edition: string, image: string) {
+  const pdf = await PDFDocument.create();
+  pdf.setAuthor('LadyLynx POS');
+  pdf.setTitle(v.title);
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const page = () => {
+    const p = pdf.addPage([595, 842]);
+    p.drawRectangle({ x: 0, y: 765, width: 595, height: 77, color: rgb(0.04, 0.18, 0.23) });
+    p.drawText('LadyLynx POS   /   ' + v.code + '   /   ' + edition, {
+      x: 38,
+      y: 795,
+      size: 16,
+      color: rgb(1, 1, 1),
+    });
+    return p;
+  };
+  let p = page(),
+    y = 730;
+  function write(text: string, size: number) {
+    for (const line of text.split(/\r?\n/)) {
+      let s = line.trim();
+      while (s) {
+        let i = s.length;
+        while (font.widthOfTextAtSize(s.slice(0, i), size) > 510) i--;
+        if (i < s.length && s.lastIndexOf(' ', i) > 0) i = s.lastIndexOf(' ', i);
+        if (y < 48) {
+          p = page();
+          y = 730;
+        }
+        p.drawText(s.slice(0, i), { font, x: 40, y, size, color: rgb(0.04, 0.2, 0.24) });
+        y -= size + 6;
+        s = s.slice(i).trim();
+      }
+      y -= 6;
+    }
+  }
+  write(v.title, 20);
+  write(v.introduction, 12);
+  const shot = await pdf.embedJpg(Uint8Array.from(Buffer.from(image, 'base64')));
+  const size = shot.scaleToFit(515, 310);
+  y -= size.height + 8;
+  p.drawImage(shot, { x: 40, y, ...size });
+  y -= 32;
+  write('How to', 16);
+  write(v.instructions, 12);
+  return Buffer.from(await pdf.save()).toString('base64');
 }

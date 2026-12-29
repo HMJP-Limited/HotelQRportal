@@ -1,3 +1,4 @@
+import { trainingStatus } from './guides.js';
 import { createHash } from 'node:crypto';
 import {
   checkSettlement,
@@ -6,7 +7,7 @@ import {
   outcome,
   settlementKinds,
 } from './payroll-settlement.js';
-import { duties, rosterReport, rotaCheck, rosterKinds } from './rota.js';
+import { exchangeDuties, duties, rosterReport, rotaCheck, rosterKinds } from './rota.js';
 import { career, letterPDF, revokeAtExit } from './lifecycle.js';
 import { payrollCsv, accumulate, cleanScan, privateSlip } from './people-output.js';
 import {
@@ -344,7 +345,10 @@ export async function workforce(
       'Check approved processor, exports, access and reconciliation',
     );
     const period = run.fields.period;
-    const partner = exchange[v.channel.toLowerCase() + 'Partner'];
+    const partner =
+      exchange[
+        v.channel === 'Statutory' ? 'authorityPartner' : v.channel.toLowerCase() + 'Partner'
+      ];
     const lines = [...run.lines].sort((a, b) => a.number.localeCompare(b.number));
     let data: string;
     if (v.channel === 'Bank') {
@@ -451,6 +455,20 @@ export async function workforce(
     await audit('Export ' + input.kind + ' ' + run.id);
     return { content: payrollCsv(input.kind, run.fields.period, run.lines) };
   }
+  if (input?.kind === 'GuideImage') {
+    permit(
+      admin &&
+        all.some(
+          (x) => x.kind === 'Guide' && x.id === input!.fields.id && x.decision !== 'Declined',
+        ),
+    );
+    const [page] = await tx.$queryRaw<
+      { sealed: string }[]
+    >`select sealed from workforce_scans where property_id=${p} and record_id=${input.fields.id}`;
+    permit(page);
+    await audit('Review guide ' + input.fields.id);
+    return { content: crypto.decrypt(page.sealed) };
+  }
   if (input?.kind === 'Scan') {
     const doc = all.find(
       (x) => x.id === input!.fields.id && x.kind === 'Document' && x.decision !== 'Declined',
@@ -550,7 +568,7 @@ export async function workforce(
           .join(','),
     );
     const options = (k: string, key: string) => {
-      if (key === 'dutyRef')
+      if (key === 'dutyRef' || key === 'secondDuty')
         return duties(rows)
           .filter((d) => d.arrival > hotel.now)
           .map((d) => [d.reference, d.reference + ' · ' + d.arrival + ' · ' + d.outlet]);
@@ -569,6 +587,11 @@ export async function workforce(
             x.id,
             x.fields.documentType + ' · ' + x.fields.reference + ' · ' + x.fields.verifiedThrough,
           ]);
+      if (key === 'audience')
+        return ['All', ...new Set(staff.map((x) => x.role))].map((s) => [
+          s,
+          s.replaceAll('_', ' '),
+        ]);
       if (key === 'employee')
         return employees
           .filter((x) => !['Time', 'Leave', 'Duty'].includes(k) || teamScope({ employee: x.id }))
@@ -725,6 +748,7 @@ export async function workforce(
             })
           : undefined,
       alerts,
+      training: admin ? await trainingStatus(tx, p, rows, staff) : undefined,
       today: hotel.today,
       roster:
         policy?.timekeeping === 'Enabled'
@@ -891,7 +915,7 @@ export async function workforce(
   if (deciding) {
     permit(target && canReview(target));
     if (input.kind === 'Decline') {
-      if (target.kind === 'Document')
+      if (target.kind === 'Document' || target.kind === 'Guide')
         await tx.$executeRaw`delete from workforce_scans where property_id=${p} and record_id=${target.id}`;
       await tx.$executeRaw`update workforce_records set decision='Declined',reason=${crypto.encrypt(input.reason)},reviewer=${who},decided=clock_timestamp() where property_id=${p} and id=${target.id}`;
       await audit('Decline ' + target.id);
@@ -906,11 +930,41 @@ export async function workforce(
   // Legacy requests are correspondence only. Only a Leave ledger approval debits credits.
   if (deciding && k === 'Request' && v.requestType === 'Leave') {
     requireThat(policy?.leave === 'Enabled', 'Leave requests are disabled');
-  } else if (k === 'Exchange' && deciding) {
+  } else if ((k === 'Exchange' || k === 'Swap') && deciding) {
     const copy = { ...v };
     delete copy.digest;
+    delete copy.pair;
     validate(k, copy);
   } else validate(k, v);
+  if (k === 'Guide') {
+    requireThat(
+      (v.audience === 'All' || staff.some((x) => x.role === v.audience)) &&
+        (v.learning === 'Optional' || v.deadline >= hotel.today),
+      'Check role and training deadline',
+    );
+    requireThat(
+      v.video === 'None' ||
+        /^https:\/\/(?:www\.youtube\.com\/watch\?v=[\w-]{11}|youtu\.be\/[\w-]{11}|vimeo\.com\/\d+)$/.test(
+          v.video,
+        ),
+      'Use a supported training link or None',
+    );
+    requireThat(
+      v.instructions.length <= 2000 &&
+        v.title.length <= 60 &&
+        v.topic.length <= 60 &&
+        /^[\x20-\x7e\r\n]+$/.test(v.title + v.introduction + v.instructions),
+      'Use plain English text, title up to 60 characters and steps up to 2000 characters',
+    );
+    requireThat(deciding || input.scan, 'Upload a redacted screenshot');
+  }
+  if (k === 'Withdraw')
+    requireThat(
+      rows.find((x) => ['Guide', 'Withdraw'].includes(x.kind) && x.fields.code === v.code)?.kind ===
+        'Guide',
+      'Select a published code',
+    );
+
   if (k === 'Assurance') requireThat(v.verifiedThrough >= hotel.today, 'Expired evidence');
   if (k === 'Readiness')
     requireThat(
@@ -980,7 +1034,8 @@ export async function workforce(
     if (deciding) requireThat(hash === v.digest, 'Batch changed');
     else v.digest = hash;
   }
-  if (k === 'Receipt')
+  if (k === 'Receipt') {
+    permit(desk && exchange?.exchange === 'Enabled' && tools?.exports === 'Enabled');
     requireThat(
       rows.some((x) => x.kind === 'Exchange' && x.fields.reference === v.batchRef) &&
         !rows.some(
@@ -990,6 +1045,7 @@ export async function workforce(
         ),
       'Check batch and receipt references',
     );
+  }
 
   if (k === 'SettlementPolicy')
     requireThat(
@@ -1029,6 +1085,31 @@ export async function workforce(
   requireThat(!gates[k] || policy?.[gates[k]] === 'Enabled', 'Disabled by policy');
   if (k === 'Duty') permit(teamScope(v));
   if (rosterKinds.includes(k)) rotaCheck(k, v, rows, hotel.now);
+  if (k === 'Swap') {
+    const changes = exchangeDuties(v, rows, hotel.now);
+    const pair = changes.map((x) => x.employee).join(',');
+    requireThat(
+      !changes.some(
+        (x) =>
+          x.employee === me?.id ||
+          (employees.find((e) => e.id === x.employee)?.fields.login === target?.author && target),
+      ),
+      'Use independent roster staff',
+    );
+    requireThat(
+      !rows.some((x) => x.kind === 'Swap' && x.fields.reference === v.reference),
+      'Duplicate swap',
+    );
+    if (deciding) {
+      requireThat(v.pair === pair, 'Staffing changed since submission');
+      for (const change of changes) {
+        const sealed = crypto.encrypt(
+          JSON.stringify({ fields: change, reason: 'Swap ' + target!.id }),
+        );
+        await tx.$executeRaw`insert into workforce_records(property_id,id,author,kind,sealed,decision,reviewer,decided) values(${p},gen_random_uuid()::text,${target!.author},'Cover',${sealed},'Approved',${who},clock_timestamp())`;
+      }
+    } else v.pair = pair;
+  }
   if (k === 'PunchFile') {
     permit(hr);
     const times: Data[] = [];
@@ -1543,7 +1624,7 @@ export async function workforce(
   } else {
     const sealed = crypto.encrypt(JSON.stringify({ fields: v, reason: input.reason, lines }));
     await tx.$executeRaw`insert into workforce_records(property_id,id,author,kind,sealed) values(${p},${input.id},${who},${k},${sealed})`;
-    if (k === 'Document') {
+    if (k === 'Document' || k === 'Guide') {
       const page = crypto.encrypt(await cleanScan(input.scan!));
       await tx.$executeRaw`insert into workforce_scans(property_id,record_id,sealed) values(${p},${input.id},${page})`;
     }

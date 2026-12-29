@@ -85,8 +85,31 @@ const { forms, descriptor } = require('./forms.cjs'),
     };
     await show(fixture);
     for (let [area, formsList] of Object.entries({
-      'QR Admin': ['SettlementPolicy', 'Grant'],
-      Settlement: ['Reconcile', 'Payment', 'Resolution', 'Statement', 'Remittance', 'PayrollClose'],
+      'QR Admin': [
+        'SettlementPolicy',
+        'Grant',
+        'Guide',
+        'Withdraw',
+        'Assurance',
+        'Retention',
+        'ExchangePolicy',
+        'Premium',
+      ],
+      Settlement: [
+        'Reconcile',
+        'Payment',
+        'Resolution',
+        'Statement',
+        'Remittance',
+        'PayrollClose',
+        'Exchange',
+        'Receipt',
+        'Readiness',
+      ],
+      Recruitment: ['Vacancy', 'Selection', 'Letter'],
+      People: ['Milestone', 'Departure'],
+      Roster: ['Duty', 'Cover', 'PunchFile'],
+      Payroll: ['Schedule', 'Adjustment', 'CostBase'],
       'Self service': ['ApplyLeave'],
     })) {
       await btn(area).click();
@@ -152,7 +175,7 @@ const { forms, descriptor } = require('./forms.cjs'),
           audience: 'QR Admin, hotel managers, Payroll, Treasury and Payroll Review',
           description:
             'Match bank evidence, investigate exceptions, reconcile creditors and verify a monthly close.',
-          edition: 'RC48.135',
+          edition: 'RC48.141',
           id: 'payroll-settlement',
         },
         {
@@ -161,7 +184,7 @@ const { forms, descriptor } = require('./forms.cjs'),
           description:
             'Find the right instructions for your hotel, open a PDF and check the edition.',
           audience: 'All staff',
-          edition: 'RC48.135',
+          edition: 'RC48.141',
           id: 'guide-library',
         },
       ],
@@ -182,7 +205,7 @@ const { forms, descriptor } = require('./forms.cjs'),
           p.waitForEvent('download'),
           btn('Download Payroll settlement PDF').click(),
         ]);
-        assert.equal(download.suggestedFilename(), 'LadyLynx-POS-payroll-settlement-RC48.135.pdf');
+        assert.equal(download.suggestedFilename(), 'LadyLynx-POS-payroll-settlement-RC48.141.pdf');
         assert.ok(fs.readFileSync(await download.path()).equals(bytes));
         assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
         console.log('PDF download passed', width);

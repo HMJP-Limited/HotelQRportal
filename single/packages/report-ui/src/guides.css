@@ -36,3 +36,27 @@
   align-self: start;
   margin-top: auto;
 }
+
+.guide-view {
+  width: min(95vw, 1000px);
+  border: 0;
+  border-radius: 12px;
+  padding: 12px;
+}
+.guide-view::backdrop {
+  background: #0b243bc9;
+}
+.guide-view section {
+  padding: 16px;
+  border-top: 1px solid var(--line);
+}
+.guide-view > button {
+  position: sticky;
+  top: 0;
+  background: white;
+  color: #123646;
+}
+.guide-list article {
+  gap: 8px;
+  overflow-wrap: anywhere;
+}

@@ -1,6 +1,6 @@
 import { amount, dayOffset, requireThat, type Data } from './model.js';
 import { interval, type Entry } from './pay-engine.js';
-export const rosterKinds = ['Duty', 'Cover', 'Staffing', 'PunchFile', 'Premium', 'Holiday'];
+export const rosterKinds = ['Swap', 'Duty', 'Cover', 'Staffing', 'PunchFile', 'Premium', 'Holiday'];
 export function duties(rows: Entry[]) {
   return rows
     .filter((x) => x.kind === 'Duty')
@@ -56,6 +56,28 @@ export function rotaCheck(k: string, v: Data, rows: Entry[], now: string) {
       +v.minutes > 0 && +v.minutes <= 1440 && Number.isInteger(+v.minutes),
       'Check regular minutes',
     );
+}
+export function exchangeDuties(v: Data, rows: Entry[], now: string) {
+  const plan = duties(rows);
+  const first = plan.find((d) => d.reference === v.dutyRef),
+    second = plan.find((d) => d.reference === v.secondDuty);
+  requireThat(
+    first && second && first.employee !== second.employee,
+    'Choose duties for two different employees',
+  );
+  return [
+    [first, second],
+    [second, first],
+  ].map(([job, old]) => {
+    const change = { dutyRef: job.reference, employee: old.employee, reference: v.reference };
+    rotaCheck(
+      'Cover',
+      change,
+      rows.filter((x) => x.kind !== 'Duty' || x.fields.reference !== old.reference),
+      now,
+    );
+    return change;
+  });
 }
 export function rosterReport(rows: Entry[], now: string) {
   const plans = duties(rows);

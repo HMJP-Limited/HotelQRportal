@@ -2,6 +2,16 @@ import { useEffect, useState } from 'react';
 import './people.css';
 import './guides.css';
 
+type Section = {
+  tag?: string;
+  title: string;
+  lead: string;
+  shot: string;
+  steps: string[];
+  caption?: string;
+  note?: string;
+  example?: string;
+};
 type Guide = {
   id: string;
   title: string;
@@ -9,17 +19,25 @@ type Guide = {
   category: string;
   audience: string;
   edition: string;
+  steps?: string;
+  required?: boolean;
+  deadline?: string;
+  acknowledged?: boolean;
+  video?: string;
 };
 export function GuideLibrary({
   property,
+  topic,
   api,
 }: {
   property: string;
+  topic?: string;
   api: <T>(url: string, init?: RequestInit) => Promise<T>;
 }) {
   const url = '/api/v1/staff/hotel-controls/' + property + '/guides';
   const [list, set] = useState<Guide[]>(),
-    [q, search] = useState(''),
+    [q, search] = useState(topic ?? ''),
+    [viewer, view] = useState<{ title: string; sections: Section[]; id: string }>(),
     [error, fail] = useState(''),
     [pending, wait] = useState(''),
     [reload, retry] = useState(0);
@@ -38,10 +56,30 @@ export function GuideLibrary({
       live = false;
     };
   }, [url, api, reload]);
-  async function download(item: Guide) {
+  async function acknowledge(item: Guide) {
     wait(item.id);
     fail('');
     try {
+      await api(url + '/' + item.id + '/acknowledge', { method: 'POST' });
+      retry((n) => n + 1);
+    } catch {
+      fail('Could not record acknowledgement. Check the current edition.');
+    } finally {
+      wait('');
+    }
+  }
+  async function download(item: Guide, open = false) {
+    wait(item.id);
+    fail('');
+    try {
+      if (open) {
+        const { sections } = await api<{ sections: Section[] }>(
+          url + '/' + item.id + '?view=reader',
+          { cache: 'no-store' },
+        );
+        view({ title: item.title, id: item.id, sections });
+        return;
+      }
       const data = await api<{ content: string }>(url + '/' + item.id, { cache: 'no-store' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(
@@ -59,7 +97,7 @@ export function GuideLibrary({
     }
   }
   const results = list?.filter((g) =>
-    [g.title, g.description, g.audience, g.category]
+    [g.title, g.description, g.audience, g.category, g.steps, g.edition]
       .join(' ')
       .toLowerCase()
       .includes(q.toLowerCase().trim()),
@@ -89,6 +127,40 @@ export function GuideLibrary({
           {q ? 'No matches. Try a different search.' : 'No guides are available for this role yet.'}
         </p>
       )}
+      {viewer && results?.some((g) => g.id === viewer.id) && (
+        <dialog
+          className="guide-view"
+          ref={(node) => {
+            if (node && !node.open) node.showModal();
+          }}
+          onClose={() => view(undefined)}
+        >
+          <button onClick={() => view(undefined)}>Close preview</button>
+          <h2>{viewer.title}</h2>
+          {viewer.sections.map((s, i) => (
+            <section key={i}>
+              <small>{s.tag}</small>
+              <h3>{s.title}</h3>
+              <p>{s.lead}</p>
+              {s.shot && (
+                <img
+                  src={s.shot}
+                  loading="lazy"
+                  alt={s.caption ?? s.title}
+                  style={{ maxWidth: '100%' }}
+                />
+              )}
+              <ol>
+                {s.steps.map((line, n) => (
+                  <li key={n}>{line}</li>
+                ))}
+              </ol>
+              {s.example && <pre style={{ whiteSpace: 'pre-wrap' }}>{s.example}</pre>}
+              <p>{s.note}</p>
+            </section>
+          ))}
+        </dialog>
+      )}
       <div className="guide-list">
         {results?.map((g) => (
           <article key={g.id}>
@@ -101,6 +173,26 @@ export function GuideLibrary({
               <strong>For </strong>
               {g.audience}
             </p>
+            {g.steps && (
+              <details>
+                <summary>Instructions</summary>
+                <p style={{ whiteSpace: 'pre-line' }}>{g.steps}</p>
+              </details>
+            )}
+            {g.video && g.video !== 'None' && (
+              <a href={g.video} target="_blank" rel="noreferrer">
+                Training video ↗
+              </a>
+            )}
+            {g.required && <strong>Required by {g.deadline}</strong>}
+            <div className="pp-actions">
+              <button disabled={!!pending} onClick={() => download(g, true)}>
+                Preview
+              </button>
+              <button disabled={!!pending || g.acknowledged} onClick={() => acknowledge(g)}>
+                {g.acknowledged ? 'Acknowledged' : 'I have read this edition'}
+              </button>
+            </div>
             <button
               className="pp-primary"
               aria-label={'Download ' + g.title + ' PDF'}

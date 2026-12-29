@@ -1,3 +1,4 @@
+import { GuideLibrary } from './guides';
 import { useState, useEffect, Fragment, type FormEvent } from 'react';
 import { Users, RefreshCw, ChevronRight, ClipboardCheck, Search, LockKeyhole } from 'lucide-react';
 import './people.css';
@@ -44,6 +45,7 @@ type Settlement = {
   liabilities: { creditor: string; due: string; applied: string; remaining: string }[];
 };
 type State = {
+  training?: Fields[];
   alerts?: Fields[];
   plans?: Fields[];
   productivity?: Fields[];
@@ -382,6 +384,7 @@ export function People({
   api: <T>(url: string, init?: RequestInit) => Promise<T>;
   admin?: boolean;
 }) {
+  const [showHelp, help] = useState(false);
   const url = '/api/v1/staff/hotel-controls/' + property + '/people';
   const [state, set] = useState<State>(),
     [selected, pick] = useState(''),
@@ -433,7 +436,7 @@ export function People({
       const [type, extension] =
         kind === 'LetterPDF' || kind === 'Slip' || kind === 'CloseReport'
           ? ['application/pdf', 'pdf']
-          : kind === 'Scan'
+          : kind === 'Scan' || kind === 'GuideImage'
             ? ['image/jpeg', 'jpg']
             : ['text/csv', 'csv'];
       const bytes = Uint8Array.from(atob(content), (c) => c.charCodeAt(0));
@@ -559,6 +562,28 @@ export function People({
           <RefreshCw size={16} /> Refresh
         </button>
       </div>
+      <details key={area} onToggle={(e) => help(e.currentTarget.open)}>
+        <summary>Guides for {area}</summary>
+        {showHelp && (
+          <GuideLibrary
+            key={property + area}
+            api={api}
+            property={property}
+            topic={
+              (
+                {
+                  Settlement: 'settlement',
+                  Recruitment: 'Recruitment',
+                  Roster: 'Roster',
+                  Payroll: 'Payroll',
+                  'Self service': 'Staff self service',
+                  'QR Admin': 'admin',
+                } as Record<string, string>
+              )[area]
+            }
+          />
+        )}
+      </details>
       <p className="pp-preview">
         Parallel testing only · Annualised estimates. No bank transfers or statutory filings. Use
         secure references for supporting documents.
@@ -787,6 +812,29 @@ export function People({
                 {x.number} · {x.type} · {x.days} days remaining
               </p>
             ))}
+          {area === 'QR Admin' && !!state.training?.length && (
+            <div className="pp-scroll">
+              <table>
+                <caption>Training acknowledgements</caption>
+                <thead>
+                  <tr>
+                    {Object.keys(state.training[0]).map((k) => (
+                      <th key={k}>{label(k)}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {state.training.map((d, i) => (
+                    <tr key={i}>
+                      {Object.entries(d).map(([k, v]) => (
+                        <td key={k}>{v}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
           {area === 'Overview' && !!state.alerts?.length && (
             <div className="pp-scroll">
               <table>
@@ -927,7 +975,7 @@ export function People({
                     }
                   />
                 ))}
-                {edit === 'Document' && (
+                {(edit === 'Document' || edit === 'Guide') && (
                   <label>
                     Scan
                     <input required type="file" name="scan" accept="image/jpeg,image/png" />
@@ -1019,6 +1067,14 @@ export function People({
                             </button>
                           )}
                           <Breakdown item={r} />
+                          {r.kind === 'Guide' && r.decision !== 'Declined' && (
+                            <button
+                              disabled={busy}
+                              onClick={() => download('GuideImage', { id: r.id })}
+                            >
+                              Review guide screenshot
+                            </button>
+                          )}
                           {r.kind === 'Document' &&
                             r.decision !== 'Declined' &&
                             state.canReadScan && (

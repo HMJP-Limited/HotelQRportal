@@ -22,28 +22,32 @@ export function checkDirectorRequest(assignments: Assignment[], method: string, 
       ].includes(route)) ||
     (method === 'POST' && route === '/api/v1/greetings/:property/campaigns/:id/:action');
   const read =
+    (method === 'POST' &&
+      route === '/api/v1/staff/hotel-controls/:propertyId/guides/:guide/acknowledge') ||
     (method === 'GET' && route === '/api/v1/staff/hotel-controls/:propertyId/people') ||
-    method === 'GET' &&
-    ([
-      '/api/v1/staff/hotel-controls/:propertyId/daily',
-      '/api/v1/staff/hotel-controls/:propertyId/guides',
-      '/api/v1/staff/hotel-controls/:propertyId/guides/:guide',
-      '/api/v1/staff/hotel-controls/:propertyId/daily/access',
-    ].includes(route) ||
-      route.startsWith('/api/v1/staff/oversight/') ||
-      [
-        '/api/v1/staff/shift-balances/:propertyId',
-        '/api/v1/staff/shift-balances/:propertyId/rights',
+    (method === 'GET' &&
+      ([
+        '/api/v1/staff/hotel-controls/:propertyId/daily',
+        '/api/v1/staff/hotel-controls/:propertyId/guides',
+        '/api/v1/staff/hotel-controls/:propertyId/guides/:guide',
+        '/api/v1/staff/hotel-controls/:propertyId/daily/access',
       ].includes(route) ||
-      /^\/api\/v1\/staff\/breakfast\/:propertyId(?:\/(?:access|report|exceptions))?$/.test(route) ||
-      route === '/api/v1/staff/owner-orders/:propertyId' ||
-      [
-        '/api/v1/staff/mobile/printing/:outletId/rules',
-        '/api/v1/staff/my-access',
-        '/api/v1/staff/appearance/policy/:id',
-        '/api/v1/staff/appearance',
-        '/api/v1/staff/auth-appearance',
-      ].includes(route));
+        route.startsWith('/api/v1/staff/oversight/') ||
+        [
+          '/api/v1/staff/shift-balances/:propertyId',
+          '/api/v1/staff/shift-balances/:propertyId/rights',
+        ].includes(route) ||
+        /^\/api\/v1\/staff\/breakfast\/:propertyId(?:\/(?:access|report|exceptions))?$/.test(
+          route,
+        ) ||
+        route === '/api/v1/staff/owner-orders/:propertyId' ||
+        [
+          '/api/v1/staff/mobile/printing/:outletId/rules',
+          '/api/v1/staff/my-access',
+          '/api/v1/staff/appearance/policy/:id',
+          '/api/v1/staff/appearance',
+          '/api/v1/staff/auth-appearance',
+        ].includes(route)));
   const optional =
     method === 'POST' &&
     [
