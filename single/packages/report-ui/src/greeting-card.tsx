@@ -7,7 +7,7 @@ const themes = {
   Evergreen: ['#084b35', '#00271f', '#ffdc91'],
   Midnight: ['#17395f', '#03152a', '#f7d594'],
   Burgundy: ['#792834', '#390f1e', '#ffe2b3'],
-};
+} as const;
 type Theme = keyof typeof themes;
 function wording(k: string) {
   const titles: Record<string, string> = {
