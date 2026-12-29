@@ -8,7 +8,12 @@ function receiptQueue(configured, installed, automatic) {
   if (automatic && !xp80) throw Error('Automatic receipts require the Xprinter XP-80 queue.');
   return { printer, xp80, save };
 }
-function receiptOptions(printer, xp80, pageSize) {
+function receiptOptions(printer, xp80, pageSize, a4 = false) {
+  if (a4) {
+    if (Math.abs(pageSize.width - 210000) > 1000 || Math.abs(pageSize.height - 297000) > 1000)
+      throw Error('Expected an A4 report. Refresh and retry.');
+    return {pageSize:'A4',printBackground:true,margins:{marginType:'none'},silent:false};
+  }
   if (xp80 && pageSize.width > 80100)
     throw Error('Check the receipt roll size in QR Admin before printing.');
   return {

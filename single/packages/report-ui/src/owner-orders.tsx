@@ -1,9 +1,9 @@
 import { ReasonField } from './reason-field.js';
 import { reportPrintDates } from '../../../apps/api/src/reports/print-dates.js';
-import { useState, useEffect, useRef, type ReactNode } from 'react';
+import { Fragment, useState, useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookUser, X } from 'lucide-react';
+import { BookUser, Eye, Printer, X } from 'lucide-react';
 import './owner-orders.css';
 import { ExecutiveReport, executivePages, type ExecutivePage } from './executive-report.js';
 type Props = {
@@ -904,6 +904,113 @@ function period(today: string, n: string) {
   }
   return [start, end].map((d) => d.toISOString().slice(0, 10)) as [string, string];
 }
+// Print only the selected record, independently of the current report or open decisions.
+function printOrder(lines: string[]) {
+  const sheet = document.createElement('pre');
+  sheet.className = 'eo-print-one';
+  sheet.textContent = lines.join('\n');
+  document.body.append(sheet);
+  document.body.classList.add('eo-printing');
+  try {
+    window.print();
+  } finally {
+    document.body.classList.remove('eo-printing');
+    sheet.remove();
+  }
+}
+
+function ExecutiveOrderTable({
+  rows,
+  stamp,
+  details,
+  print,
+}: {
+  rows: Entry[];
+  stamp: (date: string) => string;
+  details: (entry: Entry) => ReactNode;
+  print: (entry: Entry) => void;
+}) {
+  const [open, setOpen] = useState<string>();
+  return (
+    <div className="eo-table eo-orders">
+      <table>
+        <caption>Executive orders · {rows.length}</caption>
+        <thead>
+          <tr>
+            {['Order / date', 'Beneficiary', 'Outlet', 'Decision', 'Amount', 'Actions'].map(
+              (label) => (
+                <th key={label} scope="col">
+                  {label}
+                </th>
+              ),
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {!rows.length && (
+            <tr>
+              <td colSpan={6}>No matching requests.</td>
+            </tr>
+          )}
+          {rows.map((r) => {
+            const expanded = open === r.id;
+            return (
+              <Fragment key={r.id}>
+                <tr>
+                  <td>
+                    <strong className="desk-id">{ref(r)}</strong>
+                    <small>{stamp(r.created)}</small>
+                    {r.dailyNumber && <small>Record ID: {r.dailyNumber}</small>}
+                  </td>
+                  <td>
+                    {r.name}
+                    <small>{r.purpose}</small>
+                  </td>
+                  <td>
+                    {r.outlet}
+                    <small>{r.destination}</small>
+                  </td>
+                  <td>
+                    <span className="eo-decision" data-state={r.state}>
+                      {r.state}
+                    </span>
+                    {r.reminder && <small>{r.reminder}</small>}
+                  </td>
+                  <td>{money(r.amount)}</td>
+                  <td>
+                    <div className="eo-row-actions">
+                      <button
+                        type="button"
+                        aria-expanded={expanded}
+                        title={'View ' + ref(r)}
+                        onClick={() => setOpen(expanded ? undefined : r.id)}
+                      >
+                        <Eye size={15} aria-hidden />
+                        {expanded ? 'Hide' : 'View'}
+                      </button>
+                      <button type="button" title={'Print ' + ref(r)} onClick={() => print(r)}>
+                        <Printer size={15} aria-hidden />
+                        Print
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+                {expanded && (
+                  <tr>
+                    <td className="eo-details" colSpan={6}>
+                      {details(r)}
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function OwnerOrders(p: Props) {
   const workspace = !!p.page;
   const [allDates, setAllDates] = useState(workspace);
@@ -1034,7 +1141,10 @@ export function OwnerOrders(p: Props) {
       through: range[1] || d!.today,
     }).map(([label, value]) => label + ': ' + value),
     ...totals,
-    ...rows.flatMap((r) => [
+    ...rows.flatMap(orderLines),
+  ];
+  function orderLines(r: Entry) {
+    return [
       stamp(r.created) +
         ' · ' +
         ref(r) +
@@ -1055,12 +1165,17 @@ export function OwnerOrders(p: Props) {
         r.creatorName +
         ' · ' +
         r.guests +
-        ' guests ' +
-        r.occasion,
+        (r.guests === 1 ? ' guest ' : ' guests ') +
+        (r.occasion || ''),
       ...r.lines.map(
         (l) => l.qty + ' x ' + l.name + ' ' + (l.options || []).join(', ') + ' ' + money(l.amount),
       ),
-      'VAT ' + money(r.charges.vat) + ' · Service ' + money(r.charges.service),
+      'VAT ' +
+        money(r.charges.vat) +
+        ' · Service ' +
+        money(r.charges.service) +
+        ' · Total ' +
+        money(r.amount),
       ...r.history.map(
         (h) =>
           stamp(h.at) +
@@ -1071,10 +1186,73 @@ export function OwnerOrders(p: Props) {
           h.action +
           (h.fromName ? ' · ' + h.fromName + ' → ' + h.toName : '') +
           ' ' +
-          (h.reason || ''),
+          (h.reason || '') +
+          (h.batchId ? ' · Batch ' + h.batchId : ''),
       ),
-    ]),
-  ];
+    ];
+  }
+  const details = (r: Entry) =>
+    d && (
+      <>
+        <p>
+          {stamp(r.created)} · {r.destination} · Entered by {r.creatorName}{' '}
+          {r.closing && ' · Open ' + age(r)} · {r.status || 'Not sent to kitchen'}
+        </p>
+        <strong>
+          {r.purpose} {r.occasion} · {r.guests} {r.guests === 1 ? 'guest' : 'guests'}
+        </strong>
+        {r.lines.map((l, i) => (
+          <div key={i} className="oo-item">
+            <span>
+              {l.qty} × {l.name} {l.options?.join(', ')}
+            </span>
+            <b>{money(l.amount)}</b>
+          </div>
+        ))}
+        <p>
+          VAT {money(r.charges.vat)} · Service {money(r.charges.service)} · Total {money(r.amount)}
+        </p>
+        <strong>Order history</strong>
+        {r.history.map((h, i) => (
+          <small key={i}>
+            {stamp(h.at)} · {h.name}
+            {h.authority === 'group_admin' && ' (super admin)'} · {h.action}{' '}
+            {h.fromName && (
+              <b>
+                {h.fromName} → {h.toName}
+              </b>
+            )}{' '}
+            {h.reason} {h.batchId && <span> · Batch {h.batchId}</span>}
+          </small>
+        ))}
+        {r.state === 'correction' && r.own && (
+          <p>
+            Review the corrected basket and choose this request under Replace a returned request.
+          </p>
+        )}
+        <Decision p={p} r={r} data={d} done={done} key={r.revision} />
+      </>
+    );
+  const orderTable =
+    workspace && ['overview', 'requests', 'inbox'].includes(view) && d ? (
+      <ExecutiveOrderTable
+        key={view}
+        rows={rows}
+        stamp={stamp}
+        details={details}
+        print={(r) =>
+          printOrder([
+            d.hotel,
+            'EXECUTIVE ORDER · ' + ref(r),
+            d.zone,
+            'Kitchen status · ' + (r.status || 'Not sent to kitchen'),
+            '',
+            ...orderLines(r),
+          ])
+        }
+      />
+    ) : null;
+
   if (p.registerPage && (workspace ? !permitted : !inbox.data?.canReport))
     return (
       <p role="status">
@@ -1296,6 +1474,7 @@ export function OwnerOrders(p: Props) {
                   setDimension={setDimension}
                   save={p.save}
                   notify={say}
+                  orderTable={orderTable}
                 />
               ) : (
                 <>
@@ -1308,8 +1487,8 @@ export function OwnerOrders(p: Props) {
                   />
                   {workspace && view === 'inbox' && (
                     <p>
-                      {rows.length} open requests · All dates · Expand an order to review its
-                      details and available decisions.
+                      {rows.length} open requests · All dates · Select View to review order details
+                      and available decisions.
                     </p>
                   )}
                   {view === 'all' && <Statistics rows={rows} />}
@@ -1349,54 +1528,20 @@ export function OwnerOrders(p: Props) {
                       )}
                     </>
                   )}
-                  {!rows.length && <p className="oo-empty">No matching requests.</p>}
-                  {rows.map((r) => (
-                    <details key={r.id} className="eo-entry">
-                      <summary>
-                        {r.name} · {r.outlet} · <span className="desk-id">{ref(r)}</span> ·{' '}
-                        {money(r.amount)} <b>{r.state}</b> {r.reminder}
-                      </summary>
-                      <p>
-                        {stamp(r.created)} · {r.destination} · Entered by {r.creatorName}{' '}
-                        {r.closing && ' · Open ' + age(r)} · {r.status || 'Not sent to kitchen'}
-                      </p>
-                      <strong>
-                        {r.purpose} {r.occasion} · {r.guests} {r.guests === 1 ? 'guest' : 'guests'}
-                      </strong>
-                      {r.lines.map((l, i) => (
-                        <div key={i} className="oo-item">
-                          <span>
-                            {l.qty} × {l.name} {l.options?.join(', ')}
-                          </span>
-                          <b>{money(l.amount)}</b>
-                        </div>
+                  {orderTable ?? (
+                    <>
+                      {!rows.length && <p className="oo-empty">No matching requests.</p>}
+                      {rows.map((r) => (
+                        <details key={r.id} className="eo-entry">
+                          <summary>
+                            {r.name} · {r.outlet} · <span className="desk-id">{ref(r)}</span> ·{' '}
+                            {money(r.amount)} <b>{r.state}</b> {r.reminder}
+                          </summary>
+                          {details(r)}
+                        </details>
                       ))}
-                      <p>
-                        VAT {money(r.charges.vat)} · Service {money(r.charges.service)} · Total{' '}
-                        {money(r.amount)}
-                      </p>
-                      <strong>Order history</strong>
-                      {r.history.map((h, i) => (
-                        <small key={i}>
-                          {stamp(h.at)} · {h.name}
-                          {h.authority === 'group_admin' && ' (super admin)'} · {h.action}{' '}
-                          {h.fromName && (
-                            <b>
-                              {h.fromName} → {h.toName}
-                            </b>
-                          )}{' '}
-                          {h.reason} {h.batchId && <span> · Batch {h.batchId}</span>}
-                        </small>
-                      ))}
-                      {r.state === 'correction' && r.own && (
-                        <p>
-                          Review the corrected basket and choose this request under Replace a
-                          returned request.
-                        </p>
-                      )}
-                      <Decision p={p} r={r} data={d} done={done} key={r.revision} />
-                    </details>
-                  ))}
+                    </>
+                  )}
                 </>
               )}
             </>

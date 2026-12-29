@@ -27,6 +27,7 @@ import {
   sheet,
   reportTypes,
   summaryPrintReference,
+  rollPaper,
   summaryPrintKind,
   type Report,
   type ReportType,
@@ -341,7 +342,7 @@ function Reports({
   });
   const data = q.data,
     cash = money(d.currency);
-  async function output(format: 'print' | 'pdf' | 'xlsx') {
+  async function output(format: 'print' | 'pdf' | 'xlsx', thermal = false) {
     if (busy) return;
     setBusy(true);
     note('');
@@ -354,7 +355,11 @@ function Reports({
         : await documentPdf(
             report,
             type,
-            format === 'print' ? report.paper : 'a4',
+            format !== 'print' || type === 'full' || (type === 'main' && !thermal)
+              ? 'a4'
+              : thermal
+                ? rollPaper(report.paper)
+                : report.paper,
             format === 'print',
           );
       const reference = 'Summary-' + r.id + '-' + r.updatedAt.replace(/\D/g, '');
@@ -377,6 +382,7 @@ function Reports({
                 report.zone,
                 {
                   kind: summaryPrintKind(type),
+                  a4: type === 'full' || (type === 'main' && !thermal),
                   repeat: report.marked,
                   embedded: report.style?.copies,
                 },
@@ -429,8 +435,14 @@ function Reports({
             <div className="ss-tags">
               <button className="ss-primary" onClick={() => void output('print')}>
                 <Printer size={16} />
-                Print
+                {variant === 'full' || variant === 'main' ? 'Print A4' : 'Print'}
               </button>
+              {variant === 'main' && (
+                <button onClick={() => void output('print', true)}>
+                  <Printer size={16} />
+                  Summary · POS
+                </button>
+              )}
               <button onClick={() => void output('pdf')}>
                 <FileDown size={16} />
                 Save PDF

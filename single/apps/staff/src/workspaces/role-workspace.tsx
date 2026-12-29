@@ -625,7 +625,7 @@ function Workspace({
     window.addEventListener('keydown', shortcuts);
     return () => window.removeEventListener('keydown', shortcuts);
   });
-  const shell = 'tdx ' + (desk ? 'desk' : 'web') + (f ? ' fin' : '');
+  const shell = 'tdx web' + (f ? ' fin' : '');
   const title = f ? 'Accounts' : 'Stores';
   const register = registers.find(([id]) => id === page);
   const current = storePages.find((t) => t.id === page);
@@ -923,15 +923,7 @@ function Workspace({
   const queue = (
     <section className="box tablebox">
       <div className="head">
-        <h2>
-          {f
-            ? desk
-              ? 'Settlement queue'
-              : 'Review queue'
-            : desk
-              ? 'Movement queue'
-              : 'Today’s tasks'}
-        </h2>
+        <h2>{f ? 'Review queue' : 'Today’s tasks'}</h2>
         <div className="tabs">
           {['All ' + rows.length, ...(f ? ['Review', 'Matched'] : ['Inbound', 'Outbound'])].map(
             (n, i) => (
@@ -970,11 +962,11 @@ function Workspace({
               <tr
                 key={r.id}
                 tabIndex={0}
-                aria-selected={desk && f ? r.id === selectedReceipt?.id : undefined}
-                onClick={desk && f ? () => chooseReceipt(r.id) : r.open}
+                aria-selected={f ? r.id === selectedReceipt?.id : undefined}
+                onClick={f ? () => chooseReceipt(r.id) : r.open}
                 onKeyDown={(e) => {
                   if (e.key !== 'Enter') return;
-                  if (desk && f) chooseReceipt(r.id);
+                  if (f) chooseReceipt(r.id);
                   else r.open();
                 }}
               >
@@ -993,7 +985,21 @@ function Workspace({
                   </span>
                 </td>
                 <td>
-                  <ChevronRight />
+                  {f ? (
+                    <button
+                      type="button"
+                      aria-label={'Open ' + r.ref}
+                      onKeyDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        r.open();
+                      }}
+                    >
+                      <ChevronRight />
+                    </button>
+                  ) : (
+                    <ChevronRight />
+                  )}
                 </td>
               </tr>
             ))}
@@ -1194,14 +1200,10 @@ function Workspace({
                 </div>
                 <h1>
                   {f
-                    ? desk
-                      ? 'Reconciliation desk'
-                      : management
-                        ? 'Management overview'
-                        : 'Accounts overview'
-                    : desk
-                      ? 'Stock control'
-                      : 'Store overview'}
+                    ? management
+                      ? 'Management overview'
+                      : 'Accounts overview'
+                    : 'Store overview'}
                 </h1>
               </div>
               <div className="between tools">
@@ -1250,20 +1252,22 @@ function Workspace({
                       {f ? (
                         <>
                           <Metric
-                            name={desk ? 'Batch total' : 'Delivered sales'}
-                            value={amount(
-                              desk ? payments.reduce((n, t) => n + t.amount, 0) : sum('sales'),
-                            )}
-                            detail={desk ? payments.length + ' receipts' : 'By supplying outlet'}
+                            name="Delivered sales"
+                            value={amount(sum('sales'))}
+                            detail="By supplying outlet"
                             Icon={ChartColumn}
-                            action={() => open(desk ? 'bank' : 'sales')}
-                            values={
-                              desk
-                                ? a?.activity?.map((x) =>
-                                    x.outlets.reduce((n, t) => n + t.receipts, 0),
-                                  )
-                                : series.map((r) => r.first)
-                            }
+                            action={() => open('sales')}
+                            values={series.map((r) => r.first)}
+                          />
+                          <Metric
+                            name="Batch total"
+                            value={amount(payments.reduce((n, t) => n + t.amount, 0))}
+                            detail={payments.length + ' receipts'}
+                            Icon={Landmark}
+                            action={() => open('bank')}
+                            values={a?.activity?.map((x) =>
+                              x.outlets.reduce((n, t) => n + t.receipts, 0),
+                            )}
                           />
                           <Metric
                             name="Matched receipts"
@@ -1346,7 +1350,7 @@ function Workspace({
                     </button>
                   </div>
                 )}
-                {!desk && !d?.blind && (
+                {!d?.blind && (
                   <div className="panels">
                     <Graph
                       series={series}
@@ -1394,9 +1398,8 @@ function Workspace({
                 <div className="panels">
                   {queue}
                   {f ? (
-                    desk ? (
-                      bank
-                    ) : (
+                    <>
+                      {bank}
                       <section className="box">
                         <div className="head">
                           <h2>Day close</h2>
@@ -1413,7 +1416,7 @@ function Workspace({
                             () => go('transactions'),
                           )}
                       </section>
-                    )
+                    </>
                   ) : (
                     count
                   )}
@@ -1421,7 +1424,7 @@ function Workspace({
                 {!d?.blind && (
                   <section className="box bottom">
                     <div>
-                      <h3>{f ? 'Close checks' : desk ? 'Stock alerts' : 'Priority items'}</h3>
+                      <h3>{f ? 'Close checks' : 'Priority items'}</h3>
                       <button className="link" onClick={() => open(f ? 'bank' : 'alerts')}>
                         Review all ↗
                       </button>

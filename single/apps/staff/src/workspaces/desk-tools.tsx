@@ -1,3 +1,4 @@
+import { Oversight } from '../features/oversight.js';
 import { DeskTable } from './desk-table.js';
 import { GreetingsWorkspace } from '@hotelqr/report-ui/greetings';
 import { OutletStock, ProjectVault } from '@hotelqr/report-ui/operations';
@@ -242,6 +243,12 @@ export function useDeskTools(
     pages.push(['staff-directory', 'Staff directory', UsersRound]);
   if (!f && visible('/shift-reports')) pages.push(['staff-shifts', 'Shift history', Clock]);
   if (f && !reports.isError) {
+    if (
+      reports.data?.god ||
+      (reports.data?.transactions &&
+        user.roles.some((r) => r.propertyId === p && r.role === 'property_admin'))
+    )
+      pages.push(['god', 'Full reports & summaries', FileChartColumn]);
     if (reports.data?.transactions) pages.push(['transactions', 'Order reconciliation', Receipt]);
     if (reports.data?.tax) pages.push(['tax', 'Tax register', Stamp]);
     if (reports.data?.god && !outlet) pages.push(['comparison', 'Outlet comparison', ChartColumn]);
@@ -383,6 +390,16 @@ export function useDeskTools(
         case 'library':
           body = <Reports p={p} user={user.id} outlet={outlet} />;
           break;
+        case 'god':
+          body = (
+            <Oversight
+              key={p + outlet}
+              area={reports.data?.god ? 'god' : 'transactions'}
+              property={p}
+              initialOutlet={outlet}
+            />
+          );
+          break;
         case 'comparison':
           body = <OutletComparison property={p} />;
           break;
@@ -412,7 +429,7 @@ export function useDeskTools(
         body
       ) : (
         <main className="rk" data-view={page}>
-          {!['comparison', 'staff-shifts', 'security', 'credentials', 'duty-stock'].includes(
+          {!['god', 'comparison', 'staff-shifts', 'security', 'credentials', 'duty-stock'].includes(
             page,
           ) && <h1>{active[1]}</h1>}
           {item && (

@@ -1,3 +1,12 @@
+import { pos } from '../desktop/bridge.js';
+import {
+  rollPaper,
+  documentPdf,
+  summaryPrintReference,
+  stamp,
+  type Report,
+} from '../desktop/summary-document.js';
+import { browserDocument } from './assisted-orders/order-document.js';
 import { DailyLink } from '../workspaces/daily-review.js';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -39,7 +48,11 @@ type History = {
     extensions: { status: string }[];
   }[];
 };
-type Detail = {
+type Detail = Pick<Report, 'totals' | 'items' | 'zone' | 'outlet' | 'paper' | 'outletId'> & {
+  ended: boolean;
+  canVerify: boolean;
+  version: string;
+  verified: { at: string; name: string } | null;
   completion?: { completed: number; remaining: number; checked: string } | null;
   operator: string;
   property: string;
@@ -50,7 +63,7 @@ type Detail = {
   starts: string;
   ends: string;
   currency: string;
-  totals: Record<string, number>;
+  totals: Report['totals'] & Record<string, number>;
   parties?: { number: string; sellers: string[]; collectors: string[] }[];
   bills: {
     number: string;
@@ -63,7 +76,7 @@ type Detail = {
     destination?: string;
     outlet: string;
   }[];
-  items: { name: string; qty: number; amount: number; executive: boolean }[];
+
   receipts: { number: string; at: string; amount: number; method: string }[];
   losses?: {
     at: string;
@@ -117,6 +130,133 @@ const breakdowns = [
   },
 ];
 
+function ShiftPrint({
+  d,
+  id,
+  path,
+  refresh,
+}: {
+  d: Detail;
+  id: string;
+  path: string;
+  refresh: () => Promise<unknown>;
+}) {
+  const [busy, setBusy] = useState(false),
+    [message, tell] = useState('');
+  const user = currentUser()!.id;
+  async function issue(action: 'verify' | 'full' | 'main' | 'pos' | 'pdf') {
+    if (busy) return;
+    if (
+      action === 'verify' &&
+      !window.confirm(
+        'I independently checked the shift orders, collections and outstanding balances against the supporting records. Record my verification?',
+      )
+    )
+      return;
+    setBusy(true);
+    tell('');
+    try {
+      const url = path + '/' + encodeURIComponent(id);
+      if (action === 'verify') {
+        await api(url + '/verify', {
+          method: 'POST',
+          body: JSON.stringify({ confirmed: true, version: d.version }),
+        });
+        await refresh();
+        tell('Verification recorded.');
+        return;
+      }
+      const current = await api<Detail>(url + '?live=1');
+      if (!current.version || current.version !== d.version || current.ended !== d.ended) {
+        await refresh();
+        throw new Error('Shift changed. Review the refreshed figures before printing.');
+      }
+      const variant = action === 'main' || action === 'pos' ? 'main' : 'full';
+      const paper = action === 'pos' ? rollPaper(current.paper) : 'a4';
+      const doc: Report = {
+        ...current,
+        kind: 'X',
+        id,
+        scope: 'staff_shift',
+        timed: true,
+        from: current.starts,
+        to: current.ends,
+        title:
+          (current.ended ? 'Closing' : 'Live') +
+          ' shift ' +
+          (variant === 'full' ? 'report' : 'summary'),
+        verification: current.verified
+          ? current.verified.name + ' · ' + stamp(current.verified.at, current.zone)
+          : current.ended
+            ? 'Awaiting independent verification'
+            : 'Shift in progress',
+      };
+      const bytes = await documentPdf(doc, variant, paper, action !== 'pdf');
+      const file = 'Shift-' + id + '-' + variant;
+      if (!pos)
+        tell(
+          browserDocument(
+            new Blob([bytes], { type: 'application/pdf' }),
+            file + '.pdf',
+            action !== 'pdf',
+          ),
+        );
+      else if (action === 'pdf') tell(await pos.saveSummary(bytes, 'pdf', user, file));
+      else if (!doc.outletId) throw new Error('No active outlet printer. Save the A4 PDF instead.');
+      else
+        tell(
+          (await pos.print(
+            bytes,
+            await summaryPrintReference(
+              'Shift-' + id + '-' + current.version.slice(0, 16),
+              doc.from,
+              variant,
+            ),
+            doc.outletId,
+            user,
+            undefined,
+            doc.zone,
+            { kind: 'summary', a4: paper === 'a4' },
+          )) ?? 'Check the printer.',
+        );
+    } catch (e) {
+      tell(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section aria-label="Print shift report">
+      <p>
+        {d.verified
+          ? 'Verified by ' + d.verified.name + ' · ' + stamp(d.verified.at, d.zone)
+          : d.ended
+            ? 'Closing shift · Awaiting independent verification'
+            : 'Live shift · Verification opens after shift end'}
+      </p>
+      <div className="ov-row">
+        {d.canVerify && !d.verified && (
+          <button disabled={busy} onClick={() => void issue('verify')}>
+            Verify closing shift
+          </button>
+        )}
+        <button disabled={busy} onClick={() => void issue('full')}>
+          Full report · A4
+        </button>
+        <button disabled={busy} onClick={() => void issue('main')}>
+          Summary · A4
+        </button>
+        <button disabled={busy} onClick={() => void issue('pos')}>
+          Summary · POS
+        </button>
+        <button disabled={busy} onClick={() => void issue('pdf')}>
+          Save full PDF
+        </button>
+      </div>
+      <div role="status">{message}</div>
+    </section>
+  );
+}
 function SettlementSummary({ d, money }: { d: Detail; money: (v: number) => string }) {
   const amounts = new Map<string, { covered: number; receipts: number }>();
   function row(number: string) {
@@ -801,6 +941,7 @@ export function ShiftReports({
                   <p>Report ID {id}</p>
                 </div>
               </div>
+              <ShiftPrint key={id} d={d} id={id} path={path} refresh={() => report.refetch()} />
               <nav aria-label="Shift report sections" className="ov-row">
                 {['Summary', 'Orders', 'Not Paid', 'Items', 'Collections'].map((t) => (
                   <button key={t} aria-pressed={tab === t} onClick={() => show(t)}>

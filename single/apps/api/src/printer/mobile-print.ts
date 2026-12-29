@@ -494,6 +494,18 @@ export class MobilePrintController {
   async rules(@CurrentUser() actor: StaffUserData, @site() outletId: string) {
     const { propertyId, type, allowed } = await this.outletAccess(actor, outletId);
     if (allowed.length) return outletRules(await profiles(this.db, propertyId), outletId);
+    if (
+      actor.roles.some(
+        (r) =>
+          r.propertyId === propertyId &&
+          (!r.outletId || r.outletId === outletId) &&
+          ['director', 'hotel_manager', 'supervisor', 'stock_keeper'].includes(r.role),
+      )
+    ) {
+      return outletRules(await profiles(this.db, propertyId), outletId).filter(
+        (row) => row.kind === 'summary',
+      );
+    }
     // The register routes breakfast reports through Rooms even for restaurant-only staff.
     if (type !== 'in_room_dining') throw new ForbiddenException();
     const { roomOutlet, rights, lead } = await registerAccess(this.db, propertyId, actor);

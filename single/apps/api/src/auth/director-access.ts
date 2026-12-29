@@ -35,6 +35,7 @@ export function checkDirectorRequest(assignments: Assignment[], method: string, 
       /^\/api\/v1\/staff\/breakfast\/:propertyId(?:\/(?:access|report|exceptions))?$/.test(route) ||
       route === '/api/v1/staff/owner-orders/:propertyId' ||
       [
+        '/api/v1/staff/mobile/printing/:outletId/rules',
         '/api/v1/staff/my-access',
         '/api/v1/staff/appearance/policy/:id',
         '/api/v1/staff/appearance',

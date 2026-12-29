@@ -1,3 +1,4 @@
+import { ShiftDutyController } from '../manager/shift-duty.controller.js';
 import { ShiftBalancesController } from '../finance/shift-balances.controller.js';
 import { ManualPaymentsController } from '../finance/manual-payments.controller.js';
 import { reloadActor } from '../manager/transaction-policy.js';
@@ -146,6 +147,17 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
     } as unknown as AuthService);
     const employee = await reloadActor(db, user.id),
       accounts = await reloadActor(db, accountant.id);
+    const controller = new ShiftDutyController(db, {} as AuthService);
+    const closing = await controller.report(propertyId, accounts, '1', d.id);
+    expect(closing.canVerify).toBe(true);
+    const ack = { version: closing.version, confirmed: true as const };
+    await expect(controller.verifyReport(propertyId, employee, d.id, ack)).rejects.toThrow(
+      'independent reviewer',
+    );
+    await controller.verifyReport(propertyId, accounts, d.id, ack);
+    expect((await controller.report(propertyId, accounts, '1', d.id)).verified?.name).toBe(
+      accountant.name,
+    );
     const reference = randomUUID(),
       amountMinor = 150000;
     const entry = {
@@ -196,6 +208,10 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
     expect(refreshed.outstanding).toBe(0);
     expect(+refreshed.lastRun!).toBeGreaterThan(+refreshed.firstRun!);
     const settled = await detail(db, propertyId, accountant.id, d.id);
+    expect((await controller.report(propertyId, accounts, '1', d.id)).verified).toBeNull();
+    await expect(controller.verifyReport(propertyId, accounts, d.id, ack)).rejects.toThrow(
+      'figures changed',
+    );
     expect(settled.bills[0]?.status).toBe('completed');
     expect(settled.completion).toMatchObject({ completed: 1, remaining: 0 });
     await shiftDigests(db, mail, new Date());

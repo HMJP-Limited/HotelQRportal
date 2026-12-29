@@ -515,3 +515,14 @@ html[data-pos] .staff-shell .assisted-cashier-workspace .cashier-manual ul {
 .daily-summary.summary-page .daily-scroll {
   padding-inline: 10px;
 }
+.daily-summary .pending-total {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: #fff2da;
+  color: #824100;
+}

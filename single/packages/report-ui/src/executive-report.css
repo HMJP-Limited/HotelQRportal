@@ -311,3 +311,97 @@
     display: none !important;
   }
 }
+.eo-table.eo-orders {
+  margin-block: 16px;
+  max-width: 100%;
+  min-width: 0;
+}
+.eo-orders table {
+  min-width: 760px;
+}
+.eo-orders tr > :is(td, th) {
+  text-align: left;
+  vertical-align: middle;
+  padding: 11px 10px;
+}
+.eo-orders tr > :nth-child(5),
+.eo-orders tr > :nth-child(6) {
+  text-align: right;
+  white-space: nowrap;
+  font-weight: 700;
+}
+.oo-panel .eo-orders td small {
+  color: #52677b;
+  font-weight: 400;
+  margin: 4px 0 0;
+  display: block;
+}
+.eo-orders .eo-decision {
+  display: inline-block;
+  background: #edf2fa;
+  color: #20476b;
+  border-radius: 5px;
+  padding: 4px 7px;
+  text-transform: capitalize;
+  font-weight: 650;
+}
+.eo-orders .eo-decision:is([data-state='requested'], [data-state='correction']) {
+  background: #fff1d9;
+  color: #814703;
+}
+.eo-orders .eo-decision:is([data-state='approved'], [data-state='covered']) {
+  background: #daf5e9;
+  color: #16593e;
+}
+.eo-orders .eo-decision:is([data-state='rejected'], [data-state='disputed']) {
+  background: #fee7e5;
+  color: #962c24;
+}
+.eo-row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.oo-panel .eo-row-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 38px;
+  color: #174970;
+  border-color: #bdcfe2;
+}
+.oo-panel .eo-row-actions button:first-child {
+  background: #175d4b;
+  color: white;
+  border-color: #175d4b;
+}
+.oo-panel .eo-orders .eo-details {
+  background: #f5faf9;
+  padding: 14px 18px;
+  font-weight: 400;
+  border-left: 3px solid #175d4b;
+}
+.eo-print-one {
+  display: none;
+}
+@media print {
+  .eo-orders,
+  html body.eo-printing > :not(.eo-print-one) {
+    display: none !important;
+  }
+  html:has(body.eo-printing),
+  html body.eo-printing {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  html body.eo-printing > pre.eo-print-one {
+    display: block !important;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: 10pt/1.55 monospace;
+    color: black;
+    background: white;
+    margin: 0;
+  }
+}

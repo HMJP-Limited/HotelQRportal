@@ -25,6 +25,7 @@ export type Report = {
     executive: number;
     due: number;
   }[];
+  verification?: string;
   lastShiftId?: string;
   title?: string;
   timed?: boolean;
@@ -404,8 +405,8 @@ export const reportTypes = {
 } as const;
 export type ReportType = keyof typeof reportTypes;
 const certifications: Record<ReportType | 'breakfast', string> = {
-  full: 'I certify that I independently checked the orders, items sold, payments and balances against the shift records.',
-  main: 'I certify that I independently checked the sales, executive orders, split orders and collections against the shift records.',
+  full: 'I certify that I independently checked the orders, items sold, payments and balances against the records for this period.',
+  main: 'I certify that I independently checked the sales, executive orders, split orders and collections against the records for this period.',
   orders:
     'I certify that I independently checked the listed orders and their amounts against the order register.',
   payments:
@@ -418,6 +419,9 @@ const certifications: Record<ReportType | 'breakfast', string> = {
   breakfast:
     'I certify that I independently checked the rooms, meals served and reported charges against the breakfast register and service records.',
 };
+export function rollPaper(paper: string) {
+  return ['58mm', '76mm', '80mm'].includes(paper) ? paper : '80mm';
+}
 export function summaryPrintKind(type: ReportType) {
   return type === 'main' || type === 'full' ? 'summary' : type === 'unsold' ? 'items' : type;
 }
@@ -850,6 +854,7 @@ export async function documentPdf(
   if (r.timed) center('End time excluded', small);
   pair('Time zone', r.zone, false, small);
   if (r.id) pair('Report', r.id, false, small);
+  if (r.verification) pair('Verification', r.verification, false, small);
   const { lines: items, totals: quantities } = itemCounts(unsold ? r.unsoldItems! : r.items);
   const units = quantities.regular;
   if (main) {

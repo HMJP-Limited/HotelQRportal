@@ -189,7 +189,7 @@ export function ServiceDesk({ p, user }: { p: string; user: string }) {
   );
   const person = people.data?.find((r) => r.id === staff);
   return (
-    <div className="service-desk">
+    <div className="support-desk">
       <aside>
         <button className="desk-primary" disabled={busy} onClick={() => open('')}>
           <Plus size={16} />

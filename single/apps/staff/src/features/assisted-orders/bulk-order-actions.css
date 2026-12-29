@@ -31,7 +31,6 @@ button.ops-button.bulk-order-staff,
 button.ops-button.bulk-order-outlet {
   background: var(--staff-soft);
 }
-button.ops-button.bulk-order-pay svg,
 button.ops-button.bulk-order-staff svg,
 button.ops-button.bulk-order-outlet svg {
   color: var(--staff-brand);
@@ -144,4 +143,8 @@ button.ops-button.bulk-order-print {
 }
 button.ops-button.bulk-order-action:not(:disabled):hover {
   filter: brightness(1.13);
+}
+button.ops-button.bulk-order-action.bulk-order-pay svg {
+  color: inherit;
+  flex: none;
 }

@@ -2,6 +2,7 @@ import { OutletRulesSchema, printRule, type OutletRule } from '@hotelqr/contract
 import { api } from '../lib/api.js';
 export type PrintSource = {
   kind: string;
+  a4?: boolean;
   embedded?: number;
   repeat?: boolean;
   manual?: boolean;
@@ -14,5 +15,10 @@ export async function route(outlet: string, eventId: string | undefined, source:
   );
   const original = printRule(rows, source.kind, eventId && !source.manual ? 'automatic' : 'manual');
   const repeat = printRule(rows, source.kind, 'reprint');
-  return { original: source.repeat ? repeat : original, repeat, embedded: source.embedded || 1 };
+  return {
+    ...(source.a4 && source.kind === 'summary' && !eventId && { a4: true }),
+    original: source.repeat ? repeat : original,
+    repeat,
+    embedded: source.embedded || 1,
+  };
 }

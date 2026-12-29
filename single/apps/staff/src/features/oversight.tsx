@@ -28,6 +28,7 @@ import { api } from '../lib/api.js';
 import { currentUser } from '../lib/auth.js';
 import { pos } from '../desktop/bridge.js';
 import {
+  rollPaper,
   billState,
   summaryPrintReference,
   documentPdf,
@@ -42,6 +43,7 @@ type Area = 'transactions' | 'god' | 'tax';
 const names = { transactions: 'Transaction Centre', god: 'God View', tax: 'Tax & Compliance' };
 type Person = { id: string; name: string };
 export type Options = {
+  canPrint?: boolean;
   lastShiftId?: string;
   readOnly?: boolean;
   zone: string;
@@ -85,6 +87,14 @@ export type Data = Omit<Report, 'bills' | 'receipts'> & {
     businessDay: { outletId: string; status: string };
   }[];
 };
+const periodTitles: Record<string, string> = {
+  Today: 'Daily',
+  'This week': 'Weekly',
+  'This month': 'Monthly',
+  'This quarter': 'Quarterly',
+  'Half year': 'Semi-annual',
+  'This year': 'Yearly',
+};
 export const choices = [
   'Today',
   'Yesterday',
@@ -102,8 +112,10 @@ export function Oversight({
   property,
   area,
   initialPeriod,
+  initialOutlet,
   initialStaff,
 }: {
+  initialOutlet?: string | undefined;
   initialStaff?: string | undefined;
   property: string;
   area: Area;
@@ -121,7 +133,7 @@ export function Oversight({
     <main className={area === 'god' ? 'ov ov-god' : 'ov'}>
       <h1>
         {area === 'god' && <ChartNoAxesCombined size={24} />}
-        {names[area]}
+        {initialOutlet !== undefined ? 'Full reports & summaries' : names[area]}
         {initialPeriod && ' · ' + initialPeriod}
       </h1>
       {options.isError ? (
@@ -131,7 +143,7 @@ export function Oversight({
           <p role="alert">This profile is unavailable for transaction reporting.</p>
         ) : (
           <Workspace
-            {...{ property, base, user, area, initialPeriod, initialStaff }}
+            {...{ property, base, user, area, initialPeriod, initialStaff, initialOutlet }}
             o={options.data}
           />
         )
@@ -142,6 +154,7 @@ export function Oversight({
   );
 }
 function Workspace({
+  initialOutlet,
   property,
   base,
   user,
@@ -153,6 +166,7 @@ function Workspace({
   initialStaff?: string | undefined;
   initialPeriod?: string;
   property: string;
+  initialOutlet?: string | undefined;
   base: string;
   user: string;
   area: Area;
@@ -169,9 +183,18 @@ function Workspace({
     [custom, range] = useState(interval(today, 'Today')),
     [fiscal, month] = useState(1),
     [staff, person] = useState(initialStaff ?? ''),
-    [outlet, location] = useState(''),
+    [outlet, location] = useState(initialOutlet || ''),
     [shift, duty] = useState('');
-  const dates = period === 'Custom' ? custom : interval(today, period, fiscal);
+  const [anchor, setAnchor] = useState(today);
+  const calendar = [
+    'Today',
+    'This week',
+    'This month',
+    'This quarter',
+    'Half year',
+    'This year',
+  ].includes(period);
+  const dates = period === 'Custom' ? custom : interval(calendar ? anchor : today, period, fiscal);
   const [history, setHistory] = useState(false);
   const allowHistory =
     area !== 'tax' &&
@@ -201,7 +224,7 @@ function Workspace({
     o.outlets.find((s) => s.id === outlet)?.name ?? (o.full ? 'All outlets' : 'My outlets');
   return (
     <>
-      {area === 'god' && (
+      {area === 'god' && initialOutlet === undefined && (
         <nav aria-label="God View periods" className="god-period-links">
           <Link
             to="/god-view"
@@ -238,9 +261,24 @@ function Workspace({
               }}
             >
               {choices.map((k) => (
-                <option key={k}>{k}</option>
+                <option key={k} value={k}>
+                  {periodTitles[k] ?? k}
+                </option>
               ))}
             </select>
+          </label>
+        )}
+        {calendar && !shift && (
+          <label>
+            Period containing
+            <input
+              type="date"
+              value={anchor}
+              max={today}
+              onChange={(e) => {
+                if (e.target.value && e.target.value <= today) setAnchor(e.target.value);
+              }}
+            />
           </label>
         )}
         {period === 'Financial year' && (
@@ -364,7 +402,12 @@ function Workspace({
           filter={q.toString()}
           key={path}
           {...{ base, user, area, o, property, stamp }}
-          r={{ ...r, outlet: title, scope: 'selected', title: names[area] }}
+          r={{
+            ...r,
+            outlet: title,
+            scope: 'selected',
+            title: shift ? 'Shift report' : (periodTitles[period] ?? period) + ' report',
+          }}
         />
       ) : (
         <p>Preparing report…</p>
@@ -470,7 +513,15 @@ function Results({
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
   );
-  async function output(format: 'print' | 'pdf' | 'xlsx') {
+  const [printing, setPrinting] = useState(false);
+  async function output(
+    format: 'print' | 'pdf' | 'xlsx',
+    variant: 'full' | 'main' = 'full',
+    thermal = false,
+  ) {
+    if (printing) return;
+    setPrinting(true);
+    const paper = thermal ? rollPaper(r.paper) : 'a4';
     try {
       const bytes =
         format === 'xlsx'
@@ -496,7 +547,18 @@ function Results({
                   ]
                 : [],
             )
-          : await documentPdf(r, 'full', format === 'pdf' ? 'a4' : r.paper, format === 'print');
+          : await documentPdf(
+              {
+                ...r,
+                title: r.title?.replace(
+                  / report$/,
+                  variant === 'main' ? ' summary' : ' full report',
+                ),
+              },
+              variant,
+              paper,
+              format === 'print',
+            );
       if (!pos)
         say(
           browserDocument(
@@ -531,18 +593,20 @@ function Results({
                     '-' +
                     area,
                   r.from,
-                  'full',
+                  variant,
                 ),
                 r.outletId,
                 user,
                 undefined,
                 r.zone,
-                { kind: 'summary', repeat: r.marked, embedded: r.style?.copies },
+                { kind: 'summary', a4: !thermal, repeat: r.marked, embedded: r.style?.copies },
               )) ?? 'Check printer')
             : await pos.saveSummary(bytes, format, user),
         );
     } catch (e) {
       say(String(e));
+    } finally {
+      setPrinting(false);
     }
   }
   const t = r.totals;
@@ -568,16 +632,28 @@ function Results({
             reflect current settlements.
           </p>
         )}
+        {(o.canPrint || o.rights.includes('export')) && (
+          <>
+            <button disabled={printing} onClick={() => void output('print')}>
+              <Printer />
+              Full report · A4
+            </button>
+            <button disabled={printing} onClick={() => void output('print', 'main')}>
+              <Printer />
+              Summary · A4
+            </button>
+            <button disabled={printing} onClick={() => void output('print', 'main', true)}>
+              <Printer />
+              Summary · POS
+            </button>
+            <button disabled={printing} onClick={() => void output('pdf')}>
+              <FileDown />
+              Save full PDF
+            </button>
+          </>
+        )}
         {o.rights.includes('export') && (
           <>
-            <button onClick={() => void output('print')}>
-              <Printer />
-              Print summary
-            </button>
-            <button onClick={() => void output('pdf')}>
-              <FileDown />
-              PDF
-            </button>
             <button onClick={() => void output('xlsx')}>
               <FileSpreadsheet />
               Excel

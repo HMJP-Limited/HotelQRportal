@@ -221,6 +221,9 @@ export function SummaryReport({
 
   const bills = new Map(r?.bills.map((b) => [b.number, b]));
   const [tab, view] = useState('overview');
+  const unpaid = r?.bills.filter((bill) => (bill.due ?? 0) > 0) ?? [];
+  const missingBalances = r?.bills.some((bill) => bill.due === undefined);
+
   const money = (n: number) =>
     (n / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   async function output(format: 'pdf' | 'xlsx' | 'print', variant: ReportType = 'full') {
@@ -508,6 +511,7 @@ export function SummaryReport({
       <nav className="report-view" aria-label="Report sections">
         {Object.entries({
           overview: 'Overview',
+          pending: 'Pending payment / Not paid',
           items: 'Items sold',
           unsold: 'Items not sold',
           transactions: 'Orders & payments',
@@ -559,6 +563,54 @@ export function SummaryReport({
                 </p>
               </>
             )}
+            {tab === 'pending' &&
+              (missingBalances ? (
+                <p role="status">
+                  This earlier report has no saved balances. Run a fresh summary for this period.
+                </p>
+              ) : !unpaid.length ? (
+                <p role="status">No outstanding payments in this period.</p>
+              ) : (
+                <>
+                  <div className="pending-total">
+                    <strong>
+                      {unpaid.length} unpaid {unpaid.length === 1 ? 'order' : 'orders'}
+                    </strong>
+                    <strong>
+                      Balance due · {r.currency}{' '}
+                      {money(unpaid.reduce((sum, b) => sum + (b.due ?? 0), 0))}
+                    </strong>
+                  </div>
+                  <table aria-label="Pending payments">
+                    <thead>
+                      <tr>
+                        <th>Order / record ID</th>
+                        <th>Destination</th>
+                        <th>Time</th>
+                        <th>Order total</th>
+                        <th>Balance due</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {unpaid.map((b) => (
+                        <tr key={b.number}>
+                          <td>
+                            <strong>{b.number}</strong>
+                            {b.dailyNumber && <small>Record ID: {b.dailyNumber}</small>}
+                            {b.split && <small>From {b.splitSource || 'unknown origin'}</small>}
+                          </td>
+                          <td>{b.destination || b.outlet || '—'}</td>
+                          <td>{stamp(b.at, r.zone)}</td>
+                          <td>{money(b.amount)}</td>
+                          <td>
+                            <strong>{money(b.due ?? 0)}</strong>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </>
+              ))}
             {tab === 'items' && (
               <ItemCountTable
                 key={JSON.stringify([r.id, r.outletId, r.from, r.to, r.operator, r.issued])}
@@ -687,7 +739,7 @@ export function SummaryReport({
                 q.isError ||
                 q.isFetching ||
                 (variant === 'unsold' && !r.unsoldItems) ||
-                (variant === 'pending' && r.bills.some((b) => b.due === undefined))
+                (variant === 'pending' && missingBalances)
               }
               onClick={() => void output('print', variant)}
             >

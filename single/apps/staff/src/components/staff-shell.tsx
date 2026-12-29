@@ -206,7 +206,22 @@ function StaffWorkspace({
   const { t } = useStaffI18n();
   const { layout, chooseLayout, compact: compactLayout } = useWorkspaceLayout();
   const guideButton = useRef<HTMLButtonElement>(null);
-  const compact = !!pos || compactLayout;
+  const sharedNavigation =
+    !pos ||
+    (!pos.practice &&
+      user.roles.some((r) =>
+        [
+          'supervisor',
+          'stock_keeper',
+          'hotel_manager',
+          'manager',
+          'accountant',
+          'director',
+          'property_admin',
+          'group_admin',
+        ].includes(r.role),
+      ));
+  const compact = !sharedNavigation || compactLayout;
   const posHeaderLayout = usePosHeaderLayout();
   const brand = useHotelBrand();
   const appearance = useStaffAppearance();
@@ -533,7 +548,7 @@ function StaffWorkspace({
   );
   const executiveMenu = useExecutiveMenu(propertyId, user.id, online);
   const supportItems: StaffNavItem[] = [];
-  if (!pos && !assistance && support.data && propertyId) {
+  if (sharedNavigation && !assistance && support.data && propertyId) {
     if (support.data.chat)
       supportItems.push({
         to: '/support',
@@ -562,9 +577,13 @@ function StaffWorkspace({
       });
   }
   items.push(...supportItems);
-  const promotionAccess = usePromotionWorkspace(propertyId, user.id, online && !pos && !assistance);
+  const promotionAccess = usePromotionWorkspace(
+    propertyId,
+    user.id,
+    online && sharedNavigation && !assistance,
+  );
   if (
-    !pos &&
+    sharedNavigation &&
     !assistance &&
     (canSee(user, '/assisted-orders', propertyId) ||
       ownerAt(user, propertyId) ||
@@ -579,7 +598,7 @@ function StaffWorkspace({
       icon: Tag,
     });
   }
-  if (!pos && !assistance && !!promotionAccess.data?.discountOutlets?.length) {
+  if (sharedNavigation && !assistance && !!promotionAccess.data?.discountOutlets?.length) {
     items.push({
       to: '/order-discounts',
       propertyId,
@@ -1096,7 +1115,7 @@ function StaffWorkspace({
       <a href="#staff-page-content" className="staff-skip-link">
         Skip to page content
       </a>
-      {!pos && (
+      {sharedNavigation && (
         <>
           <aside id={sidebarId} className="staff-sidebar">
             {navigation()}
@@ -1128,7 +1147,33 @@ function StaffWorkspace({
         <header className="staff-topbar">
           {posHeaderLayout === 'compact' && terminalMenu}
           {pos ? (
-            <TerminalInfo hotel={propertyName} />
+            <>
+              {sharedNavigation && (
+                <>
+                  <button
+                    className="staff-shell-icon staff-menu-toggle"
+                    type="button"
+                    aria-label="Menu"
+                    ref={mobileTrigger}
+                    aria-expanded={drawerOpen}
+                    onClick={() => setDrawerOpen(true)}
+                  >
+                    <Menu />
+                  </button>
+                  <button
+                    className="staff-shell-icon staff-sidebar-toggle"
+                    type="button"
+                    aria-label={sidebarLabel}
+                    aria-expanded={!sidebarCollapsed}
+                    aria-controls={sidebarId}
+                    onClick={toggleSidebar}
+                  >
+                    {sidebarCollapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+                  </button>
+                </>
+              )}
+              <TerminalInfo hotel={propertyName} />
+            </>
           ) : (
             <div className="staff-topbar__leading">
               <button

@@ -347,46 +347,38 @@ export function RoleFrame({
     .toUpperCase();
   return (
     <div
-      className={'rf' + (!pos && collapsed ? ' rf-mini' : '')}
+      className={'rf' + (collapsed ? ' rf-mini' : '')}
       data-desk={director ? 'director' : finance ? 'accounts' : 'stores'}
       data-work-theme={theme}
       data-pos-header={pos ? layout : undefined}
     >
       <SessionClock request={api} token={accessToken} clear={clearSession} />
       {pos && layout !== 'compact' && desktopMenu()}
-      {!pos && (
-        <>
-          <aside className="rf-side">{side()}</aside>
-          <dialog ref={drawer} className="rf-drawer" aria-label={label + ' menu'}>
-            <div className="rf-side">{side(true)}</div>
-          </dialog>
-        </>
-      )}
+      <aside className="rf-side">{side()}</aside>
+      <dialog ref={drawer} className="rf-drawer" aria-label={label + ' menu'}>
+        <div className="rf-side">{side(true)}</div>
+      </dialog>
       <div className="rf-body">
         <header className="rf-header">
           {pos && layout === 'compact' && desktopMenu()}
-          {!pos && (
-            <>
-              <button
-                className="rf-collapse"
-                aria-expanded={!collapsed}
-                aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-                onClick={() => {
-                  fold(!collapsed);
-                  save(key, collapsed ? [] : ['collapsed']);
-                }}
-              >
-                {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
-              </button>
-              <button
-                className="rf-mobile"
-                aria-label="Open menu"
-                onClick={() => drawer.current?.showModal()}
-              >
-                <Menu />
-              </button>
-            </>
-          )}
+          <button
+            className="rf-collapse"
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            onClick={() => {
+              fold(!collapsed);
+              save(key, collapsed ? [] : ['collapsed']);
+            }}
+          >
+            {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+          </button>
+          <button
+            className="rf-mobile"
+            aria-label="Open menu"
+            onClick={() => drawer.current?.showModal()}
+          >
+            <Menu />
+          </button>
           {pos && <TerminalInfo hotel={hotel} />}
           <div className="rf-context">
             <strong>

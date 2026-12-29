@@ -542,14 +542,115 @@ export class ShiftDutyController {
   }
   @Get('staff/oversight/:propertyId/shift-reports/:shift')
   @Header('Cache-Control', 'private, no-store')
-  report(
+  async report(
     @Param('propertyId', ParseUUIDPipe) p: string,
     @CurrentUser() a: Actor,
     @Query('live') live: string | undefined,
     @Param('shift', ParseUUIDPipe) id: string,
   ) {
     allow(a, p);
-    return detail(this.db, p, a.id, id, false, live === '1');
+    const data = await detail(this.db, p, a.id, id, false, live === '1');
+    const shift = await this.db.staffShift.findFirstOrThrow({
+      where: {
+        id,
+        propertyId: p,
+        status: { not: 'cancelled' },
+        startsAt: data.starts,
+        endsAt: data.ends,
+      },
+    });
+    const site = await this.db.outlet.findFirst({
+      where: { propertyId: p, ...(shift.outletId ? { id: shift.outletId } : {}), status: 'active' },
+      orderBy: { id: 'asc' },
+      select: { id: true, nameI18n: true, property: { select: { receiptPrintPaper: true } } },
+    });
+    const ended = +data.ends <= Date.now();
+    const canVerify =
+      ended &&
+      shift.userId !== a.id &&
+      a.roles.some(
+        (r) =>
+          r.propertyId === p &&
+          (!r.outletId || r.outletId === shift.outletId) &&
+          ['accountant', 'manager', 'hotel_manager', 'property_admin', 'group_admin'].includes(
+            r.role,
+          ),
+      );
+    const version = createHash('sha256')
+      .update(
+        JSON.stringify(
+          [
+            shift.userId,
+            shift.updatedAt,
+            data.starts,
+            data.ends,
+            data.totals,
+            data.bills,
+            data.receipts,
+            data.items,
+            data.losses,
+          ],
+          (_, value: unknown) =>
+            value && typeof value === 'object' && !Array.isArray(value)
+              ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+              : value,
+        ),
+      )
+      .digest('hex');
+    const checked = ended
+      ? await this.db.auditLog.findFirst({
+          where: {
+            propertyId: p,
+            targetType: 'staff_shift',
+            targetId: id,
+            action: 'staff_shift.report_verified',
+            after: { path: ['version'], equals: version },
+          },
+          orderBy: { createdAt: 'desc' },
+          select: { createdAt: true, actorId: true },
+        })
+      : null;
+    const reviewer = checked?.actorId
+      ? await this.db.user.findUnique({ where: { id: checked.actorId }, select: { name: true } })
+      : null;
+    return {
+      ...data,
+      ended,
+      canVerify,
+      version,
+      verified: checked ? { at: checked.createdAt, name: reviewer?.name || 'Reviewer' } : null,
+      outletId: site?.id,
+      outlet: shift.outletId
+        ? (site?.nameI18n as { en?: string } | null)?.en || 'Assigned outlet'
+        : 'All outlets',
+      paper: site?.property.receiptPrintPaper,
+    };
+  }
+  @Post('staff/oversight/:propertyId/shift-reports/:shift/verify')
+  async verifyReport(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() a: Actor,
+    @Param('shift', ParseUUIDPipe) id: string,
+    @Body(
+      new ZodValidationPipe(
+        z.strictObject({ version: z.string().regex(/^[a-f0-9]{64}$/), confirmed: z.literal(true) }),
+      ),
+    )
+    b: { version: string; confirmed: true },
+  ) {
+    const report = await this.report(p, a, '1', id);
+    if (!report.canVerify)
+      throw new ForbiddenException('An independent reviewer is required after shift end.');
+    if (report.version !== b.version)
+      throw new ConflictException('Shift figures changed. Review again before verifying.');
+    if (!report.verified)
+      await audit(this.db, a, p, id, 'report_verified', undefined, {
+        version: b.version,
+        starts: report.starts.toISOString(),
+        ends: report.ends.toISOString(),
+        outstanding: report.totals.outstanding,
+      });
+    return { saved: true };
   }
   @Put('staff/oversight/:propertyId/shift-reports')
   mailSettings(

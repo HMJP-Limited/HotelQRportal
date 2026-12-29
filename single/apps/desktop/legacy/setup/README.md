@@ -1,6 +1,6 @@
 # RC48.115 Legacy prerequisite bootstrap
 
-RC48.131 adds Super Admin acceptance on behalf and audited bulk beneficiary moves for executive orders.
+RC48.132 adds Super Admin acceptance on behalf and audited bulk beneficiary moves for executive orders.
 
 RC48.127 adds Supervisor and Stock Keeper dashboards with scoped duty queues and independent correction controls.
 

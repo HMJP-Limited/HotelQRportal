@@ -146,7 +146,9 @@ export function ExecutiveReport({
   setDimension,
   save,
   notify,
+  orderTable,
 }: {
+  orderTable?: import('react').ReactNode;
   rows: Entry[];
   view: string;
   hotel: string;
@@ -379,6 +381,7 @@ export function ExecutiveReport({
           ))}
         </div>
       )}
+      {orderTable}
       <div className={view === 'overview' ? 'eo-overview' : ''}>
         {sheets.map((s) => (
           <Table key={s.title} sheet={s} />

@@ -28,7 +28,7 @@ async function access(db: PrismaClient, p: string, u: string, email = false) {
   if (!roles.length) throw new ForbiddenException();
   const admin = roles.some((r) => !r.outletId && leads.slice(0, 2).includes(r.role));
   let managers: Role[] = roles.filter(
-    (r) => leads.includes(r.role) || (!email && r.role === 'accountant'),
+    (r) => leads.includes(r.role) || (!email && ['accountant', 'hotel_manager'].includes(r.role)),
   );
   if (roles.some((r) => r.role === 'director')) {
     const { config } = await directorScope(db, p, u);
