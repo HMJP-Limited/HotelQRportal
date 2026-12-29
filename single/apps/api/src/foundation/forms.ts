@@ -520,3 +520,5 @@ export function validate(c: Ctx, k: string, v: Data) {
   if (v.start && v.end) requireThat(v.start <= v.end, 'Check start and end dates');
   return f;
 }
+form('Prepay','Record prepaid expense','Accounts','finance','code location ledger total reference','Enter a paid bank item not already posted. Use a unique code and payment reference. Recognise the expense separately.',true)
+form('RecognisePrepay','Release prepaid expense','Accounts','finance','code total reference','Enter the prepayment code, amount earned this period and unique release reference.',true)

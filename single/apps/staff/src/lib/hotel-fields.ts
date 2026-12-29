@@ -108,6 +108,7 @@ type State = {
 
   finance: null | {
     management?: {
+      prepayments?:Data[];cashflow?:Data[];
       aging?: Data[];
       counterparties?: Data[];
       controls?: Data[];

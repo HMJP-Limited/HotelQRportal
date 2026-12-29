@@ -9,6 +9,7 @@ export const builtins: Record<string, string[]> = {
     'Department clearing',
     'Settlement clearing',
     'Petty cash',
+    'Prepaid expenses',
     'Transfers',
     'Work in progress',
     'Accumulated depreciation',
