@@ -248,3 +248,13 @@ it('applies anniversary steps and excludes unpaid days only under a policy', () 
     ),
   ).toMatchObject({ gross: '319000.00', paidDays: '29' });
 });
+it('honours recurring instruction stop month, work rates and payroll arithmetic over a year',()=>{
+const allowance=entry('Recurring',{employee,start,end:'2026-12-31',value:'12000',category:'Transport allowance',reference:'rent'})
+const stop=entry('StopRecurring',{employee,period:'2026-07',originalRef:'rent'})
+for(let m=1;m<=12;m++){
+ const period='2026-'+String(m).padStart(2,'0')
+ const slip:Data=payslip([...inputs,allowance,stop,entry('WorkRate',{employee,period,units:'2.50',hourlyRate:'1500'})],employee,period)
+ expect(slip.gross).toBe(m<=6?'315750.00':'303750.00')
+ expect(+slip.net+ +slip.deductions).toBeCloseTo(+slip.gross,2)
+}
+})

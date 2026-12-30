@@ -23,7 +23,7 @@ if(admin||hr||pay||review||treasury){
  ] as const
  add('Overview','Implementation readiness · indicative checks only',controls.map(([step,ok,action])=>({step,status:ok?'Recorded':'Needs review',action:ok?'Review evidence':action})))
 }
-if(hr){
+if(hr&&of('ModuleSwitch').find(r=>r.fields.featureName==='Personnel files')?.fields.activation!=='Paused'){
 add('People','Staff files · completion and annual review',people.map(e=>{
  const fields=['Contract','Induction','Personnel','QualificationRecord','Document','Revalidation']
  const missing=fields.filter(k=>!own(e.id,k).length)
@@ -64,7 +64,7 @@ add('Payroll','Grade review · proposed monthly rates',of('PayReview').map(({fie
 add('Payroll','Recurring approvals',of('Recurring').map(({fields:f})=>({staff:number(f.employee),component:f.category,start:f.start,end:f.end,monthly:f.value,stopFrom:of('StopRecurring').find(x=>x.fields.originalRef===f.reference)?.fields.period??'—',reference:f.reference})))
 }
 
-if(hr)add('Hospitality','Performance proposals · independent payroll review required',of('HotelKPI').map(({fields:f})=>({
+if(hr&&of('ModuleSwitch').find(r=>r.fields.featureName==='Hospitality')?.fields.activation!=='Paused')add('Hospitality','Performance proposals · independent payroll review required',of('HotelKPI').map(({fields:f})=>({
  employee:number(f.employee),outlet:f.outlet,period:f.period,metric:f.metric,actual:f.units,target:f.goalUnits,attainment:(100* +f.units/ +f.goalUnits).toFixed(1)+'%',proposal:money(Math.round(amount(f.value)*Math.min(1,+f.units/ +f.goalUnits))),reference:f.reference
 })))
 if(me)add('Self service','My recognition',own(me,'TeamAward').map(({fields:f})=>({day:f.day,award:f.award})))
@@ -75,4 +75,25 @@ if(pay||review)add('Compliance','Filing workflow',of('Calendar').map(c=>{
 }))
 
 return sheets
+}
+export function workforceTrends(rows:Entry[],runs:Run[],today:string){
+const jobs=rows.filter(r=>r.kind==='Contract')
+const departures=rows.filter(r=>r.kind==='Exit')
+const roster=rosterReport(rows,today+'T00:00')
+const months=Array.from({length:12},(_,i)=>new Date(Date.UTC(+today.slice(0,4),+today.slice(5,7)-1-i,1)).toISOString().slice(0,7))
+const periods=months.map(period=>{
+ const first=period+'-01'
+ const end=period===months[0]?today:new Date(Date.UTC(+period.slice(0,4),+period.slice(5,7),0)).toISOString().slice(0,10)
+ const active=(day:string)=>new Set(jobs.filter(j=>j.fields.start<=day&&day<=j.fields.end&&!departures.some(d=>d.fields.employee===j.fields.employee&&d.fields.day<day)).map(j=>j.fields.employee))
+ const opening=active(first),closing=active(end)
+ const stays=[...opening].filter(id=>closing.has(id)).length
+ const completed=roster.filter(d=>d.arrival.startsWith(period)&&d.departure<today)
+ const revenue=rows.find(x=>x.kind==='CostBase'&&x.fields.period===period)?.fields.value
+ const payees=runs.filter(r=>r.fields.period===period).flatMap(r=>r.lines??[])
+ const eligible=new Set(payees.map(p=>p.employee)).size>=5
+ const percent=(n:number,d:number)=>d?(100*n/d).toFixed(1)+'%':'—'
+ const total=(k:string)=>eligible?money(payees.reduce((s,l)=>s+amount(l.details[k]??'0'),0)):'—'
+ return {period,opening:String(opening.size),closing:String(closing.size),retention:percent(stays,opening.size),departures:String(departures.filter(d=>d.fields.day.startsWith(period)&&d.fields.day<=end).length),absence:percent(completed.filter(d=>d.attendance==='Absent').length,completed.length),late:percent(completed.filter(d=>d.attendance==='Late').length,completed.length),revenuePerHead:revenue&&closing.size?money(Math.round(amount(revenue)/closing.size)):'—',overtime:total('overtime'),gross:total('gross')}
+})
+return [{area:'Insights',title:'Monthly workforce trends · attendance through yesterday, current month provisional',rows:periods}]
 }

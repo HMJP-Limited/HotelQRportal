@@ -1,4 +1,4 @@
-import {centre} from './centre.js'
+import {centre,workforceTrends} from './centre.js'
 import { insights } from './insights.js';
 import { operations } from './hospitality.js';
 import { rehearsal } from './treasury-rehearsal.js';
@@ -1060,6 +1060,7 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if(enabled('Executive intelligence')&&(admin||has('director')||hr||pay||review||has('accountant')))sheets.push(...workforceTrends(rows,reconciled,hotel.today))
 if(desk||admin){
  const windows=await tx.$queryRaw<Data[]>`select gateway,case when paused then 'Paused' when earliest>now() then 'Scheduled' else 'Policy controlled' end as dispatch,to_char(earliest at time zone 'UTC','YYYY-MM-DD HH24:MI') as "earliestUTC" from payroll_window where property_id=${p}`
  sheets.push({area:admin?'QR Admin':'Settlement',title:'Dispatch windows · queued instructions',rows:windows})
@@ -1076,7 +1077,7 @@ if(desk||admin){
  }
 }
 
-    sheets.push(...centre(rows,reconciled,hotel.today,{admin,hr,pay,review,treasury,team:team.map(e=>e.id),me:rights.self?me?.id:undefined,now:hotel.now,lead:admin||has('director')||has('accountant')}))
+    sheets.push(...centre(rows,reconciled,hotel.today,{admin,hr,pay,review,treasury,team:team.map(e=>e.id),me:rights.self&&enabled('My workspace')?me?.id:undefined,now:hotel.now,lead:admin||has('director')||has('accountant')}))
     if (enabled('Executive intelligence'))
       sheets.push(
         ...insights(
@@ -1090,6 +1091,7 @@ if(desk||admin){
       );
     if (me && rights.self && enabled('My workspace')) {
       const own = rows.filter((x) => x.fields.employee === me.id);
+      sheets.push({area:'Self service',title:'My HR requests',rows:all.filter(r=>r.kind==='Request'&&r.author===who).map(r=>({request:r.fields.requestType,from:r.fields.start,to:r.fields.end,reference:r.fields.reference,status:r.decision??'Awaiting review',response:r.comment??'—'}))})
       const expose = (title: string, kinds: string[], keys: string[]) =>
         sheets.push({
           area: 'Self service',
@@ -1808,6 +1810,7 @@ if(desk||admin){
     permit(desk);
     dryRun(v);
   }
+  if(k==='ModuleSwitch'&&v.featureName==='Station'&&v.activation==='Paused')requireThat(!rows.some((r,i)=>r.kind==='ClockRule'&&r.fields.activation==='Live'&&!rows.slice(0,i).some(s=>s.kind==='ClockRule'&&s.fields.outlet===r.fields.outlet)),'Disable mandatory station checks before pausing stations');
   if (k === 'ClockModel') {
     requireThat(
       rows.some((x) => x.kind === 'ClockDevice' && x.fields.deviceCode === v.deviceCode),

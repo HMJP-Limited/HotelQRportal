@@ -950,6 +950,7 @@ const choices: Record<string, string[]> = {
   leaveType: ['Annual', 'Sick', 'Maternity', 'Compassionate', 'Unpaid', 'Other'],
   outcome: ['Rejected', 'Unknown', 'Cleared'],
   requestType: [
+    'Loan application','Bank detail review','Salary statement','Leave balance dispute','Policy acknowledgement','Reference letter','Document renewal','Performance appeal',
     'Roster acknowledgement','Missed shift','Overtime approval','Attendance dispute',
     'Profile correction',
     'Hours correction',
