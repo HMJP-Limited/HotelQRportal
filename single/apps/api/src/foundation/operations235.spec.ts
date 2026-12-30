@@ -86,3 +86,15 @@ it('keeps a year open on a net difference even when expense agrees', () => {
   expect(b[0].next).toContain('Investigate');
   expect(b[1].next).toBe('Open year');
 });
+import { controlExceptions } from './workforce-launch.js';
+it('surfaces conflicting approvals and duplicate salary lines without exposing account details', () => {
+  const line = { employee: 'x', number: '7', details: { account: 'private' } };
+  const a = controlExceptions(
+    [],
+    [{ ...row('Run', { period: '2026-02' }), author: 'a', reviewer: 'a', lines: [line, line] }],
+    '2026-02-03',
+  );
+  expect(a[1].flags).toContain('Repeated');
+  expect(a[0].flags).toContain('conflict');
+  expect(JSON.stringify(a)).not.toContain('private');
+});

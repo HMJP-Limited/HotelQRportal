@@ -1,3 +1,4 @@
+import { controlExceptions } from './workforce-launch.js';
 import { ledgerBridge } from './workforce-launch.js';
 import { departmentScores, departmentMetrics } from './workforce-launch.js';
 import { myAgenda } from './workforce-launch.js';
@@ -1219,6 +1220,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (desk && review)
+      sheets.push({
+        area: 'Settlement',
+        title: 'Independent payroll checks',
+        rows: controlExceptions(rows, reconciled, hotel.today),
+      });
     if ((pay || review) && enabled('Executive intelligence') && policy?.preview === 'Enabled')
       sheets.push({
         area: 'Payroll',
@@ -3101,6 +3108,7 @@ export async function workforce(
       'Unknown employee',
     );
   if (k === 'Incident') unique('reference');
+
   if (k === 'LedgerCheck') {
     unique('reference');
     requireThat(

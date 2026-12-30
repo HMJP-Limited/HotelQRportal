@@ -287,3 +287,37 @@ export function ledgerBridge(rows: Entry[], runs: Run[]): Data[] {
   }
   return output;
 }
+type Controlled = Run & { author?: string; reviewer?: string | null };
+export function controlExceptions(rows: Controlled[], runs: Controlled[], today: string): Data[] {
+  const results: Data[] = [];
+  const staff = new Map(rows.filter((x) => x.kind === 'Employee').map((x) => [x.id, x]));
+  for (const run of runs) {
+    const seen = new Set<string>();
+    for (const line of run.lines ?? []) {
+      const employee = staff.get(line.employee);
+      const current =
+        of(rows, 'Profile').find((f) => f.employee === line.employee) ?? employee?.fields;
+      const flags: string[] = [];
+      if (!employee || employee.fields.number !== line.number) flags.push('Verify staff identity');
+      if (seen.has(line.employee)) flags.push('Repeated salary line');
+      if (run.author && run.author === run.reviewer) flags.push('Approval conflict');
+      if (current && current.verifiedThrough < today) flags.push('Renew staff evidence');
+      if (
+        of(rows, 'Exit').some(
+          (f) => f.employee === line.employee && f.day.slice(0, 7) < run.fields.period,
+        )
+      )
+        flags.push('Review post-exit pay');
+      seen.add(line.employee);
+      if (flags.length)
+        results.push({
+          period: run.fields.period,
+          staff: line.number,
+          reference: run.fields.reference,
+          flags: flags.join(' · '),
+          next: 'Verify evidence before release',
+        });
+    }
+  }
+  return results;
+}
