@@ -1,4 +1,12 @@
-import { availableRooms, expireHolds, lockRooms, quotes } from './availability.js';
+import { availableRooms, lockRooms } from './availability.js';
+import {
+  bookings,
+  newBooking,
+  changeBooking,
+  releaseBooking,
+  checkRevision,
+} from './booking-lifecycle.js';
+export { bookings } from './booking-lifecycle.js';
 import { depart, signNight } from './desk.js';
 import { stayStatement } from '../pms/folio-pdf.js';
 import {
@@ -13,24 +21,6 @@ import {
   current,
 } from './model.js';
 
-type Booking = {
-  id: string;
-  reference: string;
-  room: string;
-  plan: string;
-  arrival: string;
-  departure: string;
-  state: string;
-  nightly: number;
-  expires: string | null;
-  deposit: string;
-};
-export async function bookings(c: Ctx) {
-  return c.tx.$queryRaw<
-    Booking[]
-  >`select id,room,reference,arrival::text,departure::text,plan,nightly,expires::text,deposit::text,case when exists(select from room_stays s where s.id=hotel_bookings.id and s."roomId"=hotel_bookings.room and s."checkedOutAt" is not null) then 'Departed'
- when exists(select from room_stays s where s.id=hotel_bookings.id and s."roomId"=hotel_bookings.room) then 'In house' when state='Held' and expires<=statement_timestamp() then 'Expired' else state end state from hotel_bookings where property_id=${c.p} order by arrival desc`;
-}
 type Work = { room: string; worker: string; version: number; state: string };
 export function roomWork(c: Ctx) {
   return c.tx.$queryRaw<
@@ -54,11 +44,14 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
   if (v.booking) {
     const booking = (await bookings(c)).find((x) => x.id === v.booking);
     requireThat(booking, 'Select a booking at this property');
+    if (k === 'Convert' || k === 'Amend') return changeBooking(c, k, v, booking);
+    if (k === 'Cancel' || k === 'NoShow') return releaseBooking(c, k, v, booking);
     if (k === 'Arrival') {
       requireThat(
         booking.state === 'Confirmed' && booking.arrival === c.today,
         'Check the confirmed arrival date.',
       );
+      checkRevision(booking, v);
       await tx.$queryRaw`select id from rooms where id=${booking.room} and "propertyId"=${p} for update`;
       const type = lookup(c, 'RoomType', booking.room)?.data;
       const [work] = await tx.$queryRaw<
@@ -129,42 +122,31 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
       }
       return { booking: v.booking, before: booking.deposit, after: String(next), event };
     }
-    requireThat(
-      k === 'Confirm'
-        ? booking.state === 'Held'
-        : ['Held', 'Confirmed'].includes(booking.state) && !Number(booking.deposit),
-      'Check the hold or refund outstanding deposits',
+    checkRevision(booking, v);
+    requireThat(k === 'Confirm' && booking.state === 'Held', 'Select an unexpired hold.');
+    await lockRooms(c, [booking.room]);
+    const free = await availableRooms(
+      c,
+      booking.arrival,
+      booking.departure,
+      booking.room,
+      booking.id,
     );
-    const state = k === 'Confirm' ? 'Confirmed' : 'Cancelled';
-    if (k === 'Confirm') {
-      await lockRooms(c, [booking.room]);
-      const free = await availableRooms(
-        c,
-        booking.arrival,
-        booking.departure,
-        booking.room,
-        booking.id,
-      );
-      requireThat(
-        free.length,
-        'Room no longer available. Refresh availability and select another room.',
-      );
-      // Do not confirm an expired, partially released or displaced claim.
-      const confirmed = await tx.$executeRaw`
-        update hotel_bookings b set state='Confirmed', expires=null
+    requireThat(
+      free.length,
+      'Room no longer available. Refresh availability and select another room.',
+    );
+    // Do not confirm an expired, partially released or displaced claim.
+    const confirmed = await tx.$executeRaw`
+        update hotel_bookings b set state='Confirmed', expires=null,responsible=${who},revision=revision+1
         where b.id=${booking.id} and b.property_id=${p} and b.state='Held'
           and b.expires>statement_timestamp()
           and b.departure-b.arrival=(
             select count(*) from hotel_nights n where n.booking=b.id and n.property_id=b.property_id
             and n.room=b.room and n.night>=b.arrival and n.night<b.departure
           )`;
-      requireThat(confirmed, 'Hold expired or changed. Refresh availability.');
-    } else {
-      await tx.$executeRaw`update hotel_bookings set state=${state},expires=null where id=${v.booking} and property_id=${p}`;
-    }
-    if (k === 'Cancel')
-      await tx.$executeRaw`delete from hotel_nights where booking=${v.booking} and property_id=${p}`;
-    return { before: booking.state, after: state, booking: v.booking };
+    requireThat(confirmed, 'Hold expired or changed. Refresh availability.');
+    return { before: booking.state, after: 'Confirmed', booking: v.booking };
   }
   await lockRooms(c, [v.room]);
   if (k === 'RoomType') {
@@ -201,25 +183,7 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
       );
     return save(c, k, v.room, v, id);
   }
-  if (k === 'Hold') {
-    await expireHolds(tx, p);
-    const offer = (
-      await quotes(c, { start: v.start, end: v.end, guests: Number(v.guests) }, v.room)
-    ).find((x) => x.plan === v.plan);
-    requireThat(
-      offer,
-      'Dates, room or rate no longer available. Refresh availability and select another option.',
-    );
-    if (v.quoteVersion) current(v.quoteVersion === offer.quoteVersion);
-    requireThat(
-      await tx.$executeRaw`insert into hotel_bookings(property_id,id,room,reference,arrival,departure,plan,nightly,state,expires) values(${p},${id},${v.room},${v.reference},${v.start}::date,${v.end}::date,${v.plan},${offer.nightly},'Held',statement_timestamp()+${+v.minutes}*interval '1 minute') on conflict do nothing`,
-      'Booking reference already used',
-    );
-    const claimed =
-      await tx.$executeRaw`insert into hotel_nights select ${p},${v.room},${v.start}::date+i,${id} from generate_series(0,${v.end}::date-${v.start}::date-1) i on conflict (room,night) do nothing`;
-    current(claimed === days(v.start, v.end));
-    return { booking: id, nights: days(v.start, v.end) };
-  }
+  if (k === 'Hold' || k === 'Enquiry') return newBooking(c, k, v, id);
   const old = (await roomWork(c)).find((w) => w.room === v.room);
   current((old?.version ?? 0) === +v.version);
   if (k === 'Assign')

@@ -1,6 +1,13 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
-import { type State, label, options, tender } from '../../staff/src/lib/hotel-fields';
+import {
+  bookingOptions,
+  bookingFields,
+  type State,
+  label,
+  options,
+  tender,
+} from '../../staff/src/lib/hotel-fields';
 import { Action, Details, type Input } from './Action';
 import { Text, Alert } from './locale';
 import { Button, Field, Choice, useWork, useFeed, s } from './ui';
@@ -56,6 +63,8 @@ function Board({ d, path }: { d: State; path: string }) {
   const fields = f?.fields.split(' ') || [];
   const rows = d.finance?.days[6]?.outlets || [];
   function inputs(key: string): Input[] {
+    if (key === 'bookingRevision') return [];
+    if (key === 'booking') return [{ key, label: 'Booking', items: bookingOptions(d, op) }];
     if (key === 'counts')
       return rows.flatMap((x) =>
         tender.map((t) => ({
@@ -141,7 +150,7 @@ function Board({ d, path }: { d: State; path: string }) {
             title={f.title}
             fields={[...fields.flatMap(inputs), reason]}
             path={path}
-            body={(v) => payload(op, v, values(v))}
+            body={(v) => payload(op, v, bookingFields(values(v)))}
             after={result}
           />
           <Details data={d.controls.filter((x) => x.kind === op)} currency={d.currency} />

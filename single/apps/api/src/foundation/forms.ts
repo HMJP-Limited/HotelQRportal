@@ -130,8 +130,40 @@ form(
   'Hold a room',
   'Reservations',
   'front',
-  'reference room plan start end guests minutes',
-  'Check availability first. Departure is exclusive. Use a booking reference without guest contact details.',
+  'reference room plan start end guests minutes bookingSource contactRef termsRef',
+  'Departure is exclusive. Use private record references, not names, telephone numbers or emails.',
+);
+form(
+  'Enquiry',
+  'Record enquiry',
+  'Reservations',
+  'front',
+  'reference room plan start end guests bookingSource contactRef termsRef',
+  'Indicative quote only. No inventory is reserved. Use private contact and policy references.',
+);
+form(
+  'Convert',
+  'Convert enquiry to hold',
+  'Reservations',
+  'front',
+  'booking bookingRevision minutes',
+  'Recheck the original dates, rate and room. The enquiry stays open if the room is unavailable.',
+);
+form(
+  'Amend',
+  'Amend reservation',
+  'Reservations',
+  'front',
+  'booking bookingRevision room plan start end guests agreedTotal consentRef',
+  'Enter the complete replacement stay, agreed accommodation total and guest consent reference. Existing terms and any hold deadline are preserved.',
+);
+form(
+  'NoShow',
+  'Record no-show',
+  'Reservations',
+  'front',
+  'booking bookingRevision',
+  'Only after the local arrival day ends. Resolve advances with finance first. This releases inventory without charging a fee.',
 );
 form(
   'Confirm',
@@ -147,7 +179,7 @@ form(
   'Reservations',
   'front',
   'booking',
-  'Return any verified deposit before cancellation.',
+  'Return any verified deposit before cancellation. No fee is posted.',
 );
 form(
   'Deposit',
@@ -402,6 +434,7 @@ form(
   'Identify the backup and record integrity, data and recovery checks on an isolated target.',
 );
 const choices: Record<string, string[]> = {
+  bookingSource: ['Walk-in', 'Phone', 'WhatsApp', 'Website', 'Third party', 'Corporate', 'Other'],
   printer: ['Pass', 'Fail', 'Mobile only'],
   interrupted: ['Pass', 'Fail'],
   replay: ['Pass', 'Fail'],
@@ -437,7 +470,12 @@ export function validate(c: Ctx, k: string, v: Data) {
   const f = Object.hasOwn(forms, k) ? forms[k] : undefined;
   requireThat(f, 'Unknown operation');
   permit(c.access[f.access]);
-  const keys = f.fields.split(' ');
+  const legacyHold =
+    k === 'Hold' &&
+    !['bookingSource', 'contactRef', 'termsRef'].some((key) => Object.hasOwn(v, key));
+  const keys = (legacyHold ? 'reference room plan start end guests minutes' : f.fields).split(' ');
+  if (['Cancel', 'Confirm', 'Arrival'].includes(k) && Object.hasOwn(v, 'bookingRevision'))
+    keys.push('bookingRevision');
   // Older clients can create a hold without first requesting a quote.
   if (k === 'Hold' && Object.hasOwn(v, 'quoteVersion')) keys.push('quoteVersion');
   requireThat(Object.keys(v).length === keys.length, 'Check the supplied fields');
@@ -447,6 +485,13 @@ export function validate(c: Ctx, k: string, v: Data) {
       x && x.length <= (field === 'counts' ? 12000 : 160) && !/[\p{Cc}]/u.test(x),
       'Enter ' + field,
     );
+    if (['contactRef', 'termsRef', 'consentRef'].includes(field))
+      requireThat(
+        /^[a-z][a-z0-9._/-]{1,63}$/i.test(x),
+        'Use a record code beginning with a letter, without personal details',
+      );
+    if (field === 'bookingRevision')
+      requireThat(/^[1-9]\d{0,9}$/.test(x), 'Select a current reservation');
     if (choices[field]) requireThat(choices[field].includes(x), 'Check ' + field);
     if (bounds[field]) {
       const [min, max] = bounds[field];

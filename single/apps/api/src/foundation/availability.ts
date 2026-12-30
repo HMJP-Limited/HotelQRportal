@@ -87,13 +87,28 @@ export async function quotes(
   c: Ctx,
   { start, end, guests }: z.infer<typeof quoteQuery>,
   room?: string,
+  ownBooking?: string,
 ) {
   permit(c.access.front);
-  const available = await availableRooms(c, start, end, room);
+  const available = await availableRooms(c, start, end, room, ownBooking);
+  return pricedRooms(c, available, start, end, guests);
+}
+
+export function pricedRooms(
+  c: Ctx,
+  available: { id: string; number: string }[],
+  start: string,
+  end: string,
+  guests: number,
+) {
   const rates = c.controls.filter(
     (x) => x.kind === 'Rate' && x.data.start <= start && days(x.data.end, end) <= 1,
   );
   const nights = days(start, end);
+  requireThat(
+    start >= c.today && nights > 0 && nights <= 365,
+    'Select 1 to 365 nights starting today or later',
+  );
   return available.flatMap((r) => {
     const type = lookup(c, 'RoomType', r.id);
     if (!type || Number(type.data.capacity) < guests) return [];

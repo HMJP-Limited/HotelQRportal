@@ -18,7 +18,16 @@ import { base } from '../lib/hotel-controls.js';
 import { api } from '../lib/api.js';
 import './hotel-controls.css';
 
-import { type Data, type State, options, label, words, tender } from '../lib/hotel-fields.js';
+import {
+  bookingOptions,
+  bookingFields,
+  type Data,
+  type State,
+  options,
+  label,
+  words,
+  tender,
+} from '../lib/hotel-fields.js';
 function table(head: string[], rows: ReactNode[][], empty = 'No records yet') {
   return rows.length ? (
     <div className="hc-scroll">
@@ -276,6 +285,7 @@ export function HotelControls({
   const [room, choose] = useState('');
   const [filter, search] = useState('');
   const [nonce, reset] = useState(0);
+  const [refundBooking, setRefundBooking] = useState('');
   const [quote, setQuote] = useState<Data>({});
   const [arrival, arrive] = useState('');
   const [departure, depart] = useState('');
@@ -333,6 +343,7 @@ export function HotelControls({
     onSuccess: async (r) => {
       key.current = { data: '', id: '' };
       setQuote({});
+      setRefundBooking('');
       say(r.message);
       reset((x) => x + 1);
       await result.refetch();
@@ -384,6 +395,7 @@ export function HotelControls({
           : 'text';
     const money = [
       'actual',
+      'agreedTotal',
       'total',
       'nightly',
       'salary',
@@ -409,28 +421,21 @@ export function HotelControls({
           ))}
         </div>
       );
+    if (name === 'bookingRevision') return null;
     if (name === 'booking') {
-      const states: Record<string, string[]> = {
-        Arrival: ['Confirmed'],
-        Departure: ['In house'],
-        Deposit: ['In house', 'Confirmed'],
-        Confirm: ['Held'],
-        Cancel: ['Held', 'Confirmed'],
-      };
+      const eligible = bookingOptions(d, op);
       return (
         <label key={name}>
           Booking
-          <select name="booking" required defaultValue="">
+          <select name="booking" required defaultValue={op === 'Deposit' ? refundBooking : ''}>
             <option disabled value="">
-              Select booking
+              {eligible.length ? 'Select booking' : 'No eligible bookings'}
             </option>
-            {d.bookings
-              .filter((b) => states[op]?.includes(b.state))
-              .map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.reference} · {roomName(b.room)} · {b.arrival} · {b.state}
-                </option>
-              ))}
+            {eligible.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
           </select>
         </label>
       );
@@ -774,15 +779,92 @@ export function HotelControls({
             <details open>
               <summary>Local bookings · {d.bookings.length}</summary>
               {table(
-                ['Reference', 'Room', 'Dates', 'Status', 'Rate', 'Deposit'],
+                [
+                  'Reference / source',
+                  'Room / guests',
+                  'Dates',
+                  'Status',
+                  'Nightly / total',
+                  'Advance',
+                  'Terms / staff',
+                  'History',
+                ],
                 d.bookings.map((b) => [
-                  b.reference,
-                  roomName(b.room),
+                  <>
+                    {b.reference}
+                    <br />
+                    {b.source}
+                    {b.contactRef && <div>Contact ID · {b.contactRef}</div>}
+                  </>,
+                  <>
+                    {roomName(b.room)}
+                    <br />
+                    {b.partySize ?? '—'} guests
+                  </>,
                   b.arrival + ' → ' + b.departure,
-                  b.state +
-                    (b.state === 'Held' ? ' until ' + new Date(b.expires).toLocaleString() : ''),
-                  format(b.nightly),
-                  format(b.deposit),
+                  b.state === 'Enquiry'
+                    ? 'Enquiry · no room held'
+                    : b.state +
+                      (b.state === 'Held' ? ' until ' + new Date(b.expires).toLocaleString() : ''),
+                  <>
+                    {format(b.nightly)}
+                    <br />
+                    {format(
+                      b.nightly * ((Date.parse(b.departure) - Date.parse(b.arrival)) / 86400000),
+                    )}{' '}
+                    total
+                  </>,
+                  <>
+                    {format(b.deposit)}
+                    {b.financePending ? (
+                      <div>Finance review pending</div>
+                    ) : (
+                      Number(b.deposit) > 0 &&
+                      b.state === 'Confirmed' && (
+                        <div>
+                          {d.forms.Deposit ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRefundBooking(b.id);
+                                pick('Deposit');
+                                reset((x) => x + 1);
+                                requestAnimationFrame(() =>
+                                  document
+                                    .querySelector<HTMLSelectElement>('select[name="booking"]')
+                                    ?.focus(),
+                                );
+                              }}
+                            >
+                              Review advance
+                            </button>
+                          ) : (
+                            'Refer refunds to finance'
+                          )}
+                        </div>
+                      )
+                    )}
+                  </>,
+                  <>
+                    {b.termsRef || '—'}
+                    <br />
+                    {b.responsible || '—'}
+                  </>,
+                  <details>
+                    <summary>Activity</summary>
+                    {d.evidence
+                      .filter(
+                        (e) =>
+                          e.id === b.id || e.fields?.booking === b.id || e.result?.booking === b.id,
+                      )
+                      .map((e) => (
+                        <p key={e.id}>
+                          {new Date(e.created).toLocaleString()} · {e.operation} · {person(e.actor)}{' '}
+                          · {e.reason}
+                        </p>
+                      ))}
+                    <small>Recent activity within your access.</small>
+                  </details>,
                 ]),
               )}
             </details>
@@ -857,6 +939,7 @@ export function HotelControls({
                 value={op}
                 disabled={pending}
                 onChange={(e) => {
+                  setRefundBooking('');
                   pick(e.target.value);
                   say('');
                   mutation.reset();
@@ -891,7 +974,7 @@ export function HotelControls({
                     ...Object.fromEntries(tender.map((t) => [t, data.get(x.outlet + t)])),
                   })),
                 );
-              send(op, values, String(data.get('reason')));
+              send(op, bookingFields(values), String(data.get('reason')));
             }}
           >
             {form.fields.split(' ').map(input)}

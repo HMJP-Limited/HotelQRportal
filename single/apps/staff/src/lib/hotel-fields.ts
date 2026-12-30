@@ -85,6 +85,13 @@ type State = {
     departure: string;
     state: string;
     nightly: number;
+    revision?: number;
+    source?: string;
+    partySize?: number | null;
+    termsRef?: string | null;
+    contactRef?: string | null;
+    responsible?: string | null;
+    financePending?: boolean;
     expires: string;
     deposit: string;
   }[];
@@ -165,6 +172,10 @@ const labels: Data = {
   arrival: 'Clock in',
   departure: 'Clock out',
   reference: 'Reference',
+  contactRef: 'Private contact record ID',
+  termsRef: 'Booking terms version',
+  consentRef: 'Guest agreement record ID',
+  agreedTotal: 'Agreed accommodation total',
   evidence: 'Evidence reference',
   digest: 'Restored fingerprint',
   ledger: 'Ledger account',
@@ -238,3 +249,43 @@ function options(d: State) {
 }
 
 export { type Data, type State, options, label, words, tender };
+
+// Carry the revision that was selected, even if background refresh changes the list.
+export function bookingOptions(d: Pick<State, 'bookings' | 'today' | 'rooms'>, op: string) {
+  const states: Record<string, string[]> = {
+    Arrival: ['Confirmed'],
+    Departure: ['In house'],
+    Deposit: ['In house', 'Confirmed'],
+    Confirm: ['Held'],
+    Cancel: ['Enquiry', 'Held', 'Confirmed'],
+    Convert: ['Enquiry'],
+    Amend: ['Enquiry', 'Held', 'Confirmed'],
+    NoShow: ['Confirmed'],
+  };
+  return d.bookings
+    .filter(
+      (b) =>
+        states[op]?.includes(b.state) &&
+        (op !== 'NoShow' || b.arrival < d.today) &&
+        (op !== 'Arrival' || b.arrival === d.today),
+    )
+    .map((b) => ({
+      id: b.revision && !['Deposit', 'Departure'].includes(op) ? b.id + '@' + b.revision : b.id,
+      name: [
+        b.reference,
+        d.rooms.find((r) => r.id === b.room)?.number,
+        b.arrival,
+        b.state,
+        b.financePending ? 'Finance review' : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    }));
+}
+export function bookingFields(data: Data): Data {
+  if (!data.booking?.includes('@')) return data;
+  const separator = data.booking.lastIndexOf('@');
+  const booking = data.booking.slice(0, separator),
+    bookingRevision = data.booking.slice(separator + 1);
+  return { ...data, booking, bookingRevision };
+}

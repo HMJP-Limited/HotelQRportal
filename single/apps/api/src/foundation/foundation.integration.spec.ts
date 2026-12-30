@@ -1748,3 +1748,233 @@ it('rejects occupancy arriving between a quote and hold unless its departure is 
   ).rejects.toMatchObject({ status: 400 });
   expect(await claims()).toHaveLength(2);
 });
+
+async function lifecycleFixture() {
+  const f = await reservationFixture();
+  const { post, desk, fields, today, room, finance, admin, get } = f;
+  const meta = { bookingSource: 'Phone', contactRef: 'CONTACT-4', termsRef: 'FLEX-2026' };
+  const enquiry = () =>
+    post(desk, 'Enquiry', {
+      ...meta,
+      room,
+      reference: uuid(),
+      plan: 'DESK',
+      start: today,
+      end: dayOffset(today, 2),
+      guests: '2',
+    });
+  const reserve = async (a = 0, b = 2) => {
+    const booking = await post(desk, 'Hold', { ...fields(a, b), ...meta });
+    await post(desk, 'Confirm', { booking, bookingRevision: '1' });
+    return booking;
+  };
+  const amend = (booking: string, a: number, b: number, bookingRevision = '2') => ({
+    booking,
+    bookingRevision,
+    room,
+    plan: 'DESK',
+    guests: '2',
+    start: dayOffset(today, a),
+    end: dayOffset(today, b),
+    agreedTotal: String((b - a) * 20000),
+    consentRef: 'SIGNED-12',
+  });
+  const payment = async (booking: string, direction: string, total: string) => {
+    const ticket = await post(finance, 'Deposit', {
+      booking,
+      direction,
+      total,
+      account: 'Bank',
+      reference: uuid(),
+    });
+    await post(admin, 'Approve', { ticket });
+  };
+  const readBooking = async (id: string) => (await get(desk)).bookings.find((b) => b.id === id)!;
+  return { ...f, enquiry, meta, reserve, amend, payment, readBooking };
+}
+
+it('lifecycle: enquiry is non-blocking and converts once using its original reference and terms', async () => {
+  const { enquiry, post, desk, finance, claims, get, readBooking } = await lifecycleFixture();
+  const booking = await enquiry();
+  const original = await readBooking(booking);
+  expect(original).toMatchObject({
+    source: 'Phone',
+    partySize: 2,
+    contactRef: 'CONTACT-4',
+    termsRef: 'FLEX-2026',
+    state: 'Enquiry',
+    expires: null,
+    responsible: desk.name,
+  });
+  expect((await get(finance)).bookings[0].contactRef).toBeNull();
+  expect(await claims()).toHaveLength(0);
+  await expect(post(desk, 'Confirm', { booking })).rejects.toThrow();
+  const conversion = { booking, bookingRevision: '1', minutes: '15' };
+  const request = await post(desk, 'Convert', conversion);
+  await post(desk, 'Convert', conversion, request);
+  expect(await claims()).toHaveLength(2);
+  await post(desk, 'Confirm', { booking, bookingRevision: '2' });
+  expect(await readBooking(booking)).toMatchObject({
+    reference: original.reference,
+    state: 'Confirmed',
+    termsRef: original.termsRef,
+  });
+});
+
+it('lifecycle: a competing reservation blocks conversion without losing the enquiry', async () => {
+  const { enquiry, post, desk, reserve, readBooking, claims } = await lifecycleFixture();
+  const booked = await reserve();
+  const booking = await enquiry();
+  await expect(
+    post(desk, 'Convert', { booking, bookingRevision: '1', minutes: '10' }),
+  ).rejects.toThrow();
+  expect((await readBooking(booking)).state).toBe('Enquiry');
+  expect((await claims()).map((row) => row.booking)).toEqual([booked, booked]);
+  await post(desk, 'Cancel', { booking, bookingRevision: '1' });
+  expect((await readBooking(booking)).state).toBe('Cancelled');
+});
+
+it('lifecycle: extend dates, preserve advances, replay once and reject stale changes', async () => {
+  const { p, amend, reserve, post, desk, readBooking, claims, payment } = await lifecycleFixture();
+  const booking = await reserve();
+  await payment(booking, 'Receipt', '10000');
+  const update = amend(booking, 0, 4);
+  const request = await post(desk, 'Amend', update);
+  await post(desk, 'Amend', update, request);
+  await expect(post(desk, 'Amend', { ...update, guests: '1' }, request)).rejects.toMatchObject({
+    status: 409,
+  });
+  await expect(post(desk, 'Amend', update)).rejects.toMatchObject({ status: 409 });
+  await expect(post(desk, 'Cancel', { booking, bookingRevision: '2' })).rejects.toMatchObject({
+    status: 409,
+  });
+  expect(await readBooking(booking)).toMatchObject({
+    state: 'Confirmed',
+    revision: 3,
+    deposit: '1000000',
+    partySize: 2,
+    departure: update.end,
+    termsRef: 'FLEX-2026',
+  });
+  expect(await claims()).toHaveLength(4);
+  expect(
+    await db.$queryRaw`select request->>'reason' as reason,request#>>'{fields,consentRef}' as consent from hotel_evidence where property_id=${p} and operation='Amend'`,
+  ).toEqual([{ reason: 'QA reference', consent: 'SIGNED-12' }]);
+});
+
+it('lifecycle: a conflicting extension or wrong agreed price leaves all original claims untouched', async () => {
+  const { amend, reserve, post, desk, claims, readBooking } = await lifecycleFixture();
+  const booking = await reserve();
+  await reserve(3, 5);
+  const before = await claims(),
+    record = await readBooking(booking);
+  await expect(post(desk, 'Amend', amend(booking, 1, 4))).rejects.toThrow();
+  await expect(
+    post(desk, 'Amend', { ...amend(booking, 0, 3), agreedTotal: '1' }),
+  ).rejects.toThrow();
+  expect(await claims()).toEqual(before);
+  expect(await readBooking(booking)).toEqual(record);
+});
+
+it('lifecycle: simultaneous replacement requests cannot displace each other', async () => {
+  const { amend, reserve, post, desk, claims, readBooking } = await lifecycleFixture();
+  const first = await reserve(1, 3),
+    second = await reserve(4, 6);
+  const before = await claims();
+  const results = await Promise.allSettled(
+    [first, second].map((id) => post(desk, 'Amend', amend(id, 7, 9))),
+  );
+  expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  const loser = results[0].status === 'rejected' ? first : second;
+  expect((await readBooking(loser)).revision).toBe(2);
+  expect((await claims()).filter((r) => r.booking === loser)).toEqual(
+    before.filter((r) => r.booking === loser),
+  );
+  expect(await claims()).toHaveLength(4);
+});
+
+it('lifecycle: changing a held room preserves expiry and rejects external rooms and expired requests', async () => {
+  const { p, admin, desk, hold, amend, post, readBooking, expire, claims } =
+    await lifecycleFixture();
+  const booking = await hold(1, 2);
+  const deadline = (await readBooking(booking)).expires;
+  const other = await fixture();
+  await expect(
+    post(desk, 'Amend', { ...amend(booking, 1, 2, '1'), room: other.room }),
+  ).rejects.toThrow();
+  const room = (await db.room.create({ data: { propertyId: p, number: '45' } })).id;
+  await post(admin, 'RoomType', { room, type: 'DBL', capacity: '2' });
+  await post(desk, 'Amend', { ...amend(booking, 2, 5, '1'), room });
+  expect(await readBooking(booking)).toMatchObject({ room, expires: deadline, state: 'Held' });
+  expect(await claims()).toHaveLength(3);
+  await expire(booking);
+  await expect(post(desk, 'Amend', amend(booking, 2, 5))).rejects.toThrow();
+  await expect(post(desk, 'Confirm', { booking, bookingRevision: '2' })).rejects.toThrow();
+});
+
+it('lifecycle: finance must finish review and refund before cancellation', async () => {
+  const { post, desk, admin, finance, reserve, claims, readBooking, payment, amend } =
+    await lifecycleFixture();
+  const booking = await reserve();
+  const cancel = { booking, bookingRevision: '2' };
+  const ticket = await post(finance, 'Deposit', {
+    booking,
+    direction: 'Receipt',
+    account: 'Bank',
+    total: '30000',
+    reference: uuid(),
+  });
+  expect((await readBooking(booking)).financePending).toBe(true);
+  await expect(post(desk, 'Cancel', cancel)).rejects.toThrow();
+  await post(admin, 'Approve', { ticket });
+  await expect(post(desk, 'Cancel', cancel)).rejects.toThrow();
+  await expect(post(desk, 'Amend', amend(booking, 0, 1))).rejects.toThrow();
+  await payment(booking, 'Refund', '30000');
+  await expect(post(desk, 'Cancel', { ...cancel, fee: '100' })).rejects.toThrow();
+  const id = await post(desk, 'Cancel', cancel);
+  await post(desk, 'Cancel', cancel, id);
+  expect(await claims()).toEqual([]);
+  expect(await readBooking(booking)).toMatchObject({ state: 'Cancelled', deposit: '0' });
+  await expect(payment(booking, 'Receipt', '1000')).rejects.toThrow();
+});
+
+it('lifecycle: no-show requires a missed local arrival and clears only the missed booking after refund', async () => {
+  const { reserve, desk, worker, payment, post, claims, readBooking, arrive } =
+    await lifecycleFixture();
+  const booking = await reserve();
+  const mark = { booking, bookingRevision: '2' };
+  await expect(post(desk, 'NoShow', mark)).rejects.toThrow();
+  await payment(booking, 'Receipt', '5000');
+  await db.$executeRaw`update hotel_bookings set arrival=arrival-1 where id=${booking}`;
+  await db.$executeRaw`insert into hotel_nights select property_id,room,arrival,id from hotel_bookings where id=${booking}`;
+  await expect(post(desk, 'NoShow', mark)).rejects.toThrow();
+  await payment(booking, 'Refund', '5000');
+  await expect(post(worker, 'NoShow', mark)).rejects.toMatchObject({ status: 403 });
+  await expect(post(desk, 'NoShow', { ...mark, fee: '30' })).rejects.toThrow();
+  const id = await post(desk, 'NoShow', mark);
+  await post(desk, 'NoShow', mark, id);
+  expect((await readBooking(booking)).state).toBe('No-show');
+  expect(await claims()).toHaveLength(0);
+  const active = await arrive();
+  await expect(post(desk, 'NoShow', { ...mark, booking: active })).rejects.toThrow();
+  await expect(post(desk, 'Cancel', { booking: active })).rejects.toThrow();
+});
+
+it('lifecycle: duplicate references, incomplete source details, personal contacts and invalid capacity are refused', async () => {
+  const { post, desk, fields, meta, claims, readBooking, amend } = await lifecycleFixture();
+  const request = { ...fields(0, 2), ...meta };
+  await expect(
+    post(desk, 'Hold', { ...request, contactRef: 'guest@example.invalid' }),
+  ).rejects.toThrow();
+  await expect(post(desk, 'Hold', { ...request, bookingSource: 'Invalid' })).rejects.toThrow();
+  await expect(post(desk, 'Hold', { ...fields(0, 2), contactRef: 'C-22' })).rejects.toThrow();
+  const booking = await post(desk, 'Hold', request);
+  await expect(
+    post(desk, 'Hold', { ...fields(4, 5), ...meta, reference: request.reference }),
+  ).rejects.toThrow();
+  await expect(
+    post(desk, 'Amend', { ...amend(booking, 0, 2, '1'), guests: '3' }),
+  ).rejects.toThrow();
+  expect((await readBooking(booking)).partySize).toBe(1);
+  expect(await claims()).toHaveLength(2);
+});

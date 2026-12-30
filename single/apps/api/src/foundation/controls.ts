@@ -195,6 +195,13 @@ export async function command(c: Ctx, request: Input) {
     message = state;
   } else {
     const f = validate(c, k, v);
+    if (k === 'Deposit') {
+      const booking = (await bookings(c)).find((b) => b.id === v.booking);
+      requireThat(
+        booking && ['Confirmed', 'In house'].includes(booking.state),
+        'Select a confirmed reservation or open stay for finance review.',
+      );
+    }
     if (f.review) {
       const policy = lookup(c, 'Policy', f.area)?.data ?? {};
       const expense = k === 'Expense' ? await expenseDetails(c, v) : null;
