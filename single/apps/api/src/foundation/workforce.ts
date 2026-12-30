@@ -1,3 +1,4 @@
+import { personnelHistory } from './workforce-launch.js';
 import { launchSteps } from './workforce-launch.js';
 import { monthlyReadiness } from './workforce-operations.js';
 import { payAnomalies } from './workforce-operations.js';
@@ -316,6 +317,7 @@ export async function workforce(
     CostCentre: 'Executive intelligence',
     RestRule: 'Roster planner',
     Personnel: 'Personnel files',
+    FileReview: 'Personnel files',
     CandidateStage: 'Personnel files',
     StaffLetter: 'Personnel files',
     BadgeStyle: 'Personnel files',
@@ -1204,6 +1206,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (hr && enabled('Personnel files'))
+      sheets.push({
+        area: 'People',
+        title: 'Employee file timeline',
+        rows: personnelHistory(rows, hotel.today),
+      });
     if (admin)
       sheets.push({
         area: 'QR Admin',
@@ -3050,6 +3058,13 @@ export async function workforce(
       'Unknown employee',
     );
   if (k === 'Incident') unique('reference');
+  if (k === 'FileReview') {
+    unique('employee', 'fileSection', 'day', 'reference');
+    requireThat(
+      v.day <= hotel.today && v.verifiedThrough >= v.day,
+      'Check the review and renewal dates',
+    );
+  }
   if (k === 'LaunchStep' || k === 'LaunchControl') {
     unique('reference');
     if (k === 'LaunchControl' && v.activation === 'Live')

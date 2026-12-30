@@ -13,3 +13,17 @@ it('keeps incomplete setup blocked and reopens expired checks', () => {
   expect(launchSteps(a, '2026-01-01')[5].next).toBe('Complete');
   expect(launchSteps(a, '2026-01-02')[5].progress).toBe('0%');
 });
+import { personnelHistory } from './workforce-launch.js';
+it('shows promotions with file evidence without disclosing pay or bank fields', () => {
+  const history = personnelHistory(
+    [
+      row('Employee', { number: '1', legalName: 'Ada' }),
+      row('FileReview', { employee: 'e', day: '2026-01-01', verifiedThrough: '2026-05-01' }),
+      row('Bank', { employee: 'e', account: 'Private' }),
+    ],
+    '2026-06-01',
+  );
+  expect(history).toHaveLength(2);
+  expect(history[1].next).toMatch(/Expired/);
+  expect(JSON.stringify(history)).not.toContain('Private');
+});

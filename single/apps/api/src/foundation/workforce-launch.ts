@@ -56,3 +56,47 @@ export function launchSteps(rows: Entry[], today: string): Data[] {
     Math.floor((100 * steps.filter((s) => s.next === 'Complete').length) / steps.length) + '%';
   return steps.map((s) => ({ ...s, progress }));
 }
+type EventRow = Entry & { created?: Date };
+export function personnelHistory(rows: EventRow[], today: string): Data[] {
+  const names = new Map(
+    rows
+      .filter((r) => r.kind === 'Employee')
+      .map((r) => [r.id, r.fields.number + ' · ' + r.fields.legalName]),
+  );
+  const kinds = new Set([
+    'Employee',
+    'Profile',
+    'Document',
+    'FileReview',
+    'Personnel',
+    'Qualification',
+    'ContactRecord',
+    'Contract',
+    'Assignment',
+    'StaffAppraisal',
+    'GoalCheck',
+    'LifeEvent',
+    'Induction',
+    'Exit',
+    'JoinCheck',
+  ]);
+  return rows
+    .filter((r) => kinds.has(r.kind))
+    .map((r) => {
+      const f = r.fields;
+      const date = f.day || f.start || r.created?.toISOString().slice(0, 10) || today;
+      const staff = names.get(r.kind === 'Employee' ? r.id : f.employee) || '—';
+      const category = f.fileSection || f.documentType || f.joinStep || r.kind;
+      return {
+        staff,
+        date,
+        category,
+        record: [f.department, f.position, f.grade, f.qualification, f.relationship, f.reference]
+          .filter(Boolean)
+          .join(' · '),
+        renew: f.verifiedThrough || '—',
+        next: f.verifiedThrough && f.verifiedThrough < today ? 'Expired at review' : 'Complete',
+      };
+    })
+    .sort((a, b) => a.staff.localeCompare(b.staff) || b.date.localeCompare(a.date));
+}

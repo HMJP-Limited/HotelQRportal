@@ -1638,3 +1638,28 @@ form(
   'activation verifiedThrough reference',
   'Opt into controlled reconciliation. Paused blocks new reconciliations. Live requires all eight verified stages and current approval.',
 );
+choices.fileSection = [
+  'Identification',
+  'Home address',
+  'Mailing address',
+  'Reference checks',
+  'Guarantor checks',
+  'Emergency contacts',
+  'Medical fitness',
+  'Food handler certificate',
+  'Equipment custody',
+  'Uniform issue',
+  'Staff housing',
+  'Disciplinary outcome',
+  'Training renewal',
+  'Access review',
+  'Return of property',
+];
+form(
+  'FileReview',
+  'Employee file reviews',
+  'People',
+  'hr',
+  'employee fileSection day owner verifiedThrough reference',
+  'Record evidence from a verified source. Use protected references only. Never enter medical or disciplinary details in the reference.',
+);
