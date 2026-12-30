@@ -281,6 +281,7 @@ export async function workforce(
   const teamScope = (v: Data) => hr || team.some((x) => x.id === v.employee);
   const canSee = (r: RecordRow) => {
     const k = r.kind;
+    if(k==='FilingStage')return pay||review
     if (k === 'Rehearsal') return review || treasury;
     if (settlementKinds.includes(k)) return review || (treasury && k !== 'PayrollClose');
     if (['Exchange', 'Receipt'].includes(k)) return review || treasury;
@@ -326,6 +327,7 @@ export async function workforce(
       mine.some((a) => a.assignment === v.assignment)
     )
       return false;
+    if(r.kind==='FilingStage')return review
     if (r.kind === 'Rehearsal') return review;
     if (settlementKinds.includes(r.kind)) return review && !treasury;
     if (['Exchange', 'Receipt'].includes(r.kind)) return review && !treasury;
@@ -2447,6 +2449,15 @@ if(k==='Recurring'||k==='WorkRate'||k==='StopRecurring'){
  unique('originalRef')
  requireThat(rows.some(r=>r.kind==='Recurring'&&r.fields.employee===v.employee&&r.fields.reference===v.originalRef&&r.fields.start.slice(0,7)<=month&&r.fields.end.slice(0,7)>=month),'Select an active instruction')
  }
+}
+if(k==='FilingStage'){
+ const flow:Record<string,string[]>={Start:['Prepared'],Prepared:['Reviewed'],Reviewed:['Approved'],Approved:['Submitted'],Submitted:['Rejected','Acknowledged'],Rejected:['Prepared'],Acknowledged:['Verified'],Verified:['Closed'],Closed:[]}
+ const last=same.find(s=>s.calendar===v.calendar)?.filingStep??'Start'
+ const receipt=rows.find(x=>x.kind==='PortalReceipt'&&x.fields.calendar===v.calendar)?.fields
+ unique('reference')
+ requireThat(rows.some(x=>x.kind==='Calendar'&&x.id===v.calendar)&&v.day<=hotel.today&&flow[last].includes(v.filingStep)&&!same.some(s=>s.calendar===v.calendar&&s.day>v.day),'Check calendar and filing sequence')
+ if(v.filingStep==='Acknowledged')requireThat(receipt&&receipt.response!=='Rejected','Attach accepted portal evidence first')
+ if(['Verified','Closed'].includes(v.filingStep))requireThat(rows.some(x=>x.kind==='Filing'&&x.fields.calendar===v.calendar),'Verify independent evidence first')
 }
   if (v.login || v.supervisor)
     for (const id of [v.login, v.supervisor].filter(Boolean))

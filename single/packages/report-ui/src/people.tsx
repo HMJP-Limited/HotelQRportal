@@ -1,3 +1,4 @@
+import {zipSync,strToU8} from 'fflate'
 import {Calendar} from './calendar'
 import { sheetDownload } from './spreadsheet';
 import { Batch, Planner, Estimate } from './batch';
@@ -426,6 +427,25 @@ export function People({
     editForm('');
     view('');
     search('');
+  }
+  async function filingBundle(item:Item){
+    if(busy)return
+    wait(true);fail('')
+    try{
+      const files:Record<string,Uint8Array>={}
+      const parts=[...['FilingPack','AnnualRegister','RemittanceEvidence','Liabilities','SupplementRegister','NHFSchedule','HealthSchedule','NSITFSchedule','ITFSchedule'].map(kind=>({kind,group:''})),...(item.filingGroups??[])]
+      const contents=['LadyLynx POS — '+item.fields.period,'Confidential working papers. Verify registration details and the authority template before submission. Keep filing receipts and payment evidence separately.']
+      for(const [i,{kind,group}] of parts.entries()){
+        const {content}=await api<{content:string}>(url,{method:'POST',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),kind,fields:{id:item.id,group},reason:'Monthly filing bundle'})})
+        const file=String(i+1).padStart(2,'0')+'-'+kind+(kind==='FilingPack'?'.pdf':'.csv')
+        files[file]=Uint8Array.from(atob(content),c=>c.charCodeAt(0))
+        contents.push(file+' '+group)
+      }
+      files['Readme.txt']=strToU8(contents.join('\r\n'))
+      const a=document.createElement('a')
+      a.href=URL.createObjectURL(new Blob([new Uint8Array(zipSync(files))],{type:'application/zip'}))
+      a.download='LadyLynx-POS-Statutory-'+item.fields.period+'.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+    }catch(e){fail('Bundle incomplete. No archive downloaded. '+(e as Error).message)}finally{wait(false)}
   }
   async function download(kind: string, fields: Fields) {
     if (busy) return;
@@ -1402,7 +1422,7 @@ export function People({
                           )}
                           {state.canExport && r.reconciled && (
                             <details>
-                              <summary>Pension provider and statutory returns</summary>
+                              <summary>Pension provider and statutory returns</summary><button type="button" disabled={busy} onClick={()=>filingBundle(r)}>Download filing bundle ZIP</button>
                               <p>
                                 Download the reconciled schedule for the approved provider. Check
                                 its current template before upload. Record the receipt in

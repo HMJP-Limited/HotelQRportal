@@ -69,5 +69,10 @@ if(hr)add('Hospitality','Performance proposals · independent payroll review req
 })))
 if(me)add('Self service','My recognition',own(me,'TeamAward').map(({fields:f})=>({day:f.day,award:f.award})))
 
+if(pay||review)add('Compliance','Filing workflow',of('Calendar').map(c=>{
+ const step=of('FilingStage').find(x=>x.fields.calendar===c.id)?.fields
+ return {scheme:c.fields.scheme,authority:c.fields.authority,deadline:c.fields.deadline,owner:c.fields.owner,stage:step?.filingStep??'Not started',reference:step?.reference??'—',action:step?.filingStep==='Closed'?'Complete':c.fields.deadline<today?'Overdue':'Follow up'}
+}))
+
 return sheets
 }
