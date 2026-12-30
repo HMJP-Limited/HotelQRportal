@@ -62,6 +62,8 @@ type DbStatus = {
 };
 type State = {
   database?: DbStatus;
+  replica?: string;
+  mirrorVerified?: boolean;
   providers: Record<string, Entry>;
   active: string;
   busy: Job | null;
@@ -717,9 +719,34 @@ export function BackupSettings({ propertyId }: { propertyId: string }) {
           refresh={() => void q.refetch()}
         />
       )}
+      {data.database && (
+        <section>
+          <h2>Secondary database copy</h2>
+          <p>
+            Save and test Hetzner Object Storage below. Keep Storage Box active for signing. Every
+            15 minutes the worker checks for an encrypted database snapshot to copy, newest first.
+            Copies remain in the bucket until removed by its lifecycle policy.
+          </p>
+          <p role="status">
+            {data.replica
+              ? data.mirrorVerified
+                ? 'Latest snapshot verified'
+                : 'Enabled · latest copy awaiting verification'
+              : 'Replication off'}
+          </p>
+          <button
+            disabled={blocked || (!data.replica && !data.providers['hetzner-object']?.tested)}
+            onClick={() => void submit({ action: 'database_replica', enabled: !data.replica })}
+          >
+            {data.replica ? 'Pause database replication' : 'Enable database replication'}
+          </button>
+        </section>
+      )}
       <div>
         <h2>Windows signing backups</h2>
-        <p>These destinations and settings apply only to the desktop signing keys.</p>
+        <p>
+          Object Storage can also receive encrypted database copies when separately enabled above.
+        </p>
       </div>
       <div className="sw-grid">
         {(

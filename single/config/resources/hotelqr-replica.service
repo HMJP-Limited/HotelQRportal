@@ -1,6 +1,5 @@
 [Unit]
 Description=Read back and mirror one encrypted database snapshot
-ConditionPathExists=/etc/hotelqr-signing-backup/enable-object-replica
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/python3 -I /usr/local/libexec/hotelqr-replica.py

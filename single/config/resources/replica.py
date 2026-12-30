@@ -3,7 +3,11 @@ import hashlib, json, os, runpy, tempfile, sys
 from pathlib import Path
 
 def mirror(db, manager, root):
-    entry = manager['load']()['providers'].get('hetzner-object')
+    settings=manager['load']()
+    generation=settings.get('replica')
+    if not generation:
+        return 'disabled'
+    entry = settings['providers'].get('hetzner-object')
     if not entry or not entry.get('tested'):
         raise RuntimeError('Test Object Storage in QR Admin first')
     with db.state() as state:
@@ -14,7 +18,7 @@ def mirror(db, manager, root):
         name = item['name']
         if not db.ARCHIVE.fullmatch(name):
             raise ValueError('Invalid snapshot')
-        marker = root / (item['sha256'] + '.verified')
+        marker = root / (generation+'-'+item['sha256'] + '.verified')
         if marker.exists() and marker.stat().st_mtime > db.now().timestamp()-604800:
             continue
         with tempfile.TemporaryDirectory(dir='/dev/shm') as tmp:
