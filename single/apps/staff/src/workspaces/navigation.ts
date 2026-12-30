@@ -74,9 +74,11 @@ export const section = (id: string, finance: boolean, director = false) =>
       (finance ? 'Ledger & reports' : 'Stock operations'));
 // Keep the same order on the sidebar and desktop, even when grants load asynchronously.
 const sequence = [
+  'File',
   'God View',
   'Workspace',
   'Operations',
+  'Orders',
   'Orders & payments',
   'Orders & adjustments',
   'Split Orders',
@@ -84,14 +86,17 @@ const sequence = [
   'Transaction Centre',
   'Executive Orders',
   'Breakfast',
+  'Store & Inventory',
   'Stock operations',
   'Outlet stock',
   'Procurement',
+  'Product Catalogue',
   'Catalogue',
   'Expenditure',
   'Shifts & team',
   'Team & service',
   'My shift',
+  'Finance',
   'Accounting',
   'Finance & reports',
   'Ledger & reports',
@@ -104,11 +109,44 @@ const sequence = [
   'Credentials',
   'Support & AI',
   'My account',
+  'View',
+  'Help',
 ];
-export function menuOrder(names: string[]) {
+export function menuOrder(names: string[], role = '') {
+  const primary: Record<string, string[]> = {
+    'Director oversight': [
+      'God View',
+      'Sales & collections',
+      'Transaction Centre',
+      'Reports & analytics',
+    ],
+    Storekeeping: [
+      'Stock operations',
+      'Store & Inventory',
+      'Outlet stock',
+      'Procurement',
+      'Catalogue',
+    ],
+    'Shift Supervisor': [
+      'Operations',
+      'Shifts & team',
+      'My shift',
+      'Orders & payments',
+      'Split Orders',
+    ],
+    'Hotel Manager': ['Operations', 'Sales & collections', 'Shifts & team'],
+    Accounting: [
+      'Sales & collections',
+      'Transaction Centre',
+      'Accounting',
+      'Ledger & reports',
+      'Tax & Compliance',
+    ],
+  };
+  const order = [...new Set(['File', 'Workspace', ...(primary[role] ?? []), ...sequence])];
   const rank = (name: string) =>
-    sequence.includes(name) ? sequence.indexOf(name) : sequence.indexOf('Management');
-  return [...names].sort((a, b) => rank(a) - rank(b));
+    order.includes(name) ? order.indexOf(name) : order.indexOf('Management');
+  return [...new Set(names)].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 }
 export function groupPages(
   nav: Nav[],

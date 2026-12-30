@@ -1755,5 +1755,19 @@ form(
   'employee day eligibility owner verifiedThrough reference',
   'Review a separated employee against clearance and settlement. Never reactivate the previous login automatically.',
 );
-form('FilingLayout','Submission cover sheet','Compliance','pay','scheme authority heading instructions reference','Set an authority-specific cover heading and filing instructions. Include required document names and portal format. Replace by submitting a reviewed revision with a new reference. Do not enter credentials.');
-form('DepartmentTrial','Department commissioning','QR Admin','admin','serviceTeam trialArea owner milestoneStatus day verifiedThrough reference','Record a department test and role training evidence. Use a signed, independently reviewed reference. This does not activate live processing.');
+form(
+  'FilingLayout',
+  'Submission cover sheet',
+  'Compliance',
+  'pay',
+  'scheme authority heading instructions reference',
+  'Set an authority-specific cover heading and filing instructions. Include required document names and portal format. Replace by submitting a reviewed revision with a new reference. Do not enter credentials.',
+);
+form(
+  'DepartmentTrial',
+  'Department commissioning',
+  'QR Admin',
+  'admin',
+  'serviceTeam trialArea owner milestoneStatus day verifiedThrough reference',
+  'Record a department test and role training evidence. Use a signed, independently reviewed reference. This does not activate live processing.',
+);

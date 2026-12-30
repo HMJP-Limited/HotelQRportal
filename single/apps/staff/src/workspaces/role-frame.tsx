@@ -144,10 +144,10 @@ export function RoleFrame({
       .includes(query.trim().toLowerCase()),
   );
   const groups = groupPages(nav, finance, director, sections);
-  const orderedGroups = menuOrder([
-    ...groups.keys(),
-    ...(executiveMenu.entries.length ? [executiveMenu.label] : []),
-  ]);
+  const orderedGroups = menuOrder(
+    [...groups.keys(), ...(executiveMenu.entries.length ? [executiveMenu.label] : [])],
+    label,
+  );
   const navigate = useNavigate();
   const jump = (id: string) => {
     drawer.current?.close();
@@ -289,20 +289,12 @@ export function RoleFrame({
     ));
   const side = (mobile = false) => (
     <>
-      <div className="rf-brand">
-        <button onClick={() => jump('home')} aria-label={hotel + ' dashboard'}>
-          <HotelLogo
-            hotelName={hotel}
-            surface="dark"
-            variant={collapsed && !mobile ? 'icon' : 'logo'}
-          />
+      {mobile && (
+        <button onClick={() => drawer.current?.close()} aria-label="Close menu">
+          <X />
         </button>
-        {mobile && (
-          <button onClick={() => drawer.current?.close()} aria-label="Close menu">
-            <X />
-          </button>
-        )}
-      </div>
+      )}
+
       <button
         className="rf-find"
         title="Find a page (Ctrl K)"
@@ -372,6 +364,13 @@ export function RoleFrame({
       </dialog>
       <div className="rf-body">
         <header className="rf-header">
+          {!pos && (
+            <div className="rf-brand">
+              <button onClick={() => jump('home')} aria-label={hotel + ' dashboard'}>
+                <HotelLogo hotelName={hotel} surface="dark" variant="logo" />
+              </button>
+            </div>
+          )}
           {pos && layout === 'compact' && desktopMenu()}
           <button
             className="rf-collapse"

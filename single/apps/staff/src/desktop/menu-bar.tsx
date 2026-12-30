@@ -1,3 +1,4 @@
+import { menuOrder } from '../workspaces/navigation.js';
 import { Link, useRouterState } from '@tanstack/react-router';
 import {
   BookOpen,
@@ -205,6 +206,10 @@ export function DesktopMenuBar({
         },
       ].filter((group) => group.entries.length);
 
+  if (!workspaceGroups) {
+    const order = menuOrder(groups.map((g) => g.label));
+    groups.sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label));
+  }
   const breakpoint = workspaceGroups
     ? 420 +
       groups.reduce((n, g) => n + 46 + g.label.length * 8, 0) +

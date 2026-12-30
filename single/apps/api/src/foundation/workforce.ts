@@ -1,3 +1,4 @@
+import { certification } from './workforce-commissioning.js';
 import { assurance } from './workforce-commissioning.js';
 import { packets } from './workforce-commissioning.js';
 import { rewards } from './workforce-commissioning.js';
@@ -1264,6 +1265,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (admin)
+      sheets.push({
+        area: 'QR Admin',
+        title: 'Department commissioning and training certificates',
+        rows: certification(rows, hotel.today),
+      });
     if (desk && review)
       sheets.push({
         area: 'Settlement',

@@ -1217,3 +1217,10 @@
   inset-block-start: var(--assist-height);
   height: calc(100dvh - var(--assist-height));
 }
+
+@media screen {
+  .staff-shell--fixed .staff-header-logo { display: flex; flex: 0 0 clamp(80px, 13vw, 176px); min-width: 0; align-items: center; }
+  .staff-header-logo :is(.hotel-logo, img) { width: 100%; min-width: 0; max-height: 48px; object-fit: contain; }
+  .staff-shell--fixed[data-compact='false'] .staff-topbar { inset-inline-start: 0; z-index: 46; }
+  .staff-shell--fixed[data-compact='false'] .staff-sidebar { padding-block-start: var(--staff-topbar-height); }
+}

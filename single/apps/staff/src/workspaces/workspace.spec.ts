@@ -111,3 +111,20 @@ it('orders authorised director groups consistently with or without executive acc
   ]);
   expect(menuOrder(groups)).not.toContain('Executive Orders');
 });
+it('prioritises local work without introducing extra grants or repeating groups', () => {
+  for (const [role, first] of [
+    ['Director oversight', 'God View'],
+    ['Storekeeping', 'Stock operations'],
+    ['Hotel Manager', 'Operations'],
+    ['Shift Supervisor', 'Shifts & team'],
+    ['Accounting', 'Sales & collections'],
+  ] as const) {
+    const names = ['My account', 'Executive Orders', first, 'Support & AI', first];
+    expect(menuOrder(names, role)).toEqual([
+      first,
+      'Executive Orders',
+      'Support & AI',
+      'My account',
+    ]);
+  }
+});

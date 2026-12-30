@@ -1,3 +1,4 @@
+import { menuOrder } from '../workspaces/navigation.js';
 import { ExecutiveLinks, useExecutiveMenu } from '../lib/executive-menu.js';
 import { connectStaffRealtime } from '../lib/realtime.js';
 import { balancePages, useBalanceRights } from '../features/shift-balances.js';
@@ -887,35 +888,16 @@ function StaffWorkspace({
   };
   const navigation = (mobile = false) => (
     <>
-      <div className="staff-sidebar__brand">
-        <Link
-          className="staff-brand"
-          to="/"
-          aria-label={`${brand?.hotelName ?? propertyName} — staff overview`}
-          title={`${brand?.hotelName ?? propertyName} — staff overview`}
+      {mobile && (
+        <button
+          className="staff-shell-icon staff-sidebar__close"
+          aria-label="Close navigation"
           onClick={() => setDrawerOpen(false)}
         >
-          <div className="staff-brand__logo staff-brand__logo--full">
-            <HotelLogo hotelName={propertyName} surface={logoSurface} />
-          </div>
-          <div className="staff-brand__logo staff-brand__logo--rail">
-            <HotelLogo hotelName={propertyName} surface={logoSurface} variant="icon" />
-          </div>
-          <div className="staff-brand__text">
-            <strong>{brand?.hotelName ?? propertyName}</strong>
-            <small>Staff portal</small>
-          </div>
-        </Link>
-        {mobile && (
-          <button
-            className="staff-shell-icon staff-sidebar__close"
-            aria-label="Close navigation"
-            onClick={() => setDrawerOpen(false)}
-          >
-            <X aria-hidden="true" />
-          </button>
-        )}
-      </div>
+          <X aria-hidden="true" />
+        </button>
+      )}
+
       <button
         className="staff-sidebar__search"
         type="button"
@@ -940,7 +922,7 @@ function StaffWorkspace({
         }}
       >
         {!!pinned.length && <NavGroup title="Pinned" items={pinned} />}
-        {[
+        {menuOrder([
           'Operations',
           'Orders & payments',
           'Split Orders',
@@ -961,7 +943,7 @@ function StaffWorkspace({
           'Product Catalogue',
           'Store & Inventory',
           'Management',
-        ].map((title) =>
+        ]).map((title) =>
           title === 'Executive Orders' ? (
             <ExecutiveLinks key={title} menu={executiveMenu} />
           ) : (
@@ -1195,6 +1177,13 @@ function StaffWorkspace({
             </>
           ) : (
             <div className="staff-topbar__leading">
+              <Link
+                className="staff-header-logo"
+                to="/"
+                aria-label={`${brand?.hotelName ?? propertyName} — staff overview`}
+              >
+                <HotelLogo hotelName={propertyName} surface={logoSurface} variant="logo" />
+              </Link>
               <button
                 type="button"
                 className="staff-shell-icon staff-menu-toggle"

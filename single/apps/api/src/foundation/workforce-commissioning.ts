@@ -323,3 +323,35 @@ export function assurance(rows: Row[], runs: Row[]): Data[] {
     };
   });
 }
+import { departmentMetrics, trials } from './workforce-launch.js';
+export function certification(rows: Entry[], today: string): Data[] {
+  return Object.keys(departmentMetrics).map((department) => {
+    const tests = rows.filter(
+      (x) => x.kind === 'DepartmentTrial' && x.fields.serviceTeam === department,
+    );
+    const required = [
+      trials[0],
+      trials[2],
+      trials[3],
+      ...(department === 'Accounts' ? [trials[1], ...trials.slice(6)] : []),
+    ];
+    const evidence: string[] = [];
+    const missing = required.filter((area) => {
+      const f = tests.find((x) => x.fields.trialArea === area)?.fields;
+      if (!f || f.milestoneStatus !== 'Completed' || f.day > today || f.verifiedThrough < today)
+        return true;
+      evidence.push(
+        area + ' · ' + f.owner + ' · ' + f.reference + ' · valid to ' + f.verifiedThrough,
+      );
+      return false;
+    });
+    return {
+      department,
+      reviewed: today,
+      progress: evidence.length + '/' + required.length,
+      status: missing.length ? 'Pending' : 'Department checks complete',
+      outstanding: missing.join(' · ') || '—',
+      signedEvidence: evidence.join(' | ') || '—',
+    };
+  });
+}
