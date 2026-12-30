@@ -1620,3 +1620,21 @@ form(
   'period owner milestoneStatus day reference',
   'Use synthetic records in a test property. Check payroll, reconciliation, provider rejection, duplicate prevention and backup recovery. Reference the signed test log for independent review. No live settlement or filing is performed.',
 );
+import { launchTasks } from './workforce-launch.js';
+choices.launchTask = launchTasks;
+form(
+  'LaunchStep',
+  'Verify setup stage',
+  'QR Admin',
+  'admin',
+  'launchTask owner milestoneStatus verifiedThrough reference',
+  'Review the source records and attach an evidence reference. Document exceptions for staff without logins.',
+);
+form(
+  'LaunchControl',
+  'Controlled payroll activation',
+  'QR Admin',
+  'admin',
+  'activation verifiedThrough reference',
+  'Opt into controlled reconciliation. Paused blocks new reconciliations. Live requires all eight verified stages and current approval.',
+);

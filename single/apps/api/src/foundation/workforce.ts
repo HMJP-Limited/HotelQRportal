@@ -1,3 +1,4 @@
+import { launchSteps } from './workforce-launch.js';
 import { monthlyReadiness } from './workforce-operations.js';
 import { payAnomalies } from './workforce-operations.js';
 import { filingActions } from './workforce-operations.js';
@@ -1203,6 +1204,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (admin)
+      sheets.push({
+        area: 'QR Admin',
+        title: 'Payroll launch centre',
+        rows: launchSteps(rows, hotel.today),
+      });
     if ((pay || review) && enabled('Executive intelligence') && policy?.preview === 'Enabled')
       sheets.push({
         area: 'Payroll',
@@ -3043,6 +3050,25 @@ export async function workforce(
       'Unknown employee',
     );
   if (k === 'Incident') unique('reference');
+  if (k === 'LaunchStep' || k === 'LaunchControl') {
+    unique('reference');
+    if (k === 'LaunchControl' && v.activation === 'Live')
+      requireThat(
+        v.verifiedThrough >= hotel.today &&
+          launchSteps(rows, hotel.today).every((s) => s.next === 'Complete'),
+        'Complete the setup centre before activation',
+      );
+  }
+  if (k === 'Reconcile') {
+    const gate = rows.find((r) => r.kind === 'LaunchControl')?.fields;
+    if (gate)
+      requireThat(
+        gate.activation === 'Live' &&
+          gate.verifiedThrough >= hotel.today &&
+          launchSteps(rows, hotel.today).every((s) => s.next === 'Complete'),
+        'Payroll activation paused or setup evidence missing',
+      );
+  }
   if (k === 'CloseTrial') {
     unique('reference');
     requireThat(
