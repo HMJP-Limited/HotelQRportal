@@ -869,6 +869,7 @@ export function People({
           )}
           {area === 'Roster' && (
             <Calendar
+ swap={forms.some(f=>f.kind==='Swap')?async(dutyRef,secondDuty,reference)=>{await api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),kind:'Swap',fields:{dutyRef,secondDuty,reference},reason:'Exchange with documented consent'})});reload(n=>n+1)}:undefined}
               today={state.today}
               rows={state.sheets?.find((s) => s.title === 'Duty calendar')?.rows ?? []}
             />
