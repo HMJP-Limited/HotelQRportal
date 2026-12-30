@@ -318,7 +318,7 @@ export function canSee(
             (g) =>
               g.propertyId === r.propertyId &&
               !g.outletId &&
-              g.tasks.some((t) => t.startsWith('repair.')),
+              g.tasks.some((t) => t.startsWith('repair.') || t.startsWith('drawer.')),
           ))
       );
     if (r.role === 'group_admin' && r.outletId) return path === '/' || path === '/security';

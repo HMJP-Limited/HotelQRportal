@@ -1,3 +1,4 @@
+import { drawerForms, drawerCommand } from './drawers.js';
 import { repair, exceptionForm, repairForms } from './repairs.js';
 import { workRights } from './turnover.js';
 import { reviewDeparture } from './desk.js';
@@ -120,6 +121,7 @@ async function execute(c: Ctx, k: string, v: Data, id: string) {
       id,
     );
   }
+  if (forms[k].access.startsWith('drawer')) return drawerCommand(c, k, v, id);
   if (forms[k].access.startsWith('repair')) return repair(c, k, v, id);
   if (k === 'Expense') return expenseRelease(c, v, id);
   if (k === 'Enforce' || k === 'Recovery' || forms[k].area === 'Accounts')
@@ -363,6 +365,7 @@ export async function read(c: Ctx, date?: string) {
       ].join(' '),
     };
   }
+  drawerForms(c, visible, fieldChoices, day);
   await repairForms(c, visible, fieldChoices);
   await exceptionForm(c, visible, fieldChoices, day);
   const auditor = access.audit;

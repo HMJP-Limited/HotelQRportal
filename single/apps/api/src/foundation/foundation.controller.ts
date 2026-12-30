@@ -409,6 +409,12 @@ export class FoundationController {
     if (
       [
         'Duty',
+        'OpenDrawer',
+        'DrawerOut',
+        'ReviewOut',
+        'CloseDrawer',
+        'AcceptDrawer',
+        'ResolveDrawer',
         'ClearRepair',
         'VerifyRepair',
         'Retention',

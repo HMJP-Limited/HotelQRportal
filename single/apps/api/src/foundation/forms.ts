@@ -723,3 +723,51 @@ form(
   'roomException dutyManager notifyOutlet',
   'Select today to assign each exception once. Review open handovers at the staff desk.',
 );
+form(
+  'OpenDrawer',
+  'Receive reception till',
+  'Reservations',
+  'drawerOpen',
+  'stationTill shiftName countedFloat',
+  'Name the shift and count the opening float in naira. The signed-in operator takes custody.',
+);
+form(
+  'DrawerOut',
+  'Request safe drop or payout',
+  'Reservations',
+  'drawerMove',
+  'cashAction total voucher',
+  'Use the approved voucher reference and naira amount. Record custody only. Do not post a guest refund here.',
+);
+form(
+  'ReviewOut',
+  'Verify safe drop or payout',
+  'Reservations',
+  'drawerReview',
+  'movement outcomeCash',
+  'Verify the voucher and receipt independently before confirming cash out.',
+);
+form(
+  'CloseDrawer',
+  'Blind count and outgoing handover',
+  'Reservations',
+  'drawerClose',
+  'custody cashCount posCount bankCount onlineCount batchReference incoming handoverNote',
+  'Count cash including float. Enter net terminal batch, verified bank and online totals in naira. Exclude pending claims. Enter None for no batch or issues. Submitting signs your counts and handover.',
+);
+form(
+  'AcceptDrawer',
+  'Acknowledge incoming handover',
+  'Reservations',
+  'drawerAccept',
+  'custodyOffer',
+  'Check the drawer, open items and deadline. Accept responsibility before reopening the till.',
+);
+form(
+  'ResolveDrawer',
+  'Shift reconciliation and independent resolution',
+  'Reservations',
+  'drawerReview',
+  'reviewShift evidenceRef',
+  'Review the selected day and outstanding handovers. Record the evidence reference and resolution in the reason. Original amounts are retained.',
+);

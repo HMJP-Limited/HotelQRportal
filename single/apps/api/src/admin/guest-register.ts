@@ -124,6 +124,16 @@ export async function registerConfig(c: Ctx, page: GuestPage, x?: z.infer<typeof
   current(x.revision === revision);
   const result = policies[page].safeParse(x.value);
   requireThat(result.success, 'Check the approved rules, required values and effective date.');
+  if (page === 'shifts') {
+    const next = policies.shifts.parse(result.data);
+    requireThat(!next.enabled || c.currency === 'NGN', 'Reception drawer control requires NGN.');
+    requireThat(
+      !c.controls.some(
+        (x) => x.kind === 'ReceptionDrawer' && !['Accepted', 'Resolved'].includes(x.data.state),
+      ),
+      'Finish outstanding drawer handovers before changing shift rules.',
+    );
+  }
   if (page === 'supplies') {
     const rows = supplyRows(policies.supplies.parse(result.data).mappings);
     const [matches] = await tx.$queryRaw<

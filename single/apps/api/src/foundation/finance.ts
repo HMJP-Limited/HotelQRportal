@@ -1,3 +1,4 @@
+import { drawerCorrection } from './drawers.js';
 import { manage, managementBook, monthEnds } from './management-accounts.js';
 import { closedPeriodChanges } from './closed-period-changes.js';
 import { closeBlocks } from './close-blocks.js';
@@ -361,6 +362,7 @@ export async function finance(c: Ctx, k: string, v: Data, id: string) {
     >`select 1 from store_postings where property_id=${p} and starts_with(event,'correction/') and reference=${v.reference}`;
     requireThat(!duplicate, 'Correction reference already posted');
     await tx.$executeRaw`insert into store_postings(property_id,location,event,reference,debit,credit,amount) values(${p},${original.location},${event},${v.reference},${original.credit},${original.debit},${n})`;
+    await drawerCorrection(c, v.event, event, n, v.reference);
     return {
       original: v.event,
       before: original,

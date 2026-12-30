@@ -1,3 +1,4 @@
+import { drawerEntry } from './drawers.js';
 import { allowPosting } from '../foundation/checkout.js';
 import { allocate, recordAdvance } from './folio-ledger.js';
 import { checkWalkIn, enforceAdmission } from './admission.js';
@@ -337,6 +338,13 @@ export async function postDeposit(
   requireThat(
     await tx.$executeRaw`insert into store_postings(property_id,location,event,reference,debit,credit,amount) values(${p},'shared',${event},${booking.reference + ' · ' + v.reference},${refund ? 'Guest advances' : v.account},${refund ? v.account : 'Guest advances'},${n}) on conflict do nothing`,
     'Receipt reference already used',
+  );
+  await drawerEntry(
+    c,
+    event,
+    v.tenderMethod ?? (v.account === 'Cash' ? 'cash' : 'bank'),
+    refund ? -n : n,
+    v.reference,
   );
   await recordAdvance(c, booking, event, n, refund);
   await tx.$executeRaw`update hotel_bookings set deposit=${next} where property_id=${p} and id=${booking.id}`;

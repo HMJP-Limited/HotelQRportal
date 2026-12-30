@@ -1,3 +1,4 @@
+import { drawerEntry } from '../foundation/drawers.js';
 import { z } from 'zod';
 import { amount, current, permit, requireThat, type Ctx } from '../foundation/model.js';
 import { postDeposit } from '../foundation/rooms.js';
@@ -125,6 +126,7 @@ export async function reconcile(
  union all select 1 from store_postings where property_id=${p} and event in (${'reservation/' + x.reference.toLowerCase()},${'departure/' + x.reference.toLowerCase() + '/payment'})
  union all select 1 from folio_pending fp join folio_actions a using(property_id,booking,id) where fp.property_id=${p} and lower(a.request->>'reference')=lower(${x.reference})`) as unknown[];
     requireThat(!used, 'Receipt already submitted.');
+    await drawerEntry(c, 'claim/' + x.id, 'pending', n, x.reference);
     return {
       message:
         x.method === 'cash'
@@ -203,7 +205,12 @@ export async function reconcile(
   await postDeposit(
     c,
     b,
-    { reference: q.reference, account: q.method === 'cash' ? 'Cash' : 'Bank' },
+    {
+      reference: q.reference,
+      tenderMethod:
+        q.method === 'transfer' ? 'bank' : q.method === 'paystack' ? 'online' : q.method,
+      account: q.method === 'cash' ? 'Cash' : 'Bank',
+    },
     n,
     false,
     Number(b.deposit) + due,

@@ -2058,3 +2058,192 @@ it('settles NGN 98,000 including a prior shift advance, preserves current collec
   ]);
   expect((await read()).key).toBe(report.key);
 });
+
+async function drawerFixture() {
+  const f = await receiptFixture();
+  const { p, policy, member } = f;
+  const reviewer = await member('group_admin');
+  const { read } = await import('../foundation/controls.js');
+  const act = (user: typeof f.owner, kind: string, fields: Record<string, string>, id = uuid()) =>
+    db.$transaction(async (tx) => {
+      await lock(tx, p);
+      return command(await context(tx, p, user), {
+        kind,
+        id,
+        reason: 'Verified QA evidence',
+        fields,
+      });
+    });
+  const view = (user: typeof f.owner) =>
+    db.$transaction(async (tx) => read(await context(tx, p, user)));
+  const shifts = {
+    enabled: true,
+    drawers: 'Lobby|Main\nOffice|Safe',
+    floatLimit: 5000,
+    dropLimit: 3000,
+    varianceLimit: 500,
+    rosterRequired: false,
+  };
+  await expect(policy('shifts', { ...shifts, drawers: 'A|Main\nB|main' })).rejects.toThrow();
+  await policy('shifts', shifts);
+  await policy('handover', { dueMinutes: 45 });
+  const receive = (user: typeof f.owner, stationTill = 'Lobby · Main') =>
+    act(user, 'OpenDrawer', { stationTill, shiftName: 'Evening', countedFloat: '5000' });
+  return { ...f, act, view, receive, reviewer };
+}
+it('reception drawer: preserves a ₦1,000 shortage beside a delayed transfer until independent resolution', async () => {
+  const { owner, supervisor, reviewer, act, view, receive, claim, call, p } = await drawerFixture();
+  await expect(claim('transfer', 'T-001')).rejects.toThrow(/Open a reception/);
+  await receive(owner);
+  await expect(receive(supervisor)).rejects.toThrow(/custody/);
+  await expect(receive(owner, 'Office · Safe')).rejects.toThrow(/custody/);
+  const q = await claim('transfer', 'T-001');
+  const before = await view(owner);
+  expect(before.forms.CloseDrawer.hint).not.toContain('expected');
+  const incoming = before.choices.incoming.find((x) => x.endsWith(supervisor.id))!;
+  const fields = {
+    custody: before.choices.custody[0],
+    cashCount: '4000',
+    posCount: '0',
+    bankCount: '0',
+    onlineCount: '0',
+    batchReference: 'None',
+    incoming,
+    handoverNote: 'Delayed transfer',
+  };
+  const close = uuid();
+  await act(owner, 'CloseDrawer', fields, close);
+  await act(owner, 'CloseDrawer', fields, close);
+  await expect(receive(supervisor)).rejects.toThrow();
+  const offered = await view(supervisor);
+  expect(offered.forms.AcceptDrawer.hint).toContain('difference ₦-1000.00');
+  expect(offered.forms.AcceptDrawer.hint).toContain('bank counted ₦0.00 expected ₦0.00');
+  expect(offered.forms.AcceptDrawer.hint).toContain('T-001 ₦100.00');
+  const custodyOffer = offered.choices.custodyOffer[0];
+  await expect(act(owner, 'AcceptDrawer', { custodyOffer })).rejects.toThrow();
+  await act(supervisor, 'AcceptDrawer', { custodyOffer });
+  const decision = { reviewShift: custodyOffer, evidenceRef: 'QA-1000' };
+  await expect(act(reviewer, 'ResolveDrawer', decision)).rejects.toThrow(/pending claims/);
+  await receive(supervisor);
+  await call(
+    {
+      ...q,
+      id: uuid(),
+      op: 'verify',
+      currency: 'NGN',
+      merchant: 'TD-01',
+      reference: 'T-001',
+      total: '100',
+      evidence: 'STATEMENT-1',
+    },
+    supervisor,
+  );
+  const rows = await db.$queryRaw<
+    { actor: string; method: string; drawer: string }[]
+  >`select actor,method,drawer from reception_shift_entries where property_id=${p} order by created`;
+  expect(rows.map((r) => [r.actor, r.method])).toEqual([
+    [owner.id, 'pending'],
+    [supervisor.id, 'bank'],
+  ]);
+  expect(rows[0].drawer).not.toBe(rows[1].drawer);
+  for (const user of [owner, supervisor])
+    await expect(act(user, 'ResolveDrawer', decision)).rejects.toThrow();
+  await act(reviewer, 'ResolveDrawer', decision);
+  await expect(act(reviewer, 'ResolveDrawer', decision)).rejects.toThrow();
+  const resolved = await view(reviewer);
+  expect(resolved.choices.reviewShift).toEqual([]);
+  expect(resolved.forms.ResolveDrawer.hint).toContain('Resolved');
+  expect(resolved.forms.ResolveDrawer.hint).toContain('difference ₦-1000.00');
+});
+it('reception drawer: serialises ownership, separates safe drops, payouts and supervisor collections', async () => {
+  const { p, owner, supervisor, reviewer, receive, act, view, claim, call, legacy } =
+    await drawerFixture();
+  const race = await Promise.allSettled([receive(owner), receive(owner)]);
+  expect(race.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  await receive(supervisor, 'Office · Safe');
+  const q = await claim('cash', 'CS-123');
+  const approval = uuid();
+  await call({ ...q, id: approval, op: 'approveCash' }, supervisor);
+  const collect = { ...q, id: uuid(), op: 'collectCash', approval };
+  await call(collect, supervisor);
+  await call(collect, supervisor);
+  await legacy('Deposit', { direction: 'Refund', total: '10', account: 'Cash' });
+  for (const cashAction of ['Payout', 'Safe drop']) {
+    const out = { cashAction, voucher: cashAction.replace(' ', ''), total: '100' };
+    await act(owner, 'DrawerOut', out);
+    const movement = (await view(reviewer)).choices.movement[0];
+    await expect(act(owner, 'ReviewOut', { movement, outcomeCash: 'Confirm' })).rejects.toThrow();
+    await act(reviewer, 'ReviewOut', { movement, outcomeCash: 'Confirm' });
+    await expect(act(owner, 'DrawerOut', out)).rejects.toThrow();
+  }
+  const booked = await db.$queryRaw<
+    { actor: string; amount: number }[]
+  >`select actor,amount::int from reception_shift_entries where property_id=${p} and method='cash' order by created`;
+  expect(booked).toEqual([
+    { actor: supervisor.id, amount: 10000 },
+    { actor: owner.id, amount: -1000 },
+    { actor: owner.id, amount: -10000 },
+    { actor: owner.id, amount: -10000 },
+  ]);
+  await expect(
+    db.$executeRaw`delete from reception_shift_entries where property_id=${p}`,
+  ).rejects.toThrow();
+});
+it('reception drawer: separates POS from verified bank and attributes a later correction to its own operator', async () => {
+  const { p, owner, supervisor, reviewer, receive, act, view, claim, call, desk } =
+    await drawerFixture();
+  await expect(receive(desk)).rejects.toThrow();
+  await db.$executeRaw`insert into staff_page_grants(assignment_id,property_id,user_id,role,tasks) values(${desk.assignment},${p},${desk.id},'front_desk',array['drawer.open'])`;
+  const rights = await view(desk);
+  expect(rights.forms.OpenDrawer).toBeDefined();
+  expect(rights.forms.ResolveDrawer).toBeUndefined();
+  await db.$executeRaw`delete from staff_page_grants where assignment_id=${desk.assignment}`;
+  await expect(receive(desk)).rejects.toThrow();
+  await receive(owner);
+  await receive(supervisor, 'Office · Safe');
+  const q = await claim('pos', 'POS-001');
+  await call(
+    {
+      ...q,
+      id: uuid(),
+      op: 'verify',
+      currency: 'NGN',
+      merchant: 'TD-01',
+      reference: 'POS-001',
+      total: '100',
+      evidence: 'BATCH-01',
+    },
+    supervisor,
+  );
+  const before = await view(supervisor);
+  const incoming = before.choices.incoming.find((x) => x.endsWith(reviewer.id))!;
+  await act(supervisor, 'CloseDrawer', {
+    custody: before.choices.custody[0],
+    cashCount: '5000',
+    posCount: '100',
+    bankCount: '0',
+    onlineCount: '0',
+    batchReference: 'BATCH-01',
+    incoming,
+    handoverNote: 'None',
+  });
+  const closed = await view(reviewer);
+  expect(closed.forms.AcceptDrawer.hint).toContain('pos counted ₦100.00 expected ₦100.00');
+  await act(reviewer, 'AcceptDrawer', { custodyOffer: closed.choices.custodyOffer[0] });
+  const { finance } = await import('../foundation/finance.js');
+  await db.$transaction(async (tx) => {
+    await lock(tx, p);
+    await finance(
+      await context(tx, p, owner),
+      'Correction',
+      { event: 'reservation/pos-001', total: '1', reference: 'ADJ-001' },
+      uuid(),
+    );
+  });
+  expect(
+    await db.$queryRaw`select actor,amount::int from reception_shift_entries where property_id=${p} and method='pos' order by created`,
+  ).toEqual([
+    { actor: supervisor.id, amount: 10000 },
+    { actor: owner.id, amount: -100 },
+  ]);
+});

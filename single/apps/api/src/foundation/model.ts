@@ -22,7 +22,7 @@ export function requireThat(ok: unknown, msg: string): asserts ok {
 export function permit(ok: unknown): asserts ok {
   if (!ok) throw new ForbiddenException('Outside your hotel duties');
 }
-export function current(ok: unknown) {
+export function current(ok: unknown): asserts ok {
   if (!ok) throw new ConflictException('The record changed. Refresh and review it again.');
 }
 export function amount(x: string, signed = false) {
@@ -72,13 +72,24 @@ export async function context(tx: Tx, p: string, user: StaffUserData) {
     finance = admin || has('accountant');
   const repairs = await tx.$queryRaw<{ assignment: string; task: string }[]>`
   select g.assignment_id assignment,t.task from staff_effective_grants g join role_assignments a on a.id=g.assignment_id and a."userId"=g.user_id and a.role=g.role and a."propertyId"=g.property_id
-  cross join lateral unnest(g.tasks) t(task) where g.property_id=${p} and g.outlet_id is null and a."outletId" is null and t.task like 'repair.%' and coalesce(a.scope,'')<>'unassigned'`;
+  cross join lateral unnest(g.tasks) t(task) where g.property_id=${p} and g.outlet_id is null and a."outletId" is null and (t.task like 'repair.%' or t.task like 'drawer.%') and coalesce(a.scope,'')<>'unassigned'`;
   const canRepair = (key: string) =>
     owner ||
     repairs.some(
       (g) => g.task === 'repair.' + key && mine.some((s) => s.assignment === g.assignment),
     );
+  const drawerGrants = repairs.filter((g) => g.task.startsWith('drawer.'));
+  const canDrawer = (key: string) =>
+    owner ||
+    drawerGrants.some(
+      (g) => g.task === 'drawer.' + key && mine.some((s) => s.assignment === g.assignment),
+    );
   const access = {
+    drawerOpen: canDrawer('open'),
+    drawerMove: canDrawer('move'),
+    drawerClose: canDrawer('close'),
+    drawerAccept: canDrawer('accept'),
+    drawerReview: canDrawer('review'),
     repairBlock: canRepair('block'),
     repairManage: canRepair('manage'),
     repairComplete: canRepair('complete'),
@@ -102,7 +113,7 @@ export async function context(tx: Tx, p: string, user: StaffUserData) {
   const controls = await tx.$queryRaw<
     Control[]
   >`select kind,id,data,revision,code from hotel_controls where property_id=${p} order by updated desc`;
-  return { tx, p, staff, repairs, who: user.id, access, controls, ...hotel };
+  return { tx, p, staff, repairs, drawerGrants, who: user.id, access, controls, ...hotel };
 }
 export type Ctx = Awaited<ReturnType<typeof context>> & {
   admission?: import('./admission.js').AdmissionChoice;

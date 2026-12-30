@@ -3,6 +3,12 @@ import { guestPages, extras, guestLabels, type GuestPage } from '@hotelqr/contra
 import { ownerApi } from '../api.js';
 import './booking-inventory.css';
 const labels: Record<string, string> = {
+  drawers: 'Station and reception till pairs',
+  floatLimit: 'Maximum opening float in naira',
+  rosterRequired: 'Require an active hotel shift to open and collect',
+  dropLimit: 'Maximum safe drop or payout in naira',
+  varianceLimit: 'Flag differences above this amount in naira as urgent',
+  dueMinutes: 'Minutes allowed for incoming acknowledgement and follow-up',
   mappings: 'Approved stock mappings',
   urgentAll:
     'Mark every repair handover urgent (safety, occupancy and booking conflicts are always urgent)',
@@ -143,6 +149,22 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
           Staff must record a pass or fault for every item. A fault returns the room to its assigned
           cleaner. Use the reason to describe the issue without guest details. Safety problems also
           require a maintenance block.
+        </p>
+      )}
+      {page === 'shifts' && (
+        <p>
+          Enter one station | till per line with a unique till name. Reserve separate physical
+          drawers for reception and outlet tills. Use the existing staff schedule for roster checks.
+          Enabling this requires every reception claimant and collector, including cash supervisors,
+          to open a named shift under Hotel controls → Reservations. Closing requires independent
+          counts by method. Every difference requires review.
+        </p>
+      )}
+      {page === 'handover' && (
+        <p>
+          Outgoing staff nominate an incoming operator. The operator accepts the handover and owns
+          outstanding items until independent review. Overdue items remain visible. Deadlines apply
+          to new handovers.
         </p>
       )}
       {page === 'supplies' && (
@@ -372,7 +394,7 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
                 ? 'Permit marked copies with identity verification'
                 : labels[k]}
               {['idTypes', 'recipients', 'checklist'].includes(k) ? ' · separate with commas' : ''}
-              {k === 'mappings' ? (
+              {k === 'mappings' || k === 'drawers' ? (
                 <textarea rows={8} value={String(v)} onChange={(e) => change(k, e.target.value)} />
               ) : typeof v === 'boolean' ? (
                 <input type="checkbox" checked={v} onChange={(e) => change(k, e.target.checked)} />

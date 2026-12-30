@@ -34,7 +34,21 @@ export function supplyRows(value: string) {
     .filter((x) => x.trim())
     .map((x) => x.split('|').map((y) => y.trim()));
 }
+export const drawerPairs = (s: string) =>
+  s
+    .split(/\r?\n/)
+    .filter((x) => x.trim())
+    .map((x) => x.split('|').map((y) => y.trim()));
 export const defaults = {
+  shifts: {
+    enabled: false,
+    drawers: '',
+    floatLimit: 0,
+    dropLimit: 0,
+    varianceLimit: 0,
+    rosterRequired: true,
+  },
+  handover: { dueMinutes: 60 },
   supplies: { mappings: '' },
   maintenance: {
     urgentAll: false,
@@ -101,7 +115,28 @@ export const defaults = {
   'guest-forms': { enabled: false, strict: false, independent: true, days: 0 },
   'authority-requests': { copies: false, recipients: [] as string[] },
 };
+const nairaLimit = z.number().int().min(0).max(21474836);
 export const policies = {
+  shifts: z
+    .strictObject({
+      enabled: z.boolean(),
+      drawers: z.string().trim().max(8000),
+      floatLimit: nairaLimit,
+      dropLimit: nairaLimit,
+      varianceLimit: nairaLimit,
+      rosterRequired: z.boolean(),
+    })
+    .refine((v) => {
+      const rows = drawerPairs(v.drawers);
+      return (
+        (!v.enabled || rows.length > 0) &&
+        rows.every(
+          (r) => r.length === 2 && r.every((s) => /^[a-zA-Z0-9][a-zA-Z0-9 _.-]{0,39}$/.test(s)),
+        ) &&
+        new Set(rows.map((r) => r[1].toLowerCase())).size === rows.length
+      );
+    }),
+  handover: z.strictObject({ dueMinutes: z.number().int().min(1).max(10080) }),
   supplies: z.strictObject({
     mappings: z
       .string()

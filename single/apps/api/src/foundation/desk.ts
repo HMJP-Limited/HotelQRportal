@@ -1,3 +1,4 @@
+import { drawerEntry } from './drawers.js';
 import { checkoutOrders, dirtyRoom } from '../foundation/checkout.js';
 import { openCredit, billCompanies } from './company-credit.js';
 import { allocate, lodging, append } from './folio-ledger.js';
@@ -131,6 +132,14 @@ export async function depart(c: Ctx, v: Data, deposit: number, room: string) {
   await post('/room', 'Room receivables', 'Accommodation', f.base.accommodation);
   await post('/advance', 'Guest advances', 'Room receivables', deposit);
   await post('/payment', v.account, 'Room receivables', f.due);
+  if (f.due)
+    await drawerEntry(
+      c,
+      event + '/payment',
+      v.account === 'Cash' ? 'cash' : 'bank',
+      f.due,
+      v.reference,
+    );
   await tx.$executeRaw`update guest_register set departed=now(),role=case when role='Visitor' then 'Exited' else role end where property_id=${p} and booking=${v.booking} and departed is null`;
   const at = new Date();
   await tx.roomStay.update({

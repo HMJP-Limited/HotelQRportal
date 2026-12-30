@@ -1,4 +1,6 @@
 export const guestPages = {
+  shifts:'Reception shifts and floats',
+  handover:'Reception handover',
   supplies:'Room supplies and minibar',
   maintenance:'Maintenance and repair controls',
   inspection:'Inspection and release',
