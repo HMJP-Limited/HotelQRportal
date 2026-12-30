@@ -29,3 +29,8 @@ it('separates confirmed funds from disputes and limits retries',()=>{
  expect(result[1].monthLock).toBe('Blocked')
  }
 })
+import {closingChecks} from './management-accounts.js'
+it('keeps a balanced suspense ledger visible for classification',()=>{
+ const result=closingChecks([{account:'Suspense',opening:'-1',closing:'-2',debit:'0',credit:'1'},{account:'Cash',opening:'1',closing:'2',debit:'1',credit:'0'}],new Map([['Cash','Asset']]))
+ expect(result.map(x=>x.difference)).toEqual(['0.00','0.00','-2'])
+})

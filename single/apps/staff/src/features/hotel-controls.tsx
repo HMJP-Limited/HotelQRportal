@@ -141,6 +141,8 @@ function Accounts({
             <h2>Management accounts · {d.day}</h2>
             {(
               [
+                ['Close checklist · daily movement, suspense and account classification', f.management.closingChecks ?? []],
+                ['Department profit · month to date versus previous month through same day', f.management.priorComparison ?? []],
                 ['Daily trial balance · debit positive, credit negative', f.management.rollForward ?? []],
                 ['Delivered dishes · daily line prices before order adjustments and recipe cost', f.management.recipeCoverage ?? []],
                 ['Month to date by department', f.management.profit],

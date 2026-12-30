@@ -131,6 +131,7 @@ signature?:{ticket:string;at:string;digest:string};adjustments?:{source:string;d
       fiscal?: Data[];
       bills: Data[];
       rollForward?: Data[];
+      closingChecks?:Data[]; priorComparison?:Data[];
       recipeCoverage?: Data[];
       profit: Data[];
       plan: Data[];
