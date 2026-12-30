@@ -143,3 +143,41 @@ export function coverage(rows: Entry[], day: string): Data[] {
   }
   return output;
 }
+export function costs(rows: Entry[], runs: Row[]): Data[] {
+  return runs.flatMap((r) => {
+    const buckets = new Map<string, number[]>();
+    for (const l of r.lines ?? []) {
+      const dept =
+        rows.find((x) => x.kind === 'Profile' && x.fields.employee === l.employee)?.fields
+          .department ||
+        rows.find((x) => x.id === l.employee)?.fields.department ||
+        'Unallocated';
+      const b = buckets.get(dept) ?? [0, 0, 0, 0];
+      b[0] += amount(l.details.employerCost);
+      b[1] += amount(l.details.net);
+      b[2] += amount(l.details.deductions || '0');
+      b[3] += ['employerPension', 'employerHealth', 'nsitf', 'itf'].reduce(
+        (n, k) => n + amount(l.details[k] || '0'),
+        0,
+      );
+      buckets.set(dept, b);
+    }
+    return [...buckets].map(([department, [cost, net, deductions, contributions]]) => {
+      const variance = cost - net - deductions - contributions;
+      return {
+        period: r.fields.period,
+        department,
+        cost: money(cost),
+        net: money(net),
+        deductions: money(deductions),
+        contributions: money(contributions),
+        variance: money(variance),
+        next: variance
+          ? 'Reconcile journal'
+          : department === 'Unallocated'
+            ? 'Assign department'
+            : 'Balanced',
+      };
+    });
+  });
+}

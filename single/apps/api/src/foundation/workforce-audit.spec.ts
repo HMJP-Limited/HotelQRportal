@@ -63,3 +63,17 @@ it('finds overnight gaps after cover substitution', () => {
     ),
   ).toMatchObject([{ from: f.arrival, to: '2026-01-02T00:00' }]);
 });
+
+it('separates unallocated costs from imbalances', () => {
+  const lines = [
+    {
+      employee: 'a',
+      number: 'x',
+      details: { employerCost: '10', net: '8', deductions: '1', employerPension: '1' },
+    },
+  ];
+  expect(audit.costs([], [{ ...row('Run', { period: '2026-01' }), lines }])[0]).toMatchObject({
+    variance: '0.00',
+    next: 'Assign department',
+  });
+});

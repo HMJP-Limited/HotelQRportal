@@ -1,3 +1,4 @@
+import { costs } from './workforce-audit.js';
 import { coverage } from './workforce-audit.js';
 import { verifyLines } from './workforce-audit.js';
 import { rates } from './workforce-audit.js';
@@ -1387,6 +1388,12 @@ export async function workforce(
         area: 'Roster',
         title: 'Attendance · unmatched and partial clock intervals',
         rows: coverage(rows, hotel.today),
+      });
+    if ((pay || review) && policy?.preview === 'Enabled' && enabled('Executive intelligence'))
+      sheets.push({
+        area: 'Payroll',
+        title: 'Department journals · current staff departments',
+        rows: costs(rows, reconciled),
       });
     if (hr && enabled('Personnel files'))
       sheets.push({
