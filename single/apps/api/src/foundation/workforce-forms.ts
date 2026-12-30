@@ -1663,3 +1663,12 @@ form(
   'employee fileSection day owner verifiedThrough reference',
   'Record evidence from a verified source. Use protected references only. Never enter medical or disciplinary details in the reference.',
 );
+choices.dutyPreference = ['Day', 'Night', 'Weekend', 'Unavailable'];
+form(
+  'DutyPreference',
+  'Scheduling preferences',
+  'Roster',
+  'hr',
+  'employee start end dutyPreference reference',
+  'Use an approved staff preference to prioritise matching shifts. Unavailable excludes the employee from generated schedules.',
+);

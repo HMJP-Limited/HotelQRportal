@@ -100,3 +100,36 @@ export function personnelHistory(rows: EventRow[], today: string): Data[] {
     })
     .sort((a, b) => a.staff.localeCompare(b.staff) || b.date.localeCompare(a.date));
 }
+import { dayOffset } from './model.js';
+import { duties } from './rota.js';
+export function shiftLoad(rows: Entry[], today: string): Data[] {
+  const plan = duties(rows).filter(
+    (d) =>
+      d.arrival.slice(0, 10) >= dayOffset(today, -30) &&
+      d.arrival.slice(0, 10) <= dayOffset(today, 30),
+  );
+  return rows
+    .filter((r) => r.kind === 'Employee')
+    .map((r) => {
+      const jobs = plan.filter((d) => d.employee === r.id);
+      const missed = jobs.filter(
+        (d) =>
+          d.departure.slice(0, 10) < today &&
+          !of(rows, 'Time').some(
+            (t) => t.employee === r.id && t.arrival < d.departure && t.departure > d.arrival,
+          ) &&
+          !of(rows, 'AttendanceCase').some((c) => c.dutyRef === d.reference),
+      );
+      return {
+        staff: r.fields.number,
+        department: r.fields.department,
+        nights: String(jobs.filter((j) => night(j.arrival)).length),
+        weekends: String(jobs.filter((j) => weekend(j.arrival)).length),
+        unmatched: String(missed.length),
+        next: missed.length
+          ? 'Review with supervisor · ' + missed.map((m) => m.reference).join(', ')
+          : 'Complete',
+      };
+    });
+}
+import { night, weekend } from './rota.js';

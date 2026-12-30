@@ -27,3 +27,19 @@ it('shows promotions with file evidence without disclosing pay or bank fields', 
   expect(history[1].next).toMatch(/Expired/);
   expect(JSON.stringify(history)).not.toContain('Private');
 });
+import { shiftLoad } from './workforce-launch.js';
+it('counts weekend nights and flags missing attendance', () => {
+  const r = shiftLoad(
+    [
+      row('Employee'),
+      row('Duty', {
+        employee: 'e',
+        arrival: '2026-12-26T22:00',
+        departure: '2026-12-27T06:00',
+        reference: 'W',
+      }),
+    ],
+    '2026-12-28',
+  )[0];
+  expect([r.weekends, r.nights, r.unmatched]).toEqual(['1', '1', '1']);
+});

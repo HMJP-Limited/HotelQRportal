@@ -186,6 +186,9 @@ export function premiums(rows: Entry[], employee: string, period: string) {
   return { night, holiday, overtime };
 }
 
+export const night = (at: string) => at.slice(11, 16) >= '18:00' || at.slice(11, 16) < '06:00';
+export const weekend = (at: string) =>
+  [0, 6].includes(new Date(at.slice(0, 10) + 'T12:00:00Z').getUTCDay());
 export function propose(
   rows: Entry[],
   start: string,
@@ -219,9 +222,39 @@ export function propose(
       plan
         .filter((d) => d.employee === id && d.arrival >= start && d.arrival.slice(0, 10) <= end)
         .reduce((sum, d) => sum + interval(d).minutes, 0);
+    const slot = day + 'T' + open;
+    const preference = (id: string) =>
+      rows.find(
+        (x) =>
+          x.kind === 'DutyPreference' &&
+          x.fields.employee === id &&
+          x.fields.start <= day &&
+          x.fields.end >= day,
+      )?.fields.dutyPreference;
+    const burden = (id: string) =>
+      plan.filter(
+        (d) =>
+          d.employee === id &&
+          d.arrival >= dayOffset(day, -28) &&
+          d.arrival < slot &&
+          ((night(slot) && night(d.arrival)) || (weekend(slot) && weekend(d.arrival))),
+      ).length;
+    const fit = (id: string) =>
+      Number(
+        preference(id) === (night(slot) ? 'Night' : 'Day') ||
+          (weekend(slot) && preference(id) === 'Weekend'),
+      );
     const candidates = rows
-      .filter((x) => x.kind === 'Employee' && !present.has(x.id))
-      .sort((a, b) => count(a.id) - count(b.id) || a.id.localeCompare(b.id));
+      .filter(
+        (x) => x.kind === 'Employee' && !present.has(x.id) && preference(x.id) !== 'Unavailable',
+      )
+      .sort(
+        (a, b) =>
+          burden(a.id) - burden(b.id) ||
+          count(a.id) - count(b.id) ||
+          fit(b.id) - fit(a.id) ||
+          a.id.localeCompare(b.id),
+      );
     for (const e of candidates) {
       if (present.size >= +need.fields.units) break;
       const job = rows

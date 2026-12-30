@@ -1,3 +1,4 @@
+import { shiftLoad } from './workforce-launch.js';
 import { personnelHistory } from './workforce-launch.js';
 import { launchSteps } from './workforce-launch.js';
 import { monthlyReadiness } from './workforce-operations.js';
@@ -80,6 +81,7 @@ type RecordRow = Entry & {
 };
 type Stored = Omit<RecordRow, 'fields' | 'reason'> & { sealed: string; reason: string | null };
 const gates: Data = {
+  DutyPreference: 'timekeeping',
   CloseTrial: 'preview',
   ParallelLedger: 'preview',
   CostCentre: 'preview',
@@ -316,6 +318,7 @@ export async function workforce(
     CloseTrial: 'Executive intelligence',
     CostCentre: 'Executive intelligence',
     RestRule: 'Roster planner',
+    DutyPreference: 'Roster planner',
     Personnel: 'Personnel files',
     FileReview: 'Personnel files',
     CandidateStage: 'Personnel files',
@@ -1206,6 +1209,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (hr && enabled('Roster planner') && policy?.timekeeping === 'Enabled')
+      sheets.push({
+        area: 'Roster',
+        title: 'Rotation and attendance · 30 days either side of today',
+        rows: shiftLoad(rows, hotel.today),
+      });
     if (hr && enabled('Personnel files'))
       sheets.push({
         area: 'People',
@@ -3058,6 +3067,10 @@ export async function workforce(
       'Unknown employee',
     );
   if (k === 'Incident') unique('reference');
+  if (k === 'DutyPreference') {
+    unique('reference');
+    requireThat(v.end >= v.start, 'Check preference dates');
+  }
   if (k === 'FileReview') {
     unique('employee', 'fileSection', 'day', 'reference');
     requireThat(

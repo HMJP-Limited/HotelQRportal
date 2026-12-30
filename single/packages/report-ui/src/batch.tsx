@@ -174,6 +174,22 @@ export function Planner({
   call: (kind: string, fields: Fields) => Promise<{ pin: string; qr: string; draft: Fields[] }>;
   post: (rows: Fields[]) => Promise<void>;
 }) {
+  function swap(a: number, b: number) {
+    if (!state || busy || !Number.isInteger(a) || !state.draft[a] || !state.draft[b] || a === b)
+      return;
+    const draft = state.draft.map((d) => ({ ...d }));
+    const first = draft[a],
+      second = draft[b];
+    const suffix = (d: Fields) => d.reference.slice(16, -6);
+    const move = (d: Fields, other: Fields) => ({
+      ...d,
+      employee: other.employee,
+      reference: d.reference.slice(0, 16) + suffix(other) + d.reference.slice(-6),
+    });
+    draft[a] = move(first, second);
+    draft[b] = move(second, first);
+    set({ ...state, draft });
+  }
   const [state, set] = useState<{ pin: string; qr: string; draft: Fields[] }>(),
     [error, fail] = useState(''),
     [busy, wait] = useState(false);
@@ -233,18 +249,53 @@ export function Planner({
       </form>
       {state?.draft && (
         <>
+          <p>Drag a duty onto another or select a swap below. All changes need approval.</p>
+          <button type="button" onClick={() => window.print()}>
+            Print draft
+          </button>
           <table>
             <thead>
               <tr>
                 <th>Duty</th>
+                <th>Swap staff with</th>
                 <th>Start</th>
                 <th>End</th>
               </tr>
             </thead>
             <tbody>
-              {state.draft.map((d) => (
-                <tr key={d.reference}>
+              {state.draft.map((d, i) => (
+                <tr
+                  key={i}
+                  draggable={!busy}
+                  onDragStart={(e) => e.dataTransfer.setData('application/x-duty', String(i))}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const raw = e.dataTransfer.getData('application/x-duty');
+                    if (raw) swap(Number(raw), i);
+                  }}
+                >
                   <td>{d.reference}</td>
+                  <td>
+                    <select
+                      aria-label={'Swap ' + d.reference}
+                      disabled={busy}
+                      value=""
+                      onChange={(e) => swap(i, Number(e.target.value))}
+                    >
+                      <option value="" disabled>
+                        Select duty
+                      </option>
+                      {state.draft.map(
+                        (v, j) =>
+                          v.employee !== d.employee && (
+                            <option key={j} value={j}>
+                              {v.reference}
+                            </option>
+                          ),
+                      )}
+                    </select>
+                  </td>
                   <td>{d.arrival}</td>
                   <td>{d.departure}</td>
                 </tr>
