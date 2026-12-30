@@ -702,7 +702,7 @@ form(
   'Settlement',
   'treasury',
   'run day providerLines reference',
-  'Paste one line per positive net payee with no header. Enter staff number, cleared amount and original payment reference separated by commas. Exclude bank account details.',
+  'For partial or combined payments use CSV or tabs with Staff, Amount, Reference, Transaction ID in any order. Use unique transaction IDs. Join combined staff numbers and matching references with +. Alternatively paste one line per positive net payee with no header. Enter staff number, cleared amount and original payment reference separated by commas. Exclude bank account details.',
 );
 form(
   'Remittance',
@@ -1504,7 +1504,7 @@ form(
   'Payroll',
   'pay',
   'outlet period incentive distribution amount reference',
-  'Enter one verified net pool per outlet, category and month. Include only amounts still due. Approved worked shifts determine eligibility. Do not also assign these funds through points, premiums or manual bonuses.',
+  'Enter 0 for automatic service charges or POS tips (Electronic tips). Use the exact English outlet name. Settled bills count once at origin including splits, after credits. Otherwise enter a verified positive total. Include only amounts still due. Approved worked shifts determine eligibility. Do not also assign these funds through points, premiums or manual bonuses.',
 );
 choices.milestoneStatus = ['Assigned', 'In progress', 'Completed', 'Waived'];
 choices.handoverStep = [
@@ -1545,4 +1545,20 @@ form(
   'pay',
   'period budget value units reference',
   'Hotel-wide monthly labour budget, recorded revenue in Value and occupied room nights in Units. Zero means no occupancy denominator. Requires independent approval.',
+);
+form(
+  'AttendanceCheck',
+  'Certify duty hours',
+  'Attendance',
+  'hr',
+  'dutyRef day reference',
+  'Check the approved interval against the duty, including site, late arrival and early departure. A second reviewer must confirm your evidence reference. This does not add hours.',
+);
+form(
+  'ExitSignoff',
+  'Certify final payroll settlement',
+  'Payroll',
+  'pay',
+  'employee period day reference',
+  'Confirm the exit worksheet matches the reconciled final monthly net, cleared bank evidence and approved HR clearance. This records sign-off only. Never pay the worksheet separately.',
 );

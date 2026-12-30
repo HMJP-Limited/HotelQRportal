@@ -60,3 +60,64 @@ export function calculateCycle(rows: Entry[], v: Data) {
     },
   };
 }
+
+type RegisterRow = Entry & { lines?: { employee: string; number: string; details: Data }[] };
+export function cycleRegister(rows: RegisterRow[]): Data[] {
+  const groups = new Map<
+    string,
+    {
+      employee: string;
+      period: string;
+      staff: string;
+      cycles: number;
+      net: number;
+      paid: number;
+      due: number;
+    }
+  >();
+  for (const r of rows) {
+    if (r.kind !== 'CyclePay' || !r.lines?.length) continue;
+    const { employee, number, details: d } = r.lines[0],
+      key = employee + '|' + d.period;
+    const group = groups.get(key) ?? {
+      employee,
+      period: d.period,
+      staff: number,
+      cycles: 0,
+      net: 0,
+      paid: 0,
+      due: 0,
+    };
+    const receipt = rows.find(
+      (x) =>
+        x.kind === 'CycleReceipt' &&
+        x.fields.employee === employee &&
+        x.fields.period === d.period &&
+        x.fields.cycleReference === r.fields.reference,
+    );
+    group.cycles++;
+    group.net += amount(d.net);
+    if (receipt) group.paid += amount(receipt.fields.value);
+    else group.due += amount(d.net);
+    groups.set(key, group);
+  }
+  return [...groups.values()].map((g) => {
+    const run = rows.find(
+      (x) =>
+        x.kind === 'Run' &&
+        x.fields.period === g.period &&
+        rows.some((t) => t.kind === 'Reconcile' && t.fields.run === x.id),
+    );
+    const line = run?.lines?.find((l) => l.employee === g.employee)?.details;
+    return {
+      period: g.period,
+      staff: g.staff,
+      cycles: String(g.cycles),
+      calculated: money(g.net),
+      credited: money(g.paid),
+      unconfirmed: money(g.due),
+      monthlyNet: line?.net ?? 'Awaiting reconciliation',
+      status: run ? 'Locked' : g.due ? 'Verify bank evidence' : 'Ready for monthly review',
+    };
+  });
+}

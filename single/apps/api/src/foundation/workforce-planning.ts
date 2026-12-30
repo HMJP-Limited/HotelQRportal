@@ -9,7 +9,10 @@ export function exceptions(rows: Entry[], today: string): Data[] {
     if (duty.departure.slice(0, 10) >= today) continue;
     const actual = times.filter(
       (t) =>
-        t.employee === duty.employee && t.arrival < duty.departure && t.departure > duty.arrival,
+        t.employee === duty.employee &&
+        t.outlet === duty.outlet &&
+        t.arrival < duty.departure &&
+        t.departure > duty.arrival,
     );
     const late =
       actual.length === 1
@@ -149,4 +152,47 @@ export function allocate(rows: Entry[], v: Data, kobo: number) {
       details: { weight: String(weight), share: (share / 100).toFixed(2) },
     };
   });
+}
+
+export function attendanceReview(rows: Entry[], today: string): Data[] {
+  const times = rows.filter((x) => x.kind === 'Time').map((x) => x.fields);
+  return duties(rows)
+    .filter((d) => d.departure.slice(0, 10) < today)
+    .map((d) => {
+      const actual = times.filter(
+        (t) =>
+          t.employee === d.employee &&
+          t.outlet === d.outlet &&
+          t.arrival < d.departure &&
+          t.departure > d.arrival,
+      );
+      const person = rows.find((x) => x.kind === 'Employee' && x.id === d.employee);
+      const skills = rows.filter(
+        (x) =>
+          x.kind === 'Development' &&
+          x.fields.employee === d.employee &&
+          x.fields.day <= d.arrival.slice(0, 10) &&
+          x.fields.verifiedThrough >= d.departure.slice(0, 10),
+      );
+      const issue =
+        actual.length === 0
+          ? 'Missing approved hours'
+          : actual.length > 1
+            ? 'Multiple shifts'
+            : actual[0].arrival !== d.arrival || actual[0].departure !== d.departure
+              ? 'Review hours'
+              : 'Matched';
+      const signed = rows.find(
+        (x) => x.kind === 'AttendanceCheck' && x.fields.dutyRef === d.reference,
+      );
+      return {
+        staff: person?.fields.number || d.employee,
+        outlet: d.outlet,
+        duty: d.reference,
+        scheduled: d.arrival,
+        skills: skills.map((x) => x.fields.activity).join(', ') || 'Check credentials',
+        issue,
+        certification: signed?.fields.reference || 'Pending',
+      };
+    });
 }
