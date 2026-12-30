@@ -252,6 +252,16 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
         (old.state === 'Cleaning' ||
           (!rule(c, 'cleaning').requireStart && ['Assigned', 'Rework'].includes(old.state))),
     );
+  if (k === 'Inspect' || k === 'ReleaseRoom')
+    permit(
+      !c.controls.some(
+        (x) =>
+          x.kind === 'RepairOrder' &&
+          x.data.room === v.room &&
+          x.data.stage === 'Verified' &&
+          x.data.engineer === who,
+      ),
+    );
   if (k === 'ReleaseRoom') {
     permit(old?.state === 'Inspected' && old.worker !== who);
     const [independent] = await tx.$queryRaw<

@@ -1,3 +1,4 @@
+import { repair, repairForms } from './repairs.js';
 import { workRights } from './turnover.js';
 import { reviewDeparture } from './desk.js';
 import { allowPosting, checkoutRight } from '../foundation/checkout.js';
@@ -119,6 +120,7 @@ async function execute(c: Ctx, k: string, v: Data, id: string) {
       id,
     );
   }
+  if (forms[k].access.startsWith('repair')) return repair(c, k, v, id);
   if (k === 'Expense') return expenseRelease(c, v, id);
   if (k === 'Enforce' || k === 'Recovery' || forms[k].area === 'Accounts')
     return finance(c, k, v, id);
@@ -316,7 +318,7 @@ export async function command(c: Ctx, request: Input) {
 export async function read(c: Ctx, date?: string) {
   const { tx, p, who, access } = c,
     financial = access.finance || access.audit,
-    rooms = access.front || access.inspector || access.cleaner;
+    rooms = access.front || access.inspector || access.cleaner || access.repairBlock;
   const day = date || c.today;
   const rights = await workRights(c);
   const visible = Object.fromEntries(
@@ -361,6 +363,7 @@ export async function read(c: Ctx, date?: string) {
       ].join(' '),
     };
   }
+  await repairForms(c, visible, fieldChoices);
   const auditor = access.audit;
   const people = access.owner || access.hr || access.pay || access.admin || auditor;
   const staff = c.staff
@@ -379,7 +382,9 @@ export async function read(c: Ctx, date?: string) {
     ? await tx.room.findMany({
         where: {
           propertyId: p,
-          ...(!access.front && !access.inspector ? { id: { in: work.map((x) => x.room) } } : {}),
+          ...(!access.front && !access.inspector && !access.repairBlock
+            ? { id: { in: work.map((x) => x.room) } }
+            : {}),
         },
         select: {
           id: true,

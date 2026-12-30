@@ -3010,3 +3010,188 @@ it('rejects occupied release and self-inspection and serialises competing assign
   await expect(post(admin, 'Inspect', pass)).rejects.toThrow(/active stay/);
   expect((await get(admin)).work[0]).toMatchObject({ state: 'Cleaned', version: 2 });
 });
+
+async function repairFixture() {
+  const f = await diaryFixture();
+  const { p, room, worker, owner, get, post, today } = f;
+  await db.$executeRaw`insert into staff_page_grants(assignment_id,property_id,user_id,role,tasks) values(${worker.assignment},${p},${worker.id},'runner',array['repair.complete','repair.verify'])`;
+  const { choices } = await get(owner);
+  const assignment = {
+    assignedEngineer: choices.assignedEngineer.find((s) => s.endsWith(worker.id))!,
+    dutyManager: choices.dutyManager[0],
+    notifyOutlet: choices.notifyOutlet[0],
+  };
+  const report = {
+    ...assignment,
+    room,
+    start: today,
+    severity: 'Major',
+    fault: 'Pipe leak',
+    returnDate: dayOffset(today, 1),
+    returnTime: '15:00',
+  };
+  const ticket = async () => (await get(owner)).choices.repairTicket[0];
+  const step = async (kind: string, fields: Data = {}, actor = owner) =>
+    post(actor, kind, { repairTicket: await ticket(), ...fields });
+  return { ...f, assignment, report, ticket, step };
+}
+it('repair control: extends a closure across a confirmed reservation, preserves nights and notifies management once per change', async () => {
+  const {
+    owner,
+    worker,
+    desk,
+    p,
+    report,
+    post,
+    hold,
+    confirm,
+    claims,
+    search,
+    assignment,
+    today,
+    ticket,
+    get,
+    room,
+    step,
+    configure,
+  } = await repairFixture();
+  const b = await hold(3, 5);
+  await confirm(b);
+  const before = await claims();
+  await expect(post(desk, 'ReportRepair', report)).rejects.toThrow();
+  await expect(
+    post(owner, 'ReportRepair', { ...report, assignedEngineer: report.dutyManager + 'x' }),
+  ).rejects.toThrow();
+  const id = await post(owner, 'ReportRepair', report);
+  await post(owner, 'ReportRepair', report, id);
+  expect(await search(2, 3)).toHaveLength(1);
+  const old = await ticket();
+  const extension = {
+    ...assignment,
+    returnDate: dayOffset(today, 4),
+    returnTime: '17:00',
+    repairTicket: old,
+  };
+  const results = await Promise.allSettled([
+    post(owner, 'ExtendRepair', extension),
+    post(owner, 'ExtendRepair', extension),
+  ]);
+  expect(results.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+  expect(await search(2, 3)).toHaveLength(0);
+  expect(await claims()).toEqual(before);
+  const snapshot = await get(owner);
+  const reference = snapshot.bookings.find((x) => x.id === b)!.reference;
+  expect(snapshot.forms.RepairContact.hint).toContain(reference);
+  expect((await get(worker)).forms.FinishRepair.hint).not.toContain(reference);
+  expect(
+    await db.$queryRaw`select assignee,urgent from staff_desk_items where property_id=${p} order by created`,
+  ).toEqual([
+    { assignee: owner.id, urgent: false },
+    { assignee: owner.id, urgent: true },
+  ]);
+  await expect(
+    step('RepairContact', {
+      affectedBooking: 'unrelated',
+      alternative: 'Offer room 24',
+      contactReference: 'Contact-123',
+    }),
+  ).rejects.toThrow();
+  await step('RepairContact', {
+    affectedBooking: reference,
+    alternative: 'Offer room 24',
+    contactReference: 'Contact-123',
+  });
+  expect((await get(owner)).forms.RepairContact.hint).toContain('Contact-123');
+  await expect(configure('clear', 6, { restriction: id })).rejects.toThrow(/Clear verified repair/);
+  expect(snapshot.bookings.find((x) => x.room === room)?.state).toBe('Confirmed');
+});
+it('repair control: a safety fault during occupancy blocks extensions without evicting the guest', async () => {
+  const { report, walk, at, revise, owner, worker, post, step, today, room, search, slot } =
+    await repairFixture();
+  const stay = await walk(at(1, '11:00'));
+  await expect(
+    post(owner, 'ReportRepair', { ...report, severity: 'Safety', start: dayOffset(today, 1) }),
+  ).rejects.toThrow();
+  await post(owner, 'ReportRepair', { ...report, severity: 'Safety' });
+  await expect(revise(stay.id, at(2, '10:00'))).rejects.toThrow();
+  await expect(
+    step('FinishRepair', { workDone: 'Repaired pipe', partsUsed: 'Pipe' }, worker),
+  ).rejects.toThrow();
+  expect(await search(20, 22)).toHaveLength(0);
+  expect(await slot(7, '09:00', '10:00')).toHaveLength(0);
+  expect(await db.roomStay.findUnique({ where: { id: stay.id } })).toMatchObject({
+    roomId: room,
+    checkedOutAt: null,
+  });
+});
+it('repair control: requires engineer evidence, independent verification and fresh cleaning before clearance', async () => {
+  const { p, owner, admin, worker, post, report, room, step, get, search, configure } =
+    await repairFixture();
+  const id = await post(owner, 'ReportRepair', report);
+  const work = { workDone: 'Pipe replaced', partsUsed: 'One pipe' };
+  await expect(step('FinishRepair', work)).rejects.toThrow();
+  await step('FinishRepair', work, worker);
+  const review = {
+    finding: 'Pass',
+    verification: 'Pressure checked',
+    verificationReference: 'QA-01',
+  };
+  await expect(step('VerifyRepair', review, worker)).rejects.toThrow();
+  await expect(
+    step('VerifyRepair', { finding: 'Pass', verification: 'Checked' }),
+  ).rejects.toThrow();
+  await step('VerifyRepair', { ...review, finding: 'Fail' });
+  await step('FinishRepair', work, worker);
+  await step('VerifyRepair', review);
+  await expect(step('ClearRepair')).rejects.toThrow();
+  const version = (await get(owner)).work[0].version;
+  await post(admin, 'Assign', { room, worker: worker.id, version: String(version) });
+  await post(worker, 'Clean', { room, version: String(version + 1) });
+  await post(admin, 'Inspect', { room, outcome: 'Released', version: String(version + 2) });
+  expect(await search(0, 1)).toHaveLength(0);
+  const snap = await db.$transaction((tx) => inventorySnapshot(tx, p, owner));
+  await expect(configure('clear', snap.rooms[0].version, { restriction: id })).rejects.toThrow(
+    /Clear verified repair/,
+  );
+  await step('ClearRepair');
+  expect(await search(0, 1)).toHaveLength(1);
+  expect((await get(owner)).choices.repairTicket).toEqual([]);
+});
+it('repair control: prevents admission and a room move into an independently blocked destination', async () => {
+  const { p, admin, owner, post, check, walk, room, at, report, folios } = await repairFixture();
+  const destination = (await db.room.create({ data: { propertyId: p, number: '22' } })).id;
+  await post(admin, 'RoomType', { room: destination, type: 'DBL', capacity: '2' });
+  await seedApproved(p, destination);
+  await check(destination);
+  await post(owner, 'ReportRepair', { ...report, room: destination });
+  const stay = await walk(at(1, '10:00'));
+  await expect(
+    folios.update(stay.id, owner, { action: 'move', roomId: destination, requestId: uuid() }),
+  ).rejects.toMatchObject({ status: 409 });
+  expect(await db.roomStay.findUnique({ where: { id: stay.id } })).toMatchObject({
+    roomId: room,
+    checkedOutAt: null,
+  });
+});
+it('repair control: respects optional parts evidence and task revocation, and refuses a blocked walk-in', async () => {
+  const { owner, worker, p, report, post, walk, at, step, get, ticket } = await repairFixture();
+  const { registerConfig } = await import('../admin/guest-register.js');
+  await db.$transaction(async (tx) =>
+    registerConfig(await context(tx, p, owner), 'maintenance', {
+      revision: 0,
+      reason: 'QA-approval',
+      value: { urgentAll: true, requirePartsReference: true, requireVerificationReference: false },
+    }),
+  );
+  await post(owner, 'ReportRepair', report);
+  await expect(walk(at(1, '10:00'))).rejects.toMatchObject({ status: 409 });
+  const work = { workDone: 'Valve replaced', partsUsed: 'Valve' };
+  await expect(step('FinishRepair', work, worker)).rejects.toThrow();
+  expect((await get(worker)).forms.FinishRepair.fields).toContain('partsReference');
+  const repairTicket = await ticket();
+  await db.$executeRaw`delete from staff_page_grants where assignment_id=${worker.assignment}`;
+  await expect(
+    post(worker, 'FinishRepair', { ...work, partsReference: 'Store-012', repairTicket }),
+  ).rejects.toThrow();
+  expect((await get(worker)).forms.FinishRepair).toBeUndefined();
+});

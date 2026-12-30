@@ -180,7 +180,7 @@ export class FoundationController {
     if (!actor.familyId || actor.lockedStation) return [];
     const list = await this.db.$queryRaw<
       { id: string; name: string }[]
-    >`select distinct p.id,p.name from properties p join role_assignments r on r."propertyId"=p.id left join hotel_duties d on d.assignment=r.id and d.property_id=p.id where p.status='active' and r."userId"=${actor.id} and r."outletId" is null and coalesce(r.scope,'')<>'unassigned' and (r.role in ('group_admin','property_admin','accountant','front_desk') or d.duty is not null) order by p.name`;
+    >`select distinct p.id,p.name from properties p join role_assignments r on r."propertyId"=p.id left join hotel_duties d on d.assignment=r.id and d.property_id=p.id where p.status='active' and r."userId"=${actor.id} and r."outletId" is null and coalesce(r.scope,'')<>'unassigned' and (r.role in ('group_admin','property_admin','accountant','front_desk') or d.duty is not null or exists(select from staff_effective_grants g where g.assignment_id=r.id and g.user_id=r."userId" and g.property_id=p.id and g.role=r.role and g.outlet_id is null and exists(select from unnest(g.tasks) t where t like 'repair.%'))) order by p.name`;
     return list.filter((p) => actor.roles.some((r) => r.propertyId === p.id && !r.outletId));
   }
   @Get(':propertyId/rollout/access')
@@ -409,6 +409,8 @@ export class FoundationController {
     if (
       [
         'Duty',
+        'ClearRepair',
+        'VerifyRepair',
         'Retention',
         'Policy',
         'Enforce',

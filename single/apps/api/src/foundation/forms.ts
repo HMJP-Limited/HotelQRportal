@@ -218,6 +218,54 @@ form(
   'Check the identity document privately. Enter the guest name for room verification only and the registration reference, never the document number.',
 );
 form(
+  'ReportRepair',
+  'Report fault and block room',
+  'Reservations',
+  'repairBlock',
+  'room severity fault start returnDate returnTime assignedEngineer dutyManager notifyOutlet',
+  'Dates YYYY-MM-DD, time HH:mm in hotel time. Safety starts today. Choose an active handover outlet. Do not include guest details.',
+);
+form(
+  'ExtendRepair',
+  'Extend or reassign repair',
+  'Reservations',
+  'repairManage',
+  'repairTicket returnDate returnTime assignedEngineer dutyManager notifyOutlet',
+  'Use the same or later return date and time. A new handover is sent to the selected duty manager.',
+);
+form(
+  'RepairContact',
+  'Record alternative and guest contact',
+  'Reservations',
+  'repairManage',
+  'repairTicket affectedBooking contactReference alternative',
+  'Use the booking communication reference and agreed alternative. Move or amend the booking separately with consent.',
+);
+form(
+  'FinishRepair',
+  'Complete assigned repair',
+  'Reservations',
+  'repairComplete',
+  'repairTicket workDone partsUsed',
+  'Record the work and parts, or None. Do not enter an occupied room without permission.',
+);
+form(
+  'VerifyRepair',
+  'Verify completed repair',
+  'Reservations',
+  'repairVerify',
+  'repairTicket finding verification',
+  'Review the work independently in a vacant room. A pass starts fresh cleaning. A failure returns to the engineer.',
+);
+form(
+  'ClearRepair',
+  'Clear verified repair',
+  'Reservations',
+  'repairClear',
+  'repairTicket',
+  'Only after a fresh independent release. Other restrictions remain in effect.',
+);
+form(
   'RoomBlock',
   'Block or release a room',
   'Reservations',
@@ -497,6 +545,8 @@ const choices: Record<string, string[]> = {
     'Visual alerts',
     'Step-free route and shower chair',
   ],
+  severity: ['Minor', 'Major', 'Safety'],
+  finding: ['Pass', 'Fail'],
   outcome: ['Released', 'Rework'],
 };
 export { choices };
@@ -524,6 +574,12 @@ export function roomChecks(c: Ctx, k: string) {
     ]),
   );
 }
+export function repairReference(c: Ctx, k: string) {
+  if (k === 'FinishRepair' && rule(c, 'maintenance').requirePartsReference) return 'partsReference';
+  if (k === 'VerifyRepair' && rule(c, 'maintenance').requireVerificationReference)
+    return 'verificationReference';
+  return '';
+}
 export function validate(c: Ctx, k: string, v: Data) {
   const f = Object.hasOwn(forms, k) ? forms[k] : undefined;
   requireThat(f, 'Unknown operation');
@@ -532,6 +588,14 @@ export function validate(c: Ctx, k: string, v: Data) {
     k === 'Hold' &&
     !['bookingSource', 'contactRef', 'termsRef'].some((key) => Object.hasOwn(v, key));
   const keys = (legacyHold ? 'reference room plan start end guests minutes' : f.fields).split(' ');
+  const reference = repairReference(c, k);
+  if (reference) {
+    keys.push(reference);
+    requireThat(
+      /^[a-z][a-z0-9._/-]{1,63}$/i.test(v[reference] ?? ''),
+      'Enter a supporting reference code.',
+    );
+  }
   for (const [field, answers] of Object.entries(roomChecks(c, k))) {
     requireThat(
       answers.includes(v[field] ?? ''),

@@ -215,20 +215,36 @@ export async function receptionWork(
       }
     if (queue === 'Repairs') {
       const restrictions = await tx.$queryRaw<
-        { id: string; room: string; starts: string; ends: string | null }[]
-      >`select id,room,starts::text,ends::text from booking_restrictions where property_id=${p} and cleared is null`;
+        {
+          id: string;
+          room: string;
+          starts: string;
+          ends: string | null;
+          stage: string | null;
+          severity: string | null;
+          engineer: string | null;
+          eta: Date | null;
+        }[]
+      >`select m.id,m.room,m.starts::text,m.ends::text,h.data->>'stage' stage,h.data->>'severity' severity,u.name engineer,
+ (h.data->>'eta')::timestamp at time zone prop."timeZone" eta
+ from booking_restrictions m join properties prop on prop.id=m.property_id
+ left join hotel_controls h on h.property_id=m.property_id and h.kind='RepairOrder' and h.code=m.id
+ left join users u on u.id=h.data->>'engineer'
+ where m.property_id=${p} and m.cleared is null`;
       for (const m of restrictions) {
         const r = byRoom.get(m.room);
         if (!r) continue;
-        const due = m.ends ? start(m.ends) : plus(start(m.starts), timing.repairMinutes);
+        const due = m.eta ?? (m.ends ? start(m.ends) : plus(start(m.starts), timing.repairMinutes));
         add(
           m.id,
           'Room ' + r.number,
-          'Repair from ' +
-            m.starts +
-            ' · ' +
-            (m.starts > today ? 'Scheduled' : 'Release inspection required'),
-          null,
+          m.stage
+            ? m.severity + ' · ' + m.stage + ' · From ' + m.starts
+            : 'Repair from ' +
+                m.starts +
+                ' · ' +
+                (m.starts > today ? 'Scheduled' : 'Release inspection required'),
+          m.engineer,
           due,
           { ...place(r), date: m.starts },
         );
