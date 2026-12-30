@@ -193,7 +193,7 @@ export function pensionChecks(rows: Entry[], runs: Row[]): Data[] {
       const total =
         amount(l.details.employeePension || '0') + amount(l.details.employerPension || '0');
       if (!total) return [];
-      const pin = normalize(file?.rsa);
+      const pin = normalize(file?.rsa ?? '');
       const duplicate =
         pin &&
         yearFiles.some((x) => x.fields.employee !== l.employee && normalize(x.fields.rsa) === pin);

@@ -92,3 +92,20 @@ it('allows directors to review and confirm corrections without granting general 
       ForbiddenException,
     );
 });
+
+it('permits director paid corrections without giving general transaction authority', () => {
+  const prefix = '/api/v1/staff/transactions/';
+  for (const path of ['paid-reversals/:propertyId', 'paid-void']) {
+    expect(() => checkDirectorRequest([director], 'POST', prefix + path)).not.toThrow();
+    expect(() => checkDirectorRequest([director, cashier], 'POST', prefix + path)).toThrow(
+      ForbiddenException,
+    );
+  }
+  expect(() =>
+    checkDirectorRequest([director], 'GET', prefix + 'paid-reversals/:propertyId'),
+  ).not.toThrow();
+  for (const path of ['item-void', 'delete', 'refund', 'paid-void/other'])
+    expect(() => checkDirectorRequest([director], 'POST', prefix + path)).toThrow(
+      ForbiddenException,
+    );
+});

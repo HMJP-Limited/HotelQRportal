@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { AuthService } from '../auth/auth.service.js';
-import type { ManagerService } from './manager.service.js';
+import { ManagerService } from './manager.service.js';
 import { nextOrderNumber } from '../order/order-number.js';
 import { reloadActor } from './transaction-policy.js';
 import { TransactionsController } from './transactions.controller.js';
@@ -442,4 +442,74 @@ it('preserves duplicate evidence, requires independent approval, and reverses on
   expect(await db.payment.findFirst({ where: { orderId: err.id } })).toMatchObject({
     status: 'captured',
   });
+});
+
+it('limits accountant void authority to verified fully paid bills and requires independent approval', async () => {
+  const uid = randomUUID();
+  await db.user.create({
+    data: {
+      id: uid,
+      propertyId,
+      name: 'Accounts',
+      status: 'active',
+      email: uid + '@example.invalid',
+      roleAssignments: { create: { propertyId, outletId, role: 'accountant', scope: 'outlet' } },
+    },
+  });
+  const staff = await reloadActor(db, uid);
+  const service = new ManagerService(
+    db,
+    { log: async () => {} } as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    { get: () => undefined } as never,
+  );
+  const controller = new TransactionsController(db, service, {
+    verifyStepUp: (v: string) => v === 'verified',
+  } as AuthService);
+  const order = await create('online');
+  await db.order.update({ where: { id: order.id }, data: { status: 'placed' } });
+  const body = {
+    id: order.id,
+    key: randomUUID(),
+    reason: 'Duplicate online bill',
+    amount: order.totalMinor,
+    revision: order.financialRevision,
+  };
+  await expect(controller.paidVoid(staff, body)).rejects.toMatchObject({ status: 403 });
+  await expect(controller.paidVoid(staff, body, 'verified')).rejects.toMatchObject({ status: 409 });
+  await db.payment.create({
+    data: {
+      orderId: order.id,
+      provider: 'paystack',
+      providerRef: randomUUID(),
+      status: 'captured',
+      amountMinor: order.totalMinor,
+      idempotencyKey: randomUUID(),
+      method: 'online',
+      currency: order.currency,
+      paidAt: new Date(),
+    },
+  });
+  await expect(
+    service.requestAction(
+      order.id,
+      { action: 'refund', reason: body.reason },
+      randomUUID(),
+      staff,
+      true,
+    ),
+  ).rejects.toMatchObject({ status: 403 });
+  await expect(
+    controller.paidVoid(staff, { ...body, revision: 99 }, 'verified'),
+  ).rejects.toMatchObject({ status: 409 });
+  const res = await controller.paidVoid(staff, body, 'verified');
+  expect(res.status).toBe('pending');
+  expect((await controller.paidVoid(staff, body, 'verified')).id).toBe(res.id);
+  await expect(service.approve(res.id, 'Self approval', staff, true)).rejects.toMatchObject({
+    status: 403,
+  });
+  await db.roleAssignment.updateMany({ where: { userId: uid }, data: { role: 'supervisor' } });
+  await expect(controller.paidVoid(staff, body, 'verified')).rejects.toMatchObject({ status: 403 });
 });
