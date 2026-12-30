@@ -313,7 +313,13 @@ export function canSee(
     if (path === '/management/hotel-controls')
       return (
         !r.outletId &&
-        ['group_admin', 'property_admin', 'front_desk', 'accountant'].includes(r.role)
+        (['group_admin', 'property_admin', 'front_desk', 'accountant'].includes(r.role) ||
+          !!user.grants?.some(
+            (g) =>
+              g.propertyId === r.propertyId &&
+              !g.outletId &&
+              g.tasks.some((t) => t.startsWith('repair.')),
+          ))
       );
     if (r.role === 'group_admin' && r.outletId) return path === '/' || path === '/security';
     const desk = teamPage(path);

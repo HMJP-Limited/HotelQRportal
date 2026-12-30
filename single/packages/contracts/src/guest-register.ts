@@ -1,4 +1,5 @@
 export const guestPages = {
+  maintenance:'Maintenance and repair controls',
   inspection:'Inspection and release',
   cleaning:'Cleaning assignments',
   checkout:'Departure and settlement',

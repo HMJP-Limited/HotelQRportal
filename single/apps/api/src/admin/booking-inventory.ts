@@ -444,6 +444,13 @@ export async function inventoryAction(tx: Tx, p: string, user: StaffUserData, in
         (x) => x.room === r.id && x.id === input.restriction,
       );
       requireThat(restriction, 'Select an open restriction.');
+      const [managed] = await tx.$queryRaw<
+        unknown[]
+      >`select 1 from hotel_controls where property_id=${p} and kind='RepairOrder' and code=${restriction.id}`;
+      requireThat(
+        !managed,
+        'Use Clear verified repair in Hotel controls after verification and inspection.',
+      );
       requireThat(
         restriction.starts > r.today ||
           (r.cleaning === 'Released' &&

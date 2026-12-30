@@ -29,6 +29,11 @@ const checklist = z
   .refine((items) => new Set(items.map((item) => item.toLowerCase())).size === items.length)
   .default([]);
 export const defaults = {
+  maintenance: {
+    urgentAll: false,
+    requirePartsReference: false,
+    requireVerificationReference: true,
+  },
   inspection: { checklist: [] as string[], separateRelease: false },
   cleaning: {
     checklist: [] as string[],
@@ -90,6 +95,11 @@ export const defaults = {
   'authority-requests': { copies: false, recipients: [] as string[] },
 };
 export const policies = {
+  maintenance: z.strictObject({
+    urgentAll: z.boolean(),
+    requirePartsReference: z.boolean(),
+    requireVerificationReference: z.boolean(),
+  }),
   inspection: z.strictObject({ checklist, separateRelease: z.boolean() }),
   cleaning: z.strictObject({
     checklist,

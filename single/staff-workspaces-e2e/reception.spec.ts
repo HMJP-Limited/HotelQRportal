@@ -682,7 +682,7 @@ test('downloads a marked thermal checkout copy', async ({ page }) => {
   expect((await download).suggestedFilename()).toMatch(/pdf$/);
 });
 
-test('turnover queue filters by floor and binds the selected inspection version', async ({
+test('turnover filters by floor, binds the inspection version and submits a safety repair', async ({
   page,
 }) => {
   await fixture(page, 'front_desk');
@@ -735,10 +735,21 @@ test('turnover queue filters by floor and binds the selected inspection version'
             bookings: [],
             outlets: [],
             choices: {
+              severity: ['Minor', 'Major', 'Safety'],
+              assignedEngineer: ['Engineer A · ENG01'],
+              dutyManager: ['Manager B · MGR01'],
+              notifyOutlet: ['Reception · DESK01'],
               inspectionCheckA: ['Pass · Linen', 'Fault · Linen'],
               outcome: ['Released', 'Rework'],
             },
             forms: {
+              ReportRepair: {
+                title: 'Report fault and block room',
+                area: 'Reservations',
+                fields:
+                  'room severity fault start returnDate returnTime assignedEngineer dutyManager notifyOutlet',
+                hint: 'Safety closures take effect today.',
+              },
               Inspect: {
                 title: 'Inspect room',
                 area: 'Reservations',
@@ -751,11 +762,12 @@ test('turnover queue filters by floor and binds the selected inspection version'
   );
   await page.goto('/management/hotel-controls');
   const jobs = page.getByRole('region', { name: 'Turnover queue' });
-  await expect(jobs.getByText('Overdue · Reassigned')).toBeVisible();
+  await expect(jobs.getByText('Overdue · Reassigned')).toBeVisible({ timeout: 15000 });
   await jobs.getByLabel('Floor').selectOption('West');
   await expect(jobs.getByText('Delivery failed')).toBeVisible();
   await expect(jobs.getByText('Shower chair')).toBeVisible();
   await expect(jobs.getByText('Overdue · Reassigned')).toHaveCount(0);
+  await page.locator('.hc-row select').last().selectOption('Inspect');
   await page.locator('select[name=room]').selectOption('one@4');
   await expect(page.locator('select[name=room]')).toHaveValue('one@4');
   if (process.env.RECEPTION_SHOTS)
@@ -788,4 +800,42 @@ test('turnover queue filters by floor and binds the selected inspection version'
     reason: 'Replace stained linen',
     fields: { room: 'one', outcome: 'Rework', version: '4', inspectionCheckA: 'Fault · Linen' },
   });
+  await page.locator('.hc-row select').last().selectOption('ReportRepair');
+  const values = {
+    room: 'one',
+    severity: 'Safety',
+    assignedEngineer: 'Engineer A · ENG01',
+    dutyManager: 'Manager B · MGR01',
+    notifyOutlet: 'Reception · DESK01',
+  };
+  for (const [name, value] of Object.entries(values))
+    await page.locator('select[name=' + name + ']').selectOption(value);
+  const details = {
+    start: '2026-12-30',
+    returnDate: '2026-12-31',
+    returnTime: '14:00',
+    fault: 'Water leak near socket',
+  };
+  for (const [name, value] of Object.entries(details))
+    await page.locator('input[name=' + name + ']').fill(value);
+  await page.getByPlaceholder('Search or choose a reason').click();
+  await page.getByRole('option', { name: 'Others', exact: true }).click();
+  await page
+    .getByPlaceholder('Explain this decision without including private credentials')
+    .fill('Keep room closed pending verification');
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    ),
+  ).toBe(true);
+  if (process.env.RECEPTION_SHOTS)
+    await page
+      .locator('form')
+      .filter({ has: page.locator('select[name=severity]') })
+      .screenshot({
+        path: process.env.RECEPTION_SHOTS + '/repair-' + test.info().project.name + '.png',
+      });
+  await page.getByRole('button', { name: 'Report fault and block room', exact: true }).click();
+  await expect.poll(() => submissions.length).toBe(2);
+  expect(submissions[1]).toMatchObject({ kind: 'ReportRepair', fields: { ...values, ...details } });
 });

@@ -3,6 +3,10 @@ import { guestPages, extras, guestLabels, type GuestPage } from '@hotelqr/contra
 import { ownerApi } from '../api.js';
 import './booking-inventory.css';
 const labels: Record<string, string> = {
+  urgentAll:
+    'Mark every repair handover urgent (safety, occupancy and booking conflicts are always urgent)',
+  requirePartsReference: 'Require a stock or parts reference on completion',
+  requireVerificationReference: 'Require an evidence reference for independent verification',
   checklist:
     'Required checklist items (up to 16 unique items, 60 characters each). Leave blank to use the existing workflow',
   separateRelease: 'Require a second inspector to approve release after a passed inspection',
@@ -138,6 +142,15 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
           Staff must record a pass or fault for every item. A fault returns the room to its assigned
           cleaner. Use the reason to describe the issue without guest details. Safety problems also
           require a maintenance block.
+        </p>
+      )}
+      {page === 'maintenance' && (
+        <p>
+          Use Hotel controls → Reservations to open a work order, assign an engineer and route a
+          handover to the duty manager. Safety faults block immediately until cleared. Other blocks
+          cover the scheduled dates including the expected return day. Overdue work remains blocked.
+          Repair verification, fresh cleaning and independent inspection are required before
+          clearance. Assign repair rights in staff access settings.
         </p>
       )}
       {page === 'folios' && (
