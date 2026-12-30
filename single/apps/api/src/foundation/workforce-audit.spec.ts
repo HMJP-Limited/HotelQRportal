@@ -181,7 +181,7 @@ it('escalates a missed status poll without authorising replacement', () =>
 it('excludes future recovery attestations', () => {
   expect(
     audit
-      .assurance(
+      .recoveryAssurance(
         [
           row('Acceptance', {
             trialArea: 'Backup restore',

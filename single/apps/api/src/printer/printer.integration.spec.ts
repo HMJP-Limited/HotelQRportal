@@ -1,3 +1,4 @@
+import { kitchenPolicy } from './kitchen-policy.js';
 import { defaults } from './routes.js';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
@@ -98,6 +99,34 @@ describe('FR-KT-008 durable thermal-printer fallback', () => {
     await prisma.$disconnect();
   });
 
+  it('keeps desktop copies off until opted in and excludes gateway duplicates', async () => {
+    await prisma.$transaction(async (tx) => {
+      const db = tx as unknown as typeof prisma;
+      await tx.outlet.update({
+        where: { id: outletId },
+        data: { printRoutes: { ...defaults, desktopKitchen: true } },
+      });
+      expect(await kitchenPolicy(db, outletId)).toBe(false);
+      await tx.propertyIntegrationConfig.update({
+        where: { propertyId },
+        data: { printerProvider: 'none', printerEndpoint: null, printerCredentialsRef: null },
+      });
+      expect(await kitchenPolicy(db, outletId)).toBe(true);
+      for (const routes of [defaults, { ...defaults, desktopKitchen: true, enabled: false }]) {
+        await tx.outlet.update({ where: { id: outletId }, data: { printRoutes: routes } });
+        expect(await kitchenPolicy(db, outletId)).toBe(false);
+      }
+      await tx.propertyIntegrationConfig.update({
+        where: { propertyId },
+        data: {
+          printerProvider: 'epson_escpos',
+          printerEndpoint: 'https://printer.integration.invalid/tickets',
+          printerCredentialsRef: 'vault://hotel/printer/gateway',
+        },
+      });
+      await tx.outlet.update({ where: { id: outletId }, data: { printRoutes: defaults } });
+    });
+  });
   it('queues one immutable ESC/POS payload per eligible order and excludes synthetic orders', async () => {
     const orderId = await createOrder(false);
     const syntheticId = await createOrder(true);

@@ -140,6 +140,7 @@ it('requires current dated evidence for every role rehearsal', () => {
     [
       row('Acceptance', {
         trialArea: 'Backup restore',
+        day: '2026-04-29',
         milestoneStatus: 'Completed',
         verifiedThrough: '2026-04-30',
       }),

@@ -1,5 +1,5 @@
 import { trainingPack } from './workforce-audit.js';
-import { assurance } from './workforce-audit.js';
+import { recoveryAssurance } from './workforce-audit.js';
 import { dispatchScenarios } from './workforce-audit.js';
 import { dispatchPriority } from './workforce-audit.js';
 import { filingVersions } from './workforce-audit.js';
@@ -1473,7 +1473,7 @@ export async function workforce(
       sheets.push({
         area: 'QR Admin',
         title: 'Recovery controls · evidence and ownership',
-        rows: assurance(rows, hotel.today),
+        rows: recoveryAssurance(rows, hotel.today),
       });
     if (admin)
       sheets.push({

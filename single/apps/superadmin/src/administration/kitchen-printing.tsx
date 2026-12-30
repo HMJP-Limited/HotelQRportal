@@ -131,7 +131,7 @@ export function KitchenPrintingSettings() {
         icon={Printer}
         eyebrow="SAVED PRINTER CONNECTION"
         title={providers[active.printerProvider]}
-        description={`${currentProperty.name} · ${active.printerProvider === 'none' ? 'Automatic kitchen printing is disabled.' : 'Connection details configured for kitchen printing.'}`}
+        description={`${currentProperty.name} · ${active.printerProvider === 'none' ? 'Printer gateway off. Windows automatic printing is managed per outlet below.' : 'Connection details configured for kitchen printing.'}`}
       >
         <span className="policy-badge">
           {active.printerProvider === 'none' ? 'Disabled' : 'Configured'}

@@ -459,7 +459,7 @@ export function dispatchScenarios(): Data[] {
     next: recoveryAction(status, 'normal', 1),
   }));
 }
-export function assurance(rows: Entry[], today: string): Data[] {
+export function recoveryAssurance(rows: Entry[], today: string): Data[] {
   const trials = acceptance(rows, today).filter((x) =>
     ['Backup restore', 'QR Admin recovery'].includes(x.test),
   );

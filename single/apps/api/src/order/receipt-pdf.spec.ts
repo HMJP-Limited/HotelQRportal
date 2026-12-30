@@ -728,6 +728,8 @@ it.each(['check', 'sales', 'kot', 'bot', 'digital', 'vat'] as const)(
       const text = words.mock.calls.map(([str]) => str).join(' ');
       expect(text).toMatch(/Order time.*11:15/i);
       expect(text).toMatch(/Payment time.*11:16/i);
+      expect(text.includes('I certify')).toBe(kind === 'kot');
+      if (kind === 'kot') expect(text).toContain('Signature:');
     } finally {
       words.mockRestore();
     }
