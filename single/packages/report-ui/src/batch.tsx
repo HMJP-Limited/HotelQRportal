@@ -44,9 +44,22 @@ export function Batch({ form, post }: { form: Form; post: (rows: Fields[]) => Pr
   const [value, set] = useState(''),
     [error, fail] = useState(''),
     [busy, wait] = useState(false);
+  const logins = form.fields.find((f) => f.key === 'login')?.choices ?? [];
+  const [search, filter] = useState('');
   const keys = form.fields.map((f) => f.key);
   const lines = value.split(/\r?\n/).filter((s) => s.trim());
   if (lines[0] === keys.join('\t')) lines.shift();
+  function link(line: string) {
+    const a = line.split('\t'),
+      index = keys.indexOf('login');
+    if (form.kind === 'Employee' && index >= 0 && !a[index]?.trim()) {
+      const matches = logins.filter(
+        ([, n]) => n.trim().toLowerCase() === a[keys.indexOf('legalName')]?.trim().toLowerCase(),
+      );
+      if (matches.length === 1) a[index] = matches[0][0];
+    }
+    return a.join('\t');
+  }
   async function submit() {
     wait(true);
     fail('');
@@ -83,6 +96,14 @@ export function Batch({ form, post }: { form: Form; post: (rows: Fields[]) => Pr
         if (!key || seen.has(key)) throw Error('Duplicate or missing identifier on row ' + (i + 1));
         seen.add(key);
       });
+      if (form.kind === 'Employee') {
+        const ids = rows.map((r) => r.login).filter(Boolean);
+        if (
+          new Set(ids).size !== ids.length ||
+          rows.some((r) => r.login && r.login === r.supervisor)
+        )
+          throw Error('Check repeated accounts and self-supervision');
+      }
       let sent = 0;
       while (sent < rows.length) {
         let end = Math.min(sent + 25, rows.length);
@@ -135,6 +156,92 @@ export function Batch({ form, post }: { form: Form; post: (rows: Fields[]) => Pr
         >
           Download error
         </button>
+      )}
+      {form.kind === 'Employee' && (
+        <section>
+          <h3>Link existing staff accounts</h3>
+          <p>
+            Select accounts to add rows, then complete the remaining fields below. Matching only
+            fills empty logins with a unique name. Review every match before submitting. Roles stay
+            unchanged.
+          </p>
+          <input
+            type="search"
+            placeholder="Find unlinked account"
+            value={search}
+            onChange={(e) => filter(e.target.value)}
+          />
+          <div style={{ maxHeight: 168, overflow: 'auto' }}>
+            {logins
+              .filter(([, n]) => n.toLowerCase().includes(search.toLowerCase()))
+              .map(([id, n]) => (
+                <button
+                  key={id}
+                  type="button"
+                  disabled={busy || lines.some((l) => l.split('\t')[keys.indexOf('login')] === id)}
+                  onClick={() =>
+                    set(
+                      [
+                        ...lines,
+                        keys
+                          .map((k) =>
+                            k === 'login'
+                              ? id
+                              : k === 'legalName'
+                                ? n.replace(/[\r\n\t]/g, ' ')
+                                : '',
+                          )
+                          .join('\t'),
+                      ].join('\n'),
+                    )
+                  }
+                >
+                  {n} · {id.slice(-6)}
+                </button>
+              ))}
+          </div>
+          <button
+            type="button"
+            disabled={busy || !lines.length}
+            onClick={() => set(lines.map(link).join('\n'))}
+          >
+            Match names
+          </button>
+          {lines.length > 0 && (
+            <div style={{ maxHeight: 240, overflow: 'auto' }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Person</th>
+                    <th>Account</th>
+                    <th>Missing fields</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {lines.map((line, i) => {
+                    const cols = line.split('\t');
+                    const login = cols[keys.indexOf('login')];
+                    return (
+                      <tr key={i}>
+                        <td>{cols[1]}</td>
+                        <td>
+                          {logins.find(([id, n]) => id === login || n === login)?.[1] ||
+                            'Unmatched'}
+                        </td>
+                        <td>
+                          {form.fields
+                            .filter((f, j) => !f.optional && !cols[j]?.trim())
+                            .map((f) => f.key)
+                            .join(', ') || 'Ready for validation'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       )}
       <pre>{keys.join('\t')}</pre>
       <input

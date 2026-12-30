@@ -1,3 +1,4 @@
+import { readiness } from './workforce-readiness.js';
 import { acceptance } from './workforce-launch.js';
 import { controlExceptions } from './workforce-launch.js';
 import { ledgerBridge } from './workforce-launch.js';
@@ -1132,6 +1133,20 @@ export async function workforce(
         return employees
           .filter((x) => !['Time', 'Leave', 'Duty'].includes(k) || teamScope({ employee: x.id }))
           .map((e) => [e.id, e.fields.number + ' · ' + e.fields.legalName]);
+      if (key === 'login' && k === 'Employee')
+        return Array.from(
+          new Map(
+            staff
+              .filter(
+                (s) =>
+                  !all.some(
+                    (x) =>
+                      x.kind === 'Employee' && x.decision !== 'Rejected' && x.fields.login === s.id,
+                  ),
+              )
+              .map((x) => [x.id, x.name]),
+          ),
+        );
       if (key === 'login' || key === 'supervisor')
         return Array.from(new Map(staff.map((x) => [x.id, x.name])));
       if (key === 'assignment')
@@ -1221,6 +1236,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (hr && enabled('Personnel files'))
+      sheets.push({
+        area: 'People',
+        title: 'Employee coverage and reporting lines',
+        rows: readiness(rows, staff, hotel.today),
+      });
     if (admin)
       sheets.push({
         area: 'QR Admin',
