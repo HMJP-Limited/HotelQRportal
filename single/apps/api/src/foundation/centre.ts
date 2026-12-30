@@ -64,6 +64,10 @@ add('Payroll','Grade review · proposed monthly rates',of('PayReview').map(({fie
 add('Payroll','Recurring approvals',of('Recurring').map(({fields:f})=>({staff:number(f.employee),component:f.category,start:f.start,end:f.end,monthly:f.value,stopFrom:of('StopRecurring').find(x=>x.fields.originalRef===f.reference)?.fields.period??'—',reference:f.reference})))
 }
 
+if(hr)add('Hospitality','Performance proposals · independent payroll review required',of('HotelKPI').map(({fields:f})=>({
+ employee:number(f.employee),outlet:f.outlet,period:f.period,metric:f.metric,actual:f.units,target:f.goalUnits,attainment:(100* +f.units/ +f.goalUnits).toFixed(1)+'%',proposal:money(Math.round(amount(f.value)*Math.min(1,+f.units/ +f.goalUnits))),reference:f.reference
+})))
+if(me)add('Self service','My recognition',own(me,'TeamAward').map(({fields:f})=>({day:f.day,award:f.award})))
 
 return sheets
 }

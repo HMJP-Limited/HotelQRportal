@@ -260,6 +260,7 @@ export async function workforce(
     SharePage: 'My workspace',
     Rehearsal: 'Treasury rehearsal',
     HotelOutput: 'Hospitality',
+    HotelKPI:'Hospitality',TeamAward:'Hospitality',
     LossCase: 'Hospitality',
     ServiceLog: 'Hospitality',
   };
@@ -2489,6 +2490,8 @@ if(k==='Recurring'||k==='WorkRate'||k==='StopRecurring'){
         !rows.some((x) => x.kind === 'Dispose' && x.fields.scanId === v.scanId),
       'Check owner, document and expiry',
     );
+  if(k==='HotelKPI'){unique('employee','outlet','period','metric');requireThat(/^\d{1,8}$/.test(v.goalUnits)&&+v.goalUnits>0,'Check target units')}
+  if(k==='TeamAward')unique('reference')
   if (k === 'HotelOutput') {
     requireThat(
       /^\d{1,8}$/.test(v.goalUnits) && +v.goalUnits > 0 && amount(v.percent) <= 10000,

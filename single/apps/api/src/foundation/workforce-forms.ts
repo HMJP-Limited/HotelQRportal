@@ -796,6 +796,7 @@ const toggle: Record<string, string[]> = Object.fromEntries(
   features.map((k) => [k, ['Disabled', 'Enabled']]),
 );
 const choices: Record<string, string[]> = {
+  metric:['Room nights','Room upgrades','Housekeeping inspections','Meals served','Kitchen output','Laundry units','Restaurant sales','Bar sales','Guest recoveries','Breakfast service'],award:['Guest compliment','Service recovery','Employee of the month','Training achievement','Team contribution'],
   frequency:['Monthly','Weekly','Fortnightly','Daily'],basis:['Hourly','Daily'],
   availability:['Available','Unavailable','Rest day'],
   careerEvent:['Confirmation','Promotion','Transfer','Resignation','Termination','Retirement','Clearance'],
@@ -1172,3 +1173,5 @@ form('Recurring','Recurring pay instruction','Payroll','pay','employee category 
 form('StopRecurring','End recurring instruction','Payroll','pay','employee originalRef period reference','Identify the approved instruction. The selected month is the first month without payment.')
 form('PayReview','Salary review campaign','Payroll','pay','grade start percent reference','Model a grade increase. Check the budget and approve a dated grade change separately.')
 form('WorkRate','Hourly and daily earnings','Payroll','pay','employee period basis units hourlyRate reference','Additional approved work only. Verify hours or days and enter the NGN rate per unit. Do not repeat hours covered by salary or overtime.')
+form('HotelKPI','Departmental incentive assessment','Hospitality','hr','employee outlet period metric units goalUnits value reference','Enter completed units, target and incentive at target. Proposals are capped at target and require separate payroll approval.')
+form('TeamAward','Recognition and guest feedback','Hospitality','hr','employee day award reference','Use a redacted operational reference. Retain confidential complaint evidence in the protected case file.')
