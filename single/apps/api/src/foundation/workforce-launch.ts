@@ -20,6 +20,15 @@ export function launchSteps(rows: Entry[], today: string): Data[] {
   );
   const has = (kind: string) => of(rows, kind).some((f) => !f.start || f.start <= today);
   const logins = active.map((e) => e.fields.login).filter(Boolean);
+  const currentGrants = new Map<string, Data>();
+  for (const g of of(rows, 'Grant')) {
+    const key = g.assignment + '|' + g.duty;
+    if (!currentGrants.has(key)) currentGrants.set(key, g);
+  }
+  const reviewers = [...currentGrants.values()].filter(
+    (g) => g.action === 'Grant' && g.duty === 'review',
+  );
+  const approvedTrial = of(rows, 'ParallelSignoff')[0];
   const valid = [
     has('Policy'),
     !!active.length && active.every((e) => e.fields.department && e.fields.employment),
@@ -36,8 +45,10 @@ export function launchSteps(rows: Entry[], today: string): Data[] {
       ),
     has('Policy'),
     true,
-    has('Grant'),
-    has('ParallelSignoff') && acceptance(rows, today).every((v) => v.next === 'Complete'),
+    new Set(reviewers.map((g) => g.assignment)).size >= 2,
+    !!approvedTrial &&
+      comparePeriod(rows).some((r) => r.period === approvedTrial.period && r.next === 'Complete') &&
+      acceptance(rows, today).every((v) => v.next === 'Complete'),
   ];
   const steps = launchTasks.map((step, i) => {
     const f = of(rows, 'LaunchStep').find((v) => v.launchTask === step);
@@ -69,7 +80,12 @@ export function personnelHistory(rows: EventRow[], today: string): Data[] {
     'Document',
     'FileReview',
     'Personnel',
-    'Qualification',
+    'QualificationRecord',
+    'Custody',
+    'Fitness',
+    'Milestone',
+    'ProbationReview',
+    'ExitStep',
     'ContactRecord',
     'Contract',
     'Assignment',
@@ -86,12 +102,28 @@ export function personnelHistory(rows: EventRow[], today: string): Data[] {
       const f = r.fields;
       const date = f.day || f.start || r.created?.toISOString().slice(0, 10) || today;
       const staff = names.get(r.kind === 'Employee' ? r.id : f.employee) || '—';
-      const category = f.fileSection || f.documentType || f.joinStep || r.kind;
+      const category =
+        f.fileSection ||
+        f.documentType ||
+        f.joinStep ||
+        f.careerEvent ||
+        f.assetType ||
+        f.milestone ||
+        f.handoverStep ||
+        r.kind;
       return {
         staff,
         date,
         category,
-        record: [f.department, f.position, f.grade, f.qualification, f.relationship, f.reference]
+        record: [
+          f.department,
+          f.position,
+          f.grade,
+          f.qualification,
+          f.relationship,
+          f.movement,
+          f.reference,
+        ]
           .filter(Boolean)
           .join(' · '),
         renew: f.verifiedThrough || '—',

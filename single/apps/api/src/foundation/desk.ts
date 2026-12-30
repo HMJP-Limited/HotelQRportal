@@ -85,6 +85,7 @@ export async function depart(c: Ctx, v: Data, deposit: number, room: string) {
   await post('/room', 'Room receivables', 'Accommodation', f.base.accommodation);
   await post('/advance', 'Guest advances', 'Room receivables', deposit);
   await post('/payment', v.account, 'Room receivables', f.due);
+  await tx.$executeRaw`update guest_register set departed=now(),role=case when role='Visitor' then 'Exited' else role end where property_id=${p} and booking=${v.booking} and departed is null`;
   await tx.roomStay.update({
     where: { id: v.booking },
     data: {

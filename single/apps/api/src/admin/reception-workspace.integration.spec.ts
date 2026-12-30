@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { deskEvent } from './reception-continuity.js';
-import type { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
+import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 const encryption = {
   blindIndex: () => 'verified-test-digest',
 } as unknown as PhoneEncryptionService;
@@ -649,4 +649,249 @@ it('rejects a stale price without allocating inventory or recording a posting', 
   expect(
     await db.$queryRaw`select id from hotel_evidence where property_id=${p} and id=${event.id}`,
   ).toEqual([]);
+});
+import { registerAction } from './guest-register.js';
+const secure = new PhoneEncryptionService(new ConfigService({ nodeEnv: 'test' }));
+const registerDesk = new ReceptionWorkspaceController(
+  db,
+  { verifyStepUp: (step: string) => step === 'verified' } as unknown as AuthService,
+  secure,
+);
+async function registerFixture() {
+  const f = await outage();
+  const { owner, p, booking } = f;
+  const policy = (page: Parameters<typeof registerDesk.registerPolicy>[2], value: unknown) =>
+    registerDesk.registerPolicy(
+      owner,
+      p,
+      page,
+      { revision: 0, reason: 'APP-01', value },
+      'verified',
+    );
+  const send = async (body: object, user = f.owner, step = 'verified') =>
+    registerDesk.guestAction(user, p, registerAction.parse({ booking, ...body }), step) as Promise<{
+      id: string;
+    }>;
+  const fields = {
+    name: 'Synthetic Person',
+    address: 'Demo Street',
+    occupation: 'Tester',
+    idType: 'Test ID',
+    signature: 'SIGNED-1',
+  };
+  const add = {
+    op: 'add',
+    fields,
+    role: 'Lead',
+    verified: true,
+    assisted: false,
+    immigrant: false,
+    evidence: 'FORM-1',
+  };
+  const arrive = (name = fields.name) =>
+    db.$transaction(async (tx) =>
+      command(await context(tx, p, owner), {
+        id: uuid(),
+        kind: 'Arrival',
+        fields: {
+          booking,
+          bookingRevision: '1',
+          guests: '1',
+          guest: secure.blindIndex('room-charge-guest-name', name),
+          registration: 'REG-1',
+        },
+        reason: 'Verified guest',
+      }),
+    );
+  const registration = {
+    active: true,
+    effective: '2020-01-01',
+    jurisdiction: 'TEST',
+    form: 'QA',
+    idTypes: ['Test ID'],
+    required: ['signature'],
+  };
+  await expect(policy('registration', registration)).rejects.toThrow();
+  await policy('privacy', { purpose: 'QA', days: 30 });
+  await policy('registration', registration);
+  return { ...f, send, add, arrive, policy, fields };
+}
+it('requires verified particulars and a matching lead at arrival, isolates visitors and enforces overnight capacity', async () => {
+  const { send, add, desk, arrive, policy, fields } = await registerFixture();
+  await expect(arrive()).rejects.toThrow();
+  await expect(send(add, desk)).rejects.toThrow();
+  for (const invalid of [
+    { assisted: true },
+    { immigrant: true },
+    { fields: { ...fields, signature: '' } },
+  ])
+    await expect(send({ ...add, ...invalid })).rejects.toThrow();
+  await send(add);
+  await expect(send(add)).rejects.toThrow();
+  await expect(arrive('Wrong guest')).rejects.toThrow();
+  await arrive();
+  await policy('visitors', { enabled: true, max: 1, overnight: true });
+  const visitor = {
+    op: 'visit',
+    name: 'Another Person',
+    idType: 'Test ID',
+    evidence: 'V-01',
+    verified: true,
+    consent: 'OK-1',
+  };
+  const v = await send(visitor);
+  await expect(send(visitor)).rejects.toThrow();
+  const convert = {
+    ...add,
+    role: undefined,
+    op: 'overnight',
+    entry: v.id,
+    version: 1,
+    fields: { ...fields, name: visitor.name },
+    chargeApproval: 'PAY-1',
+  };
+  const { role, ...input } = convert;
+  expect(role).toBeUndefined();
+  await send(input);
+  const v2 = await send({ ...visitor, name: 'Another Guest' });
+  await expect(
+    send({ ...input, entry: v2.id, fields: { ...fields, name: 'Another Guest' } }),
+  ).rejects.toThrow();
+  await send({ op: 'exit', entry: v2.id, version: 1, evidence: 'END-1' });
+  expect(await send({ op: 'list' })).toMatchObject({ count: 2 });
+});
+it('masks records, limits linking, audits scoped disclosure and protects held or unexpired records', async () => {
+  const { p, send, add, owner, fields, policy, booking } = await registerFixture();
+  const row = await send(add);
+  const target = { entry: row.id, version: 1, evidence: 'QA-1' };
+  expect(JSON.stringify(await send({ op: 'list' }))).not.toContain(fields.name);
+  expect(
+    JSON.stringify(await db.$queryRaw`select * from guest_register where property_id=${p}`),
+  ).not.toContain(fields.name);
+  for (const [q, confirmed] of [
+    [{ name: fields.name }, false],
+    [fields, true],
+  ] as const)
+    expect(await send({ op: 'search', fields: q })).toMatchObject({ matches: [{ confirmed }] });
+  const request = {
+    ...target,
+    op: 'inspect',
+    recipient: 'Test',
+    officer: 'OFF-1',
+    basis: 'REQ-1',
+    from: '2020-01-01',
+    to: '2090-01-01',
+    verified: true,
+  };
+  await expect(send(request, owner, 'expired')).rejects.toThrow();
+  expect(await send(request)).toMatchObject({ details: { fields } });
+  const copy = {
+    ...request,
+    op: 'export',
+    columns: ['occupation'],
+    approval: 'APP-1',
+    mode: 'Written list',
+  };
+  await expect(send(copy)).rejects.toThrow();
+  await policy('authority-requests', { copies: true, recipients: ['Test'] });
+  expect(JSON.stringify(await send(copy))).not.toContain(fields.name);
+  await send({
+    ...target,
+    op: 'correct',
+    fields: { ...fields, occupation: 'QA' },
+    verified: true,
+    immigrant: false,
+    assisted: false,
+  });
+  await expect(send(request)).rejects.toThrow();
+  await db.$executeRaw`update hotel_bookings set state='Cancelled' where id=${booking}`;
+  await expect(send({ ...target, version: 2, op: 'erase' })).rejects.toThrow();
+  await send({ ...target, version: 2, op: 'hold', held: true });
+  await db.$executeRaw`update guest_register set retain_until=now()-interval '1 day' where property_id=${p}`;
+  await expect(send({ ...target, version: 3, op: 'erase' })).rejects.toThrow();
+  await send({ ...target, version: 3, op: 'hold', held: false });
+  await send({ ...target, version: 4, op: 'erase' });
+  expect(await send({ op: 'list' })).toMatchObject({ rows: [] });
+  expect(await db.auditLog.count({ where: { propertyId: p, action: 'register.erase' } })).toBe(1);
+});
+import sharp from 'sharp';
+it('checks scan content, independent review, duplicate versions and strict check-in', async () => {
+  const { member, fields, policy, send, add, arrive } = await registerFixture();
+  await policy('guest-forms', { enabled: true, strict: true, independent: true, days: 30 });
+  const row = await send(add);
+  const base = { entry: row.id, version: 1, evidence: 'QA-1' };
+  const image = (
+    await sharp({ create: { width: 60, height: 60, channels: 3, background: 'white' } })
+      .png()
+      .toBuffer()
+  ).toString('base64');
+  const upload = {
+    ...base,
+    op: 'upload',
+    form: 'FORM-1',
+    location: 'Original safe',
+    pages: [image, image],
+    previous: 0,
+  };
+  await expect(send({ ...upload, pages: ['AAAAAAAAAAAA'] })).rejects.toThrow();
+  await send(upload);
+  await expect(send(upload)).rejects.toThrow();
+  await expect(arrive()).rejects.toThrow();
+  const review = {
+    ...base,
+    op: 'review',
+    accepted: true,
+    legible: true,
+    signed: true,
+    matched: true,
+    paper: 1,
+  };
+  await expect(send(review)).rejects.toThrow();
+  const second = await member('group_admin');
+  await expect(send({ ...review, signed: false }, second)).rejects.toThrow();
+  await send(review, second);
+  expect(await send({ ...base, op: 'read', paper: 1 })).toMatchObject({
+    file: { pages: [image, image] },
+  });
+  await arrive(fields.name);
+});
+it('requires two guest attributes for a link and independent review for uncertain matches', async () => {
+  const { p, booking, owner, member, desk, send, fields, add, arrive } = await registerFixture();
+  await db.$executeRaw`insert into staff_page_grants(assignment_id,property_id,user_id,role,tasks) values(${desk.assignment},${p},${desk.id},'front_desk',array['reception.register.view','reception.register.write'])`;
+  await send(add, desk);
+  await expect(send({ op: 'search', fields }, desk)).rejects.toThrow();
+  await db.$executeRaw`delete from staff_page_grants where assignment_id=${desk.assignment}`;
+  await expect(send({ op: 'list' }, desk)).rejects.toThrow();
+  const second = uuid();
+  await db.$executeRaw`insert into hotel_bookings(property_id,id,room,reference,arrival,departure,plan,nightly,state,contact_ref,party_size) select property_id,${second},room,'RES-002',arrival+5,departure+5,plan,nightly,state,'TEST2',1 from hotel_bookings where id=${booking}`;
+  const [first] = await db.$queryRaw<
+    { guest_id: string }[]
+  >`select guest_id from guest_register where property_id=${p}`;
+  await expect(
+    send({
+      ...add,
+      booking: second,
+      fields: { ...fields, address: 'Changed' },
+      link: first.guest_id,
+    }),
+  ).rejects.toThrow();
+  const row = await send({ ...add, booking: second });
+  const resolve = {
+    op: 'resolve',
+    booking: second,
+    entry: row.id,
+    version: 1,
+    distinct: false,
+    link: first.guest_id,
+    fields,
+    evidence: 'CASE-1',
+  };
+  await expect(send(resolve, owner)).rejects.toThrow();
+  const other = await member('group_admin');
+  await expect(send({ ...resolve, fields: { name: fields.name } }, other)).rejects.toThrow();
+  await send(resolve, other);
+  expect(await send({ op: 'list', booking: second })).toMatchObject({
+    rows: [{ guest: first.guest_id, pending: false }],
+  });
+  await arrive();
 });

@@ -148,3 +148,34 @@ it('requires current dated evidence for every role rehearsal', () => {
   );
   expect(a.filter((s) => s.next === 'Complete')).toHaveLength(1);
 });
+it('includes approved qualification and equipment evidence in the file', () => {
+  const a = personnelHistory(
+    [
+      row('Employee', { number: '1', legalName: 'A' }),
+      row('QualificationRecord', { employee: 'e', qualification: 'HND' }),
+      row('Custody', { employee: 'e', movement: 'Return', assetType: 'Uniform' }),
+    ],
+    '2026-12-30',
+  );
+  expect(a.map((r) => r.record)).toEqual(expect.arrayContaining(['HND', 'Return']));
+});
+it('invalidates the launch check when a reviewer grant is revoked', () => {
+  const grants = ['a', 'b'].map((assignment) =>
+    row('Grant', { assignment, duty: 'review', action: 'Grant' }),
+  );
+  const v = [
+    row('LaunchStep', {
+      launchTask: 'Independent approval routing',
+      verifiedThrough: '2027-01-01',
+      milestoneStatus: 'Completed',
+    }),
+    ...grants,
+  ];
+  expect(launchSteps(v, '2026-12-30')[6].next).toBe('Complete');
+  expect(
+    launchSteps(
+      [row('Grant', { assignment: 'a', duty: 'review', action: 'Revoke' }), ...v],
+      '2026-12-30',
+    )[6].next,
+  ).not.toBe('Complete');
+});

@@ -1,3 +1,4 @@
+import { useGuestRegister, type RegisterProps } from '../lib/use-guest-register.js';
 import { deskOutbox } from '../lib/desk-outbox.js';
 import { useDeskContinuity } from '../lib/use-desk-continuity.js';
 import { Board, QuoteDesk } from './reception-board.js';
@@ -234,6 +235,19 @@ function Desk({
         </button>
       </header>
       {data.layout && data.manage && continuity}
+      {visible && online && data.layout && data.manage && data.selected && (
+        <GuestRegister
+          key={user + hotel + data.selected.id}
+          booking={data.selected.id}
+          send={(body) =>
+            api('/api/v1/staff/reception/register/' + data.property, {
+              method: 'POST',
+              cache: 'no-store',
+              body: JSON.stringify(body),
+            })
+          }
+        />
+      )}
       {!data.layout ? (
         <p role="status">
           Management must choose a reception layout in QR Admin under Booking &amp; Room Management
@@ -538,5 +552,88 @@ function Desk({
         </>
       )}
     </main>
+  );
+}
+function GuestRegister(props: Omit<RegisterProps, 'deliver'>) {
+  const [error, say] = useState('');
+  const controls = useGuestRegister({
+    ...props,
+    deliver: async (name, content, mime) => {
+      const a = document.createElement('a');
+      const url = URL.createObjectURL(
+        new Blob(
+          [
+            mime === 'application/json'
+              ? content
+              : Uint8Array.from(atob(content), (s) => s.charCodeAt(0)),
+          ],
+          { type: mime },
+        ),
+      );
+      a.href = url;
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    },
+  });
+  return (
+    <section aria-label="Guest register" className="rx-continuity">
+      {controls.map((c, i) =>
+        c.run ? (
+          <button type="button" key={i} onClick={c.run}>
+            {c.label}
+          </button>
+        ) : c.set ? (
+          <label key={i}>
+            {c.label}
+            <input autoComplete="off" value={c.value} onChange={(e) => c.set?.(e.target.value)} />
+          </label>
+        ) : c.src ? (
+          c.src.startsWith('data:image') ? (
+            <img style={{ maxWidth: '100%' }} key={i} src={c.src} alt={c.label} />
+          ) : (
+            <iframe sandbox="" key={i} title={c.label} src={c.src} />
+          )
+        ) : c.upload ? (
+          <label key={i}>
+            {c.label}
+            <input
+              type="file"
+              multiple
+              accept="image/png,image/jpeg,application/pdf"
+              onChange={async (e) => {
+                const files = Array.from(e.target.files || []);
+                say('');
+                c.upload?.([]);
+                try {
+                  if (files.length > 8 || files.reduce((n, v) => n + v.size, 0) > 4194304)
+                    throw Error();
+                  c.upload?.(
+                    await Promise.all(
+                      files.map(
+                        (file) =>
+                          new Promise<string>((resolve, reject) => {
+                            const reader = new FileReader();
+                            reader.onload = () => resolve(String(reader.result).split(',')[1]);
+                            reader.onerror = reject;
+                            reader.readAsDataURL(file);
+                          }),
+                      ),
+                    ),
+                  );
+                } catch {
+                  say('Choose up to eight files totalling 4 MiB.');
+                }
+              }}
+            />
+            {error}
+          </label>
+        ) : (
+          <span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }} key={i}>
+            {c.label}
+          </span>
+        ),
+      )}
+    </section>
   );
 }

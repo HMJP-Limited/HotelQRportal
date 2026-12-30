@@ -1,0 +1,95 @@
+import { z } from 'zod';
+import { extras } from '@hotelqr/contracts';
+import { lookup, requireThat, type Ctx } from './model.js';
+const code = z.string().trim().min(1).max(60);
+export const defaults = {
+  registration: {
+    active: false,
+    effective: '',
+    jurisdiction: '',
+    form: '',
+    idTypes: [] as string[],
+    required: [] as string[],
+  },
+  visitors: { enabled: false, max: 2, overnight: false },
+  privacy: { days: 0, purpose: '' },
+  'guest-forms': { enabled: false, strict: false, independent: true, days: 0 },
+  'authority-requests': { copies: false, recipients: [] as string[] },
+};
+export const policies = {
+  registration: z.strictObject({
+    active: z.boolean(),
+    effective: z.iso.date(),
+    jurisdiction: code,
+    form: code,
+    idTypes: z.array(code).min(1).max(30),
+    required: z.array(z.enum(extras)).max(extras.length),
+  }),
+  visitors: z.strictObject({
+    enabled: z.boolean(),
+    max: z.number().int().min(1).max(50),
+    overnight: z.boolean(),
+  }),
+  privacy: z.strictObject({ days: z.number().int().min(1).max(36500), purpose: code }),
+  'guest-forms': z
+    .strictObject({
+      enabled: z.boolean(),
+      strict: z.boolean(),
+      independent: z.boolean(),
+      days: z.number().int().min(1).max(36500),
+    })
+    .refine((x) => !x.strict || x.enabled),
+  'authority-requests': z
+    .strictObject({ copies: z.boolean(), recipients: z.array(code).max(50) })
+    .refine((x) => !x.copies || x.recipients.length > 0),
+};
+export function rule<K extends keyof typeof defaults>(
+  c: Pick<Ctx, 'controls'>,
+  page: K,
+): (typeof defaults)[K] {
+  const row = lookup(c, 'GuestPolicy', page);
+  return row
+    ? (policies[page].parse(JSON.parse(row.data.json)) as (typeof defaults)[K])
+    : defaults[page];
+}
+export function liveRegister(c: Ctx) {
+  const r = rule(c, 'registration');
+  return r.active && r.effective <= c.today;
+}
+export async function registerArrival(
+  c: Ctx,
+  booking: string,
+  room: string,
+  guests: number,
+  digest: string,
+) {
+  const { tx, p } = c;
+  const rows = await tx.$queryRaw<
+    {
+      role: string;
+      charge_digest: string;
+      registration_version: number;
+      pending: boolean;
+      accepted: boolean;
+    }[]
+  >`
+ select g.role,g.charge_digest,g.registration_version,cardinality(g.candidates)>0 pending,
+ (select accepted from guest_papers f where f.property_id=g.property_id and f.entry=g.id and f.entry_version>=(select max(v.version) from guest_revisions v where v.property_id=g.property_id and v.entry=g.id) order by f.version desc limit 1) accepted
+ from guest_register g where g.property_id=${p} and g.booking=${booking} and role in ('Lead','Companion') for update`;
+  if (!liveRegister(c) && !rows.length) return;
+  requireThat(
+    rows.length === guests && rows.some((x) => x.role === 'Lead' && x.charge_digest === digest),
+    'Verify every occupant and match the registered lead guest before arrival.',
+  );
+  const strict = rule(c, 'guest-forms').strict;
+  requireThat(
+    rows.every(
+      (x) =>
+        !x.pending &&
+        x.registration_version === lookup(c, 'GuestPolicy', 'registration')?.revision &&
+        (!strict || x.accepted),
+    ),
+    'Review duplicate matches, required forms and the current registration rules.',
+  );
+  await tx.$executeRaw`update guest_register set arrived=now(),room=${room} where property_id=${p} and booking=${booking} and role in ('Lead','Companion')`;
+}
