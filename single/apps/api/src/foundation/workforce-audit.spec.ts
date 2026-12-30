@@ -163,3 +163,14 @@ it('holds unbalanced journal previews', () => {
   r.lines[0].details.net = '15';
   expect(audit.journalPreview([r])[0].status).toBe('Hold');
 });
+
+it('requires independent evidence for closed filings', () =>
+  expect(
+    audit.filingVersions(
+      [
+        row('Calendar', { deadline: '2026-10-01' }),
+        row('FilingStage', { filingStep: 'Closed', calendar: '1' }),
+      ],
+      '2026-10-02',
+    )[0].next,
+  ).toBe('Escalate overdue'));

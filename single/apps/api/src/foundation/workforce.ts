@@ -1,3 +1,4 @@
+import { filingVersions } from './workforce-audit.js';
 import { journalPreview } from './workforce-audit.js';
 import { trialDelta } from './workforce-audit.js';
 import { collisions } from './workforce-audit.js';
@@ -1451,6 +1452,12 @@ export async function workforce(
         area: 'Payroll',
         title: 'Reconciled payroll · journal preview · unbalanced amounts held',
         rows: journalPreview(reconciled),
+      });
+    if (pay || review)
+      sheets.push({
+        area: 'Compliance',
+        title: 'Filing versions · rejections and evidence coverage',
+        rows: filingVersions(rows, hotel.today),
       });
     if (hr && enabled('Personnel files'))
       sheets.push({

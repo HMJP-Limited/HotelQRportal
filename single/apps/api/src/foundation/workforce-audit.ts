@@ -403,3 +403,33 @@ export function journalPreview(runs: Row[]): Data[] {
       .filter((_, i) => !i || totals[i]);
   });
 }
+export function filingVersions(rows: Entry[], today: string): Data[] {
+  return rows
+    .filter((r) => r.kind === 'Calendar')
+    .map(({ id, fields: f }) => {
+      const stages = rows
+        .filter((x) => x.kind === 'FilingStage' && x.fields.calendar === id)
+        .map((x) => x.fields);
+      const proof = rows.filter((x) => x.kind === 'Filing' && x.fields.calendar === id);
+      const last = stages[0]?.filingStep || 'Not started';
+      return {
+        scheme: f.scheme,
+        period: f.payPeriod,
+        deadline: f.deadline,
+        stage: last,
+        submissions: String(stages.filter((x) => x.filingStep === 'Submitted').length),
+        rejections: String(stages.filter((x) => x.filingStep === 'Rejected').length),
+        evidence: String(proof.length),
+        next:
+          last === 'Rejected'
+            ? 'Prepare corrected filing'
+            : last === 'Closed' && proof.length
+              ? 'Archive'
+              : f.deadline < today
+                ? 'Escalate overdue'
+                : !proof.length
+                  ? 'Collect independent receipt'
+                  : 'Verify status',
+      };
+    });
+}
