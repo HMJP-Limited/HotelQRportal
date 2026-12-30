@@ -201,7 +201,9 @@ export function propose(
       plan.filter((d) => d.outlet === outlet && d.arrival.startsWith(day)).map((d) => d.employee),
     );
     const count = (id: string) =>
-      plan.filter(d=>d.employee===id&&d.arrival>=start&&d.arrival.slice(0,10)<=end).reduce((sum,d)=>sum+interval(d).minutes,0);
+      plan
+        .filter((d) => d.employee === id && d.arrival >= start && d.arrival.slice(0, 10) <= end)
+        .reduce((sum, d) => sum + interval(d).minutes, 0);
     const candidates = rows
       .filter((x) => x.kind === 'Employee' && !present.has(x.id))
       .sort((a, b) => count(a.id) - count(b.id) || a.id.localeCompare(b.id));

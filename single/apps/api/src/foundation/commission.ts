@@ -1,7 +1,7 @@
-import {amount,requireThat,type Data,type Tx} from './model.js'
-import {money} from './pay-engine.js'
-export async function commission(tx:Tx,p:string,login:string,v:Data){
- const [sales]=await tx.$queryRaw<{units:string;total:string}[]>`
+import { amount, requireThat, type Data, type Tx } from './model.js';
+import { money } from './pay-engine.js';
+export async function commission(tx: Tx, p: string, login: string, v: Data) {
+  const [sales] = await tx.$queryRaw<{ units: string; total: string }[]>`
  select count(*)::text units,coalesce(sum(c.net_total),0)::text total
  from active_orders o join properties h on h.id=o."propertyId"
  join order_financial_checks c on c.id=o.id
@@ -10,8 +10,12 @@ export async function commission(tx:Tx,p:string,login:string,v:Data){
  and o."paymentMethod"<>'owner_internal' and c.due=0 and c.net_total>0 and cardinality(coalesce(c.issues,'{}'))=0
  and coalesce(a."staffId",(select e."actorId" from order_events e where e."orderId"=o.id and e."actorType"='staff' and e.revision=1 and e."fromStatus" is null limit 1),o."createdByStaff")=${login}
  and to_char(o."deliveredAt" at time zone 'UTC' at time zone h."timeZone",'YYYY-MM')=${v.period}
- and not exists(select from split_sales s where s.order_id=o.id)`
- const base=Math.max(0,+sales.total-amount(v.budget))
- requireThat(Number.isSafeInteger(base*amount(v.percent)),'Check commission limits')
- return {orders:sales.units,revenue:money(+sales.total),commission:money(Math.round(base*amount(v.percent)/10000))}
+ and not exists(select from split_sales s where s.order_id=o.id)`;
+  const base = Math.max(0, +sales.total - amount(v.budget));
+  requireThat(Number.isSafeInteger(base * amount(v.percent)), 'Check commission limits');
+  return {
+    orders: sales.units,
+    revenue: money(+sales.total),
+    commission: money(Math.round((base * amount(v.percent)) / 10000)),
+  };
 }

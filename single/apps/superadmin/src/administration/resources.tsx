@@ -1,4 +1,4 @@
-import {forecast} from './forecast';
+import { forecast } from './forecast';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -294,7 +294,7 @@ export function Resources({ propertyId }: { propertyId: string }) {
             <span>File entries used {pct(disk.inodes)}</span>
             <span>Alerts in QR Admin at 80% · 90% · 95%</span>
           </div>
-          <p role="status">{forecast(d.samples,disk.free,disk.total)}</p>
+          <p role="status">{forecast(d.samples, disk.free, disk.total)}</p>
           {d.samples.length > 1 && (
             <div className="host-samples">
               <small>Hourly samples · last {d.samples.length} readings</small>
