@@ -1,3 +1,4 @@
+import { forecastDemand } from './workforce-operations.js';
 import { induction } from './workforce-operations.js';
 import { riskReview } from './workforce-controls.js';
 import { costBook } from './workforce-controls.js';
@@ -75,6 +76,7 @@ const gates: Data = {
   WorkRate: 'preview',
   PayReview: 'preview',
   Availability: 'timekeeping',
+  RestRule: 'timekeeping',
   PublishDuty: 'timekeeping',
   ClockRule: 'timekeeping',
   ...Object.fromEntries(rosterKinds.map((k) => [k, 'timekeeping'])),
@@ -299,6 +301,7 @@ export async function workforce(
     SalesBonus: 'Hospitality',
     TeamPool: 'Hospitality',
     LabourPlan: 'Executive intelligence',
+    RestRule: 'Roster planner',
     Personnel: 'Personnel files',
     CandidateStage: 'Personnel files',
     StaffLetter: 'Personnel files',
@@ -1180,6 +1183,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (hr && enabled('Roster planner') && policy?.timekeeping === 'Enabled')
+      sheets.push({
+        area: 'Roster',
+        title: 'Next week · four prior weekday staffing targets',
+        rows: forecastDemand(rows, hotel.today),
+      });
     if (hr && enabled('Personnel files'))
       sheets.push({
         area: 'People',
@@ -2972,6 +2981,10 @@ export async function workforce(
       'Unknown employee',
     );
   if (k === 'Incident') unique('reference');
+  if (k === 'RestRule') {
+    unique('reference');
+    requireThat(Number.isInteger(+v.minutes) && +v.minutes <= 1440, 'Use 0 to 1440 minutes');
+  }
   if (k === 'JoinCheck') {
     unique('reference');
     requireThat(

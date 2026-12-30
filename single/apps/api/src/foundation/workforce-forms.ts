@@ -1572,3 +1572,11 @@ form(
   'employee joinStep milestoneStatus owner deadline verifiedThrough reference',
   'Work through each stage. Check supporting files before completion. Reference the protected evidence and enter the next verification date. Waivers remain visible as gaps.',
 );
+form(
+  'RestRule',
+  'Minimum duty rest',
+  'Roster',
+  'hr',
+  'outlet minutes reference',
+  'Minimum gap before or after a duty, including split shifts. Applies to future proposals, cover and duty checks across outlets. Enter zero to retire this outlet rule.',
+);

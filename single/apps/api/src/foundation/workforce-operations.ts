@@ -37,3 +37,26 @@ export function induction(rows: Entry[], today: string): Data[] {
       };
     });
 }
+export function forecastDemand(rows: Entry[], today: string): Data[] {
+  const targets = of(rows, 'Staffing'),
+    outlets = new Set(targets.map((x) => x.outlet));
+  return [...outlets].flatMap((outlet) =>
+    Array.from({ length: 7 }, (_, i) => {
+      const day = dayOffset(today, i + 1),
+        prior = [1, 2, 3, 4]
+          .map((w) => targets.find((t) => t.outlet === outlet && t.day === dayOffset(day, -7 * w)))
+          .filter((t): t is Data => !!t);
+      const plan = targets.find((t) => t.day === day && t.outlet === outlet);
+      return {
+        day,
+        outlet,
+        samples: String(prior.length),
+        forecast: prior.length
+          ? String(Math.ceil(prior.reduce((a, t) => a + Number(t.units), 0) / prior.length))
+          : '—',
+        planned: plan?.units ?? '—',
+        next: plan ? 'Complete' : 'Set target',
+      };
+    }),
+  );
+}

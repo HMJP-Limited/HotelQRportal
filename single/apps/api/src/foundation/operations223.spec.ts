@@ -13,3 +13,34 @@ it('reopens expired onboarding evidence and respects the latest check', () => {
   expect(induction(a, v.verifiedThrough)[0].next).not.toContain('Guarantor');
   expect(induction(a, '2026-02-01')[0].next).toContain('Guarantor');
 });
+import { forecastDemand } from './workforce-operations.js';
+import { rotaCheck } from './rota.js';
+it('projects same weekday staffing and prevents overnight rest violations', () => {
+  const a = [
+    row('Staffing', { day: '2026-01-01', units: '3', outlet: 'A' }),
+    row('RestRule', { minutes: '480', outlet: 'A' }),
+    row('Contract', { employee: 'e', start: '2026-01-01', end: '2026-02-01' }),
+    row('Duty', {
+      reference: 'a',
+      employee: 'e',
+      arrival: '2026-01-07T23:00',
+      departure: '2026-01-08T04:00',
+    }),
+  ];
+  expect(forecastDemand(a, '2026-01-07')[0].forecast).toBe('3');
+  expect(() =>
+    rotaCheck(
+      'Duty',
+      {
+        reference: 'b',
+        employee: 'e',
+        outlet: 'A',
+        arrival: '2026-01-08T09:00',
+        departure: '2026-01-08T15:00',
+        breakMinutes: '30',
+      },
+      a,
+      '2026-01-01',
+    ),
+  ).toThrow(/rest/i);
+});

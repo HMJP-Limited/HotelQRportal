@@ -49,6 +49,21 @@ export function rotaCheck(k: string, v: Data, rows: Entry[], now: string) {
         ),
       'Duty or leave conflict',
     );
+    const rest = (outlet: string) =>
+      Number(
+        rows.find((x) => x.kind === 'RestRule' && x.fields.outlet === outlet)?.fields.minutes ?? 0,
+      );
+    const at = (s: string) => Date.parse(s + 'Z') / 60000;
+    requireThat(
+      plan
+        .filter((d) => d.employee === v.employee)
+        .every(
+          (d) =>
+            Math.max(at(job.arrival) - at(d.departure), at(d.arrival) - at(job.departure)) >=
+            Math.max(rest(job.outlet), rest(d.outlet)),
+        ),
+      'Minimum duty rest not met',
+    );
   }
   if (k === 'Staffing')
     requireThat(Number.isInteger(+v.units) && +v.units > 0, 'Check planned headcount');
