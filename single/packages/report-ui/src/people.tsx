@@ -502,7 +502,7 @@ export function People({
       const [type, extension] =
         kind === 'PensionDraft'
           ? ['application/json', 'json']
-          : kind === 'CardSheet' ||
+          : kind === 'LetterPDF' || kind === 'CardSheet' ||
               kind === 'PersonnelPDF' ||
               kind === 'StaffCard' ||
               kind === 'FilingPack' ||
@@ -1417,7 +1417,8 @@ export function People({
                               Employment letter PDF
                             </button>
                           )}
-                          {state.canReadScan &&
+                          {r.kind==='Letter'&&r.decision==='Approved'&&<button disabled={busy} onClick={()=>download('LetterPDF',{id:r.id})}>Letter PDF</button>}
+{state.canReadScan &&
                             r.kind === 'Employee' &&
                             r.decision === 'Approved' && (
                               <>

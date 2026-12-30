@@ -1339,3 +1339,8 @@ form(
   'gateway activation arrival reference',
   'Pause a gateway or schedule the earliest new dispatch in hotel time. Requires second approval. Already leased instructions and status enquiries continue. Existing merchant and payout restrictions remain in force.',
 );
+
+Object.assign(choices,{hiringStage:['Applied','Shortlisted','Interviewed','Offered','Hired','Rejected','Withdrawn'],letterType:['Appointment','Confirmation','Promotion','Transfer','Employment verification'],accent:['Forest','Navy','Burgundy'],layout:['Role first','Department first']})
+form('CandidateStage','Applicant pipeline','People','hr','candidateCode position hiringStage day reference','Use a private applicant code and the file reference. Record each decision separately.')
+form('Letter','Employment letters','People','hr','employee letterType day instructions reference','Enter the approved wording. After review, download the letter for signature.')
+form('BadgeStyle','ID card design','People','hr','heading accent layout reference','Choose the heading, colour and field order for single and batch ID cards.')

@@ -6,7 +6,7 @@ import { changes, estimate } from './payroll-lab.js';
 import { randomInt } from 'node:crypto';
 import QRCode from 'qrcode';
 import { propose } from './rota.js';
-import { directory, personnelPDF, cardSheet } from './personnel.js';
+import { directory, personnelPDF, cardSheet, letterPDF } from './personnel.js';
 import { comparison, mapping, providerFile, obligations } from './compliance.js';
 import { csv } from './annual.js';
 import { pensionDraft, filingPack, annualStatement, register, schedule } from './annual.js';
@@ -259,7 +259,7 @@ export async function workforce(
       .activation !== 'Paused';
   const modules: Data = {
     Personnel: 'Personnel files',
-    ContactRecord: 'Personnel files',
+    CandidateStage:'Personnel files',Letter:'Personnel files',BadgeStyle:'Personnel files',ContactRecord: 'Personnel files',
     LifeEvent: 'Personnel files',
     Revalidation: 'Personnel files',
     QualificationRecord: 'Personnel files',
@@ -362,6 +362,13 @@ export async function workforce(
   };
   const audit = async (action: string) =>
     tx.$executeRaw`insert into workforce_access(property_id,actor,action) values(${p},${who},${action})`;
+  if(input?.kind==='LetterPDF'){
+ const letter=rows.find(x=>x.id===input!.fields.id&&x.kind==='Letter')
+ const person=employees.find(x=>x.id===letter?.fields.employee)
+ permit(hr&&tools?.documents==='Enabled'&&enabled('Personnel files')&&letter&&person)
+ await audit('Letter '+letter.id)
+ return {content:await letterPDF(person,letter)}
+ }
   if (input?.kind === 'CardSheet') {
     permit(hr && enabled('Personnel files') && tools?.documents === 'Enabled');
     const ids = input.fields.id.split(',');
@@ -421,7 +428,7 @@ export async function workforce(
     return {
       content: await personnelPDF(
         employee,
-        history,
+        [...history,...rows.filter(x=>x.kind==='BadgeStyle')],
         input.kind === 'StaffCard',
         image ? crypto.decrypt(image.sealed) : undefined,
       ),
@@ -2562,6 +2569,13 @@ export async function workforce(
       employees.some((x) => x.id === v.employee),
       'Unknown employee',
     );
+  if(k==='Letter'||k==='CandidateStage'||k==='BadgeStyle')unique('reference')
+ if(k==='BadgeStyle')requireThat(v.heading.length<=28,'Use a short card heading')
+ if(k==='CandidateStage'){
+ const previous=same.find(s=>s.candidateCode===v.candidateCode)
+ const stages=['Applied','Shortlisted','Interviewed','Offered','Hired']
+ requireThat(v.day<=hotel.today&&(previous?previous.day<=v.day&&stages.slice(0,4).includes(previous.hiringStage)&&[stages[stages.indexOf(previous.hiringStage)+1],'Withdrawn','Rejected'].includes(v.hiringStage):v.hiringStage==='Applied'),'Check hiring stage and date')
+ }
   if (['ContactRecord', 'LifeEvent', 'Revalidation'].includes(k)) unique('employee', 'reference');
   if (k === 'ClockRule')
     requireThat(
