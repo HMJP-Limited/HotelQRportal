@@ -49,3 +49,17 @@ export function coverage(rows:Entry[]):Data[]{
  return {start:f.arrival,end:f.departure,outlet:f.outlet,department:f.department,required:String(required),cover:String(assigned.size),relief:String(Math.max(0,required-assigned.size)),leave:[...leave].join(', ')||'—',restReview:[...fatigue].join(', ')||'—',overtimeHours:(extra/60).toFixed(2),wholeShiftEstimate:cost(Math.round((regular+extra*1.5)*amount(f.hourlyRate)/60))}
  })
 }
+type Register=Entry&{lines?:{employee:string;details:Data;number:string}[]}
+export function variance(rows:Register[],run:Register):Data[]{
+ const rule=rows.find(r=>r.kind==='ReleaseRule')?.fields
+ const limit=+(rule?.percent||25)
+ const prev=rows.filter(r=>r.kind==='Run'&&r.fields.period<run.fields.period).sort((a,b)=>b.fields.period.localeCompare(a.fields.period))[0]
+ const lines=run.lines??[]
+ const total=lines.reduce((n,l)=>n+amount(l.details.net),0)
+ return lines.map(l=>{
+ const d=l.details,old=prev?.lines?.find(t=>t.employee===l.employee)?.details
+ const net=amount(d.net),base=amount(old?.net||'0'),gross=amount(d.gross)
+ const flags=[rule&&total>amount(rule.budget)&&'Batch limit',!old&&'First register',Math.abs(net-base)*100>limit*base&&'Net change',(gross-net)*100>limit*gross&&'High deductions',old&&amount(d.gross)>amount(old.gross)&&'Review allowances or arrears'].filter(Boolean)
+ return {period:run.fields.period,number:l.number,priorPeriod:prev?.fields.period||'—',previous:cost(base),net:cost(net),change:cost(net-base),grossChange:cost(gross-amount(old?.gross||'0')),deductionChange:cost(gross-net-amount(old?.gross||'0')+base),review:flags.join(', ')||'Within limits'}
+ })
+}

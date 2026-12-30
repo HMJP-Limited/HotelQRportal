@@ -13,3 +13,10 @@ const rows=[{kind:'CoveragePlan',id:'p',fields},{kind:'Employee',id:'a',fields:{
 expect(ops.coverage(rows)[0]).toMatchObject({relief:'1',wholeShiftEstimate:'11000.00'})
 expect(ops.coverage([...rows,{kind:'Leave',id:'l',fields:{employee:'a',start:day,end:day}}])[0].relief).toBe('2')
 })
+it('explains arrears, deductions and aggregate payroll exposure',()=>{
+ const run=(period:string,gross:string,net:string)=>({id:period,kind:'Run',fields:{period},lines:[{employee:'a',number:'A',details:{gross,net}}]})
+ const check=ops.variance([run('2026-11','100','90'),{id:'rule',kind:'ReleaseRule',fields:{percent:'20',budget:'80'}}],run('2026-12','150','85'))[0]
+ expect(check.review).toContain('Batch limit')
+ expect(check.review).toContain('High deductions')
+ expect(check.deductionChange).toBe('55.00')
+})

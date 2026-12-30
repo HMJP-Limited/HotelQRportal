@@ -427,6 +427,7 @@ export async function workforce(
     const k = r.kind;
     if (k === 'PayInquiry') return review && desk;
     if (k === 'FilingStage' || k === 'FilingLayout') return pay || review;
+    if(k==='VarianceSignoff')return pay||review;
     if (k === 'Rehearsal') return review || treasury;
     if (settlementKinds.includes(k)) return review || (treasury && k !== 'PayrollClose');
     if (['Exchange', 'Receipt'].includes(k)) return review || treasury;
@@ -509,6 +510,7 @@ export async function workforce(
     )
       return review;
     if (r.kind === 'FilingStage' || r.kind === 'FilingLayout') return review;
+    if(r.kind==='VarianceSignoff')return review && !pay;
     if (r.kind === 'Rehearsal') return review;
     if (settlementKinds.includes(r.kind)) return review && !treasury;
     if (['Exchange', 'Receipt'].includes(r.kind)) return review && !treasury;
@@ -1306,6 +1308,7 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if ((pay||review)&&!!latest) sheets.push({area:'Payroll',title:'Pre-payment exceptions · latest reconciled period',rows:ops.variance(rows.filter(x=>x.kind!=="Run"||reconciled.includes(x)),latest!)});
     if (hr && enabled('Roster planner')) sheets.push({area:'Roster',title:'Occupancy coverage, leave conflicts and relief needed',rows:ops.coverage(rows)});
     if (hr && enabled('Personnel files')) sheets.push({area:'People',title:'Recruitment, personnel and exit actions',rows:ops.cases(rows,hotel.today)});
     if (admin) {
@@ -3116,6 +3119,8 @@ export async function workforce(
     const policy = rows.find((r) => r.kind === 'PayoutPolicy' && r.fields.gateway === v.gateway);
     requireThat(certified(v.gateway), 'Renew the merchant test evidence');
     if (k === 'Disburse') {
+      const releaseRule=rows.find(x=>x.kind==='ReleaseRule')
+      if(run&&!extra&&releaseRule?.fields.ruleState==='Enabled'&&ops.variance(reconciled.concat(releaseRule),run).some(x=>x.review!=='Within limits'))requireThat(rows.some(x=>x.kind==='VarianceSignoff'&&x.fields.run===id&&x.created>releaseRule.created),'Certify payroll exceptions before dispatch')
       const baseline = rows.find((x) => x.kind === 'ParallelCheck' && x.fields.run === id);
       requireThat(
         run?.lines &&
@@ -3525,6 +3530,8 @@ export async function workforce(
       'Unknown employee',
     );
   if(k==='PersonnelCase')ops.caseCheck(rows,v)
+  if(k==='ReleaseRule')requireThat(+v.budget>0&&+v.percent>0&&+v.percent<=100,'Set positive limits up to 100 percent')
+  if(k==='VarianceSignoff')requireThat(v.outcomeNote.trim().length>=10&&reconciled.some(x=>x.id===v.run&&(!deciding||x.author!==who)),'Review the reconciled run independently and explain the differences')
   if(k==='CoveragePlan')ops.planCheck(v)
   if (k === 'Incident') unique('reference');
   if (k === 'FilingLayout') {
