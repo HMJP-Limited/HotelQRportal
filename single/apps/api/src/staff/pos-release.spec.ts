@@ -245,6 +245,7 @@ describe('Windows releases', () => {
         '48.253',
         '48.254',
         '48.255',
+        '48.256',
 
         '49',
       ].map((n) => rank('1.0.0-rc.' + n + edition));

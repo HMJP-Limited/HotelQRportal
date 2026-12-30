@@ -1,3 +1,4 @@
+import { variances } from './workforce-commissioning.js';
 import { integrity } from './workforce-commissioning.js';
 import { onboarding } from './workforce-commissioning.js';
 import { commissioning } from './workforce-commissioning.js';
@@ -1260,6 +1261,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if ((pay || review) && policy?.preview === 'Enabled')
+      sheets.push({
+        area: 'Payroll',
+        title: 'Independent pay checks and staff variances',
+        rows: variances(rows),
+      });
     if (hr && policy?.timekeeping === 'Enabled' && enabled('Roster planner'))
       sheets.push({
         area: 'Attendance',

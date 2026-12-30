@@ -155,3 +155,45 @@ export function integrity(all: Row[], now: string): Data[] {
   }
   return found;
 }
+import { amount } from './model.js';
+import { money } from './pay-engine.js';
+const figures = (f: Data, keys: string[]) => keys.reduce((sum, k) => sum + amount(f[k] || '0'), 0);
+export function variances(rows: Row[]): Data[] {
+  const history = new Map<string, { period: string; f: Data }>();
+  const result: Data[] = [];
+  for (const run of rows
+    .filter((x) => x.kind === 'Run')
+    .sort((a, b) => a.fields.period.localeCompare(b.fields.period))) {
+    const period = run.fields.period;
+    for (const l of run.lines ?? []) {
+      const f = l.details,
+        prev = history.get(l.employee);
+      const ref = rows.find(
+        (x) =>
+          x.kind === 'ParallelLedger' &&
+          x.fields.period === period &&
+          x.fields.employee === l.employee,
+      )?.fields;
+      const gross = figures(f, ['basic', 'housing', 'transport', 'other', 'variable']);
+      const net = gross - figures(f, ['employeePension', 'nhf', 'health', 'paye', 'recovery']);
+      const cost = gross + figures(f, ['employerPension', 'employerHealth', 'nsitf', 'itf']);
+      const fields = ['gross', 'net', 'paye', 'employeePension', 'employerCost'];
+      const changed = (base: Data) =>
+        fields.filter((k) => amount(base[k]) !== amount(f[k])).join(', ') || 'Matched';
+      result.push({
+        period,
+        number: l.number,
+        previous: prev?.period || 'First run',
+        netChange: prev ? money(amount(f.net) - amount(prev.f.net)) : '—',
+        history: prev ? changed(prev.f) : 'New',
+        reference: ref ? changed(ref) : 'Missing register',
+        calculation:
+          gross === amount(f.gross) && net === amount(f.net) && cost === amount(f.employerCost)
+            ? 'Balanced'
+            : 'Investigate components',
+      });
+      history.set(l.employee, { period, f });
+    }
+  }
+  return result.reverse();
+}
