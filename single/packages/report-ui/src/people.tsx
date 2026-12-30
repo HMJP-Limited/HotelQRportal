@@ -172,7 +172,7 @@ function Input({ f, caption }: { f: Field; caption?: string }) {
 function Breakdown({ item }: { item: Item }) {
   const lines = item.lines;
   if (!lines) return null;
-  if (item.kind === 'StaffLetter' || item.kind === 'CyclePay' || item.kind === 'SalesBonus')
+  if (item.kind === 'ExitEstimate' || item.kind === 'StaffLetter' || item.kind === 'CyclePay' || item.kind === 'SalesBonus')
     return (
       <table>
         <caption>{item.title}</caption>

@@ -323,7 +323,7 @@ export async function workforce(
     if (['Time', 'Leave', 'Duty', 'Cover'].includes(k))
       return teamScope(r.fields) || (!!me && me.id === r.fields.employee);
     if (k === 'Policy' || k === 'Grade' || k === 'Calendar') return admin || hr || pay || review;
-    if (k === 'CyclePay' || k === 'SalesBonus') return pay || review;
+    if (['CyclePay','CycleReceipt','ExitEstimate','SalesBonus'].includes(k)) return pay || review;
     if (k === 'Run' || k === 'Supplement') return pay || review;
     if (
       [
@@ -359,7 +359,7 @@ export async function workforce(
       mine.some((a) => a.assignment === v.assignment)
     )
       return false;
-    if (r.kind === 'CyclePay' || r.kind === 'SalesBonus') return review;
+    if (['CyclePay','CycleReceipt','ExitEstimate','SalesBonus'].includes(r.kind)) return review;
     if (r.kind === 'FilingStage') return review;
     if (r.kind === 'Rehearsal') return review;
     if (settlementKinds.includes(r.kind)) return review && !treasury;
@@ -3355,6 +3355,22 @@ export async function workforce(
       );
   }
 
+  if(k==='CycleReceipt'||k==='ExitEstimate'){
+ permit(policy?.preview==='Enabled'&&hotel.currency==='NGN')
+ unique('reference')
+ if(k==='CycleReceipt'){
+ unique('cycleReference')
+ const periodPay=rows.find(x=>x.kind==='CyclePay'&&x.fields.reference===v.cycleReference&&x.fields.employee===v.employee)?.lines?.[0]?.details
+ requireThat(periodPay&&periodPay.period===v.period&&v.day<=hotel.today&&v.day>=periodPay.end&&amount(v.value)>0&&amount(periodPay.net)===amount(v.value)&&!reconciled.some(x=>x.fields.period===v.period),'Check cycle, month, payment date, paid net and reconciliation lock')
+ }else{
+ unique('employee','period')
+ requireThat(rows.some(x=>x.kind==='Exit'&&x.fields.employee===v.employee&&x.fields.day.startsWith(v.period)),'Select the approved exit month')
+ const leave=Number((BigInt(amount(v.hourlyRate))*BigInt(amount(v.units))+50n)/100n)
+ const due=leave+amount(v.amount)-amount(v.otherDeductions)
+ requireThat(Number.isSafeInteger(due)&&due>=0,'Check final earnings and deductions')
+ lines=[{employee:v.employee,number:employees.find(x=>x.id===v.employee)!.fields.number,details:{leaveValue:(leave/100).toFixed(2),net:(due/100).toFixed(2)}}]
+ }
+ }
   if (k === 'CyclePay') {
     permit(policy?.preview === 'Enabled' && hotel.currency === 'NGN');
     unique('reference');

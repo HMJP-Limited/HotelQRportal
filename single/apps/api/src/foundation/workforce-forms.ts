@@ -1456,3 +1456,5 @@ form(
 choices.duty.push('workforceInsights', 'recruitmentDesk', 'welfareDesk');
 form('HireLink','Onboarding handoff','People','hr','candidateCode employee owner deadline reference','Connect a hired application to its employee record and assign onboarding responsibility.')
 form('LetterDesign','Letter stationery','People','hr','heading accent reference','Set the heading and colour for future employment letters. Existing letters retain their original design.')
+form('CycleReceipt','Period payment reconciliation','Payroll','pay','employee period cycleReference value day reference','Match a confirmed bank payment to the approved period pay reference. Approval credits the net amount once against the monthly payroll. Do not also enter an advance.')
+form('ExitEstimate','Final settlement worksheet','Payroll','pay','employee period hourlyRate units amount otherDeductions reference','Hourly rate × unused leave hours, plus confirmed outstanding earnings and less authorised deductions. This worksheet requires independent review before a separate settlement.')
