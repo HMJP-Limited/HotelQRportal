@@ -76,3 +76,13 @@ it('compares private statements in order without exporting hidden fields', () =>
   expect(result[0].netChange).toBe('-1.00');
   expect(result[0]).not.toHaveProperty('secret');
 });
+import { teamProductivity } from './workforce-operations.js';
+it('ranks only comparable outlet measures', () => {
+  const f = { outlet: 'A', measure: 'Rooms', units: '5', goalUnits: '10' };
+  const r = teamProductivity([
+    row('HotelOutput', f),
+    row('HotelOutput', { ...f, units: '9' }),
+    row('HotelOutput', { ...f, units: '50', outlet: 'B' }),
+  ]);
+  expect(r[1]).toMatchObject({ rank: '2', teamMean: '7.00', attainment: '50.0%' });
+});

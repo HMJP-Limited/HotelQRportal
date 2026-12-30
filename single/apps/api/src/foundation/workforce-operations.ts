@@ -103,3 +103,34 @@ export function myChanges(lines: Data[]): Data[] {
     })
     .reverse();
 }
+export function teamProductivity(rows: Entry[]): Data[] {
+  const outputs = of(rows, 'HotelOutput');
+  return outputs
+    .map((f) => {
+      const peers = outputs.filter(
+        (p) => p.period === f.period && p.measure === f.measure && p.outlet === f.outlet,
+      );
+      const total = peers.reduce((sum, p) => sum + Number(p.units), 0);
+      return {
+        period: f.period,
+        outlet: f.outlet,
+        measure: f.measure,
+        staff: rows.find((e) => e.id === f.employee)?.fields.number ?? '—',
+        units: f.units,
+        teamMean: (total / peers.length).toFixed(2),
+        target: f.goalUnits,
+        attainment: +f.goalUnits
+          ? ((100 * Number(f.units)) / Number(f.goalUnits)).toFixed(1) + '%'
+          : '—',
+        revenue: f.value,
+        rank: String(1 + peers.filter((p) => +p.units > +f.units).length),
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.period.localeCompare(a.period) ||
+        a.outlet.localeCompare(b.outlet) ||
+        a.measure.localeCompare(b.measure) ||
+        +a.rank - +b.rank,
+    );
+}
