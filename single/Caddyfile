@@ -139,6 +139,80 @@
 	header @ordinary Permissions-Policy "camera=(self), microphone=(), geolocation=(), usb=(), browsing-topics=()"
 	header /attendance/index.html Permissions-Policy "camera=(), microphone=(), geolocation=(self), usb=(), browsing-topics=()"
 
+	@android {
+		method GET HEAD
+		path /downloads/Hotel-SKU-1.0.0.apk /downloads/Hotel-SKU-1.1.0.apk /downloads/Hotel-SKU-1.2.0.apk /downloads/Hotel-SKU-1.3.0.apk /downloads/Hotel-SKU-1.4.0.apk /downloads/Hotel-SKU-1.5.0.apk /downloads/Hotel-SKU-1.6.0.apk /downloads/Hotel-SKU-1.7.0.apk /downloads/Hotel-SKU-1.8.0.apk /downloads/Hotel-SKU-1.9.0.apk /downloads/Hotel-SKU-2.0.0.apk /downloads/Hotel-SKU-2.1.0.apk /downloads/Hotel-SKU-2.2.0.apk /downloads/Hotel-SKU-2.3.0.apk /downloads/Hotel-SKU-2.4.0.apk /downloads/Hotel-SKU-2.5.0.apk /downloads/Hotel-SKU-2.6.0.apk /downloads/Hotel-SKU-2.7.0.apk /downloads/HotelQR-Staff-Pilot13-1.2.0.apk /downloads/HotelQR-Staff-Pilot14-1.3.0.apk /downloads/HotelQR-Staff-Pilot14-1.3.1.apk /downloads/HotelQR-Staff-Pilot15-1.4.0.apk /downloads/HotelQR-Staff-Pilot16-1.5.0.apk /downloads/HotelQR-Staff-Pilot17-1.6.0.apk /downloads/HotelQR-Staff-Pilot18-1.7.0.apk /downloads/HotelQR-Staff-Pilot19-1.8.0.apk /downloads/HotelQR-Staff-Pilot20-1.9.0.apk /downloads/HotelQR-Staff-Pilot21-2.0.0.apk /downloads/HotelQR-Staff-Pilot22-2.1.0.apk /downloads/HotelQR-Staff-Pilot23-2.2.0.apk /downloads/HotelQR-Staff-Pilot24-2.3.0.apk /downloads/HotelQR-Staff-Pilot25-2.4.0.apk /downloads/HotelQR-Staff-Pilot26-2.5.0.apk /downloads/HotelQR-Staff-Pilot26-2.5.1.apk /downloads/HotelQR-Staff-Pilot27-2.6.0.apk /downloads/HotelQR-Staff-Pilot28-2.7.0.apk /downloads/HotelQR-Staff-Pilot29-2.8.0.apk /downloads/HotelQR-Staff-Pilot29-2.8.1.apk /downloads/HotelQR-Staff-Pilot30-2.9.0.apk /downloads/HotelQR-Staff-Pilot31-3.0.0.apk /downloads/HotelQR-Staff-Pilot32-3.1.0.apk /downloads/HotelQR-Staff-Pilot33-3.2.0.apk /downloads/HotelQR-Staff-Pilot33-3.2.1.apk /downloads/HotelQR-Staff-Pilot34-3.3.0.apk /downloads/HotelQR-Staff-Pilot34-3.3.1.apk /downloads/HotelQR-Staff-Pilot34-3.3.2.apk /downloads/HotelQR-Staff-Pilot34-3.3.3.apk /downloads/HotelQR-Staff-Pilot35-3.3.4.apk /downloads/HotelQR-Staff-Pilot36-3.3.5.apk /downloads/HotelQR-Staff-Pilot37-3.3.6.apk /downloads/HotelQR-Staff-Pilot38-3.3.7.apk /downloads/HotelQR-Staff-Pilot39-3.3.8.apk /downloads/HotelQR-Staff-Pilot40-3.3.9.apk /downloads/HotelQR-Staff-Pilot41-3.4.0.apk /downloads/HotelQR-Staff-Pilot42-3.4.1.apk /downloads/HotelQR-Station-1.0.0.apk /downloads/HotelQR-Station-1.1.0.apk /downloads/HotelQR-Station-1.2.0.apk /downloads/HotelQR-Station-1.3.0.apk
+	}
+	handle @android {
+		map {path} {androidDigest} {
+			/downloads/Hotel-SKU-1.0.0.apk 3fdb3f150c97dc2182f15f737bb59bc919719dbc196bc2de7f86d673ea1df742
+			/downloads/Hotel-SKU-1.1.0.apk 2d4aa953f1709d2f41e615ddfa72170ade97f0208e53da9257051cab22f4af87
+			/downloads/Hotel-SKU-1.2.0.apk d48b25c9f78aaa158e46090436d3df3c900169335e425839d081a880dbe897ed
+			/downloads/Hotel-SKU-1.3.0.apk 0997ff1d0574490af1842cb21af5e0abfe5370acc75433babfb5ecd852abe507
+			/downloads/Hotel-SKU-1.4.0.apk 6edd891ebcc19c453a0b30b6e42d5ddda7dfcdf52333454c808e2a510859dd18
+			/downloads/Hotel-SKU-1.5.0.apk be01126a1de9a6704dc0cecd7a702b3515ed22e36230d914e6962c56c6308235
+			/downloads/Hotel-SKU-1.6.0.apk 76a49f443abbe57ec530879413c67dcad15031be82e39060a01143136fc6ad45
+			/downloads/Hotel-SKU-1.7.0.apk 138782c6538c59d83f74f00f36c6bc685de960379f0f02842b3307342ec6e613
+			/downloads/Hotel-SKU-1.8.0.apk 0d2b8ca1c8b384fb9d0bbba502624f2abc9605266e1e32882bbb4b07bb9549ab
+			/downloads/Hotel-SKU-1.9.0.apk b048f6aad06a5d982c0a6ed624bf086fd606a60ad75dac4aacbbac2842b80f38
+			/downloads/Hotel-SKU-2.0.0.apk f9041a1d1ad09d8a7c2986be3e351a34d5df25b928f5e3333a374cd919024d16
+			/downloads/Hotel-SKU-2.1.0.apk 9e42cce73be37a224c2f1bfdae0cdff30ac1bf358f2816373daeb9a2dd693440
+			/downloads/Hotel-SKU-2.2.0.apk 69539fc5a8ed32a058ef337153979a9dd52bd454329b4b268c7a86a11d4e25c2
+			/downloads/Hotel-SKU-2.3.0.apk 684f2a5a806cc57ae2826bb57cd6dfa7242f6f3ded48ec8b6d82bfb080e3a9a2
+			/downloads/Hotel-SKU-2.4.0.apk cc0f0dbd2c55d3b1d333999e144d477d3da2d7856a7f76f7fbf81fafdcf4d893
+			/downloads/Hotel-SKU-2.5.0.apk 51a29866a508ba04f2f3ff5f076ee59de24b143d67f3b5935dd0d91f231a6322
+			/downloads/Hotel-SKU-2.6.0.apk 5865daf2b0e5ca05ff4233e7a4f634ffea9ccecbee216a107f4d0c96e322a928
+			/downloads/Hotel-SKU-2.7.0.apk e8e5e4d93b3e4d4624665e71e7f793f453c9dee5b72971955b3ffe921efe4a89
+			/downloads/HotelQR-Staff-Pilot13-1.2.0.apk f3525855497842e83d6716bba697a60e7b0ffdb9eda359134cf7f86547979cb0
+			/downloads/HotelQR-Staff-Pilot14-1.3.0.apk 95a7559aa113e24fa5ada9d937c0ccc03ff1e5c3f3720785cbbaad199ca649b8
+			/downloads/HotelQR-Staff-Pilot14-1.3.1.apk 6cc3e5e8b74299c375b062c8c6f7adfce304f6c0cfd7b4dcbf064da9c0d9af11
+			/downloads/HotelQR-Staff-Pilot15-1.4.0.apk c5742fbec9f8c3497cc0a6d56a47cb7fb8478bdcd86f783121ae148c981c71d8
+			/downloads/HotelQR-Staff-Pilot16-1.5.0.apk 3fc1539c03a4cbff40b573e66ad848522444529b5eee06cb45644146d4aace78
+			/downloads/HotelQR-Staff-Pilot17-1.6.0.apk b52ed06ef3f912c1b5185213cfdf8fc2d0abeb6f935d5eee44ff3cf5e28f725a
+			/downloads/HotelQR-Staff-Pilot18-1.7.0.apk 1d7c020d47cb39d395c0c05bbf5378613b1257bb2aaef2880770084a729e281d
+			/downloads/HotelQR-Staff-Pilot19-1.8.0.apk e9f9007d004c94f4f866e80e5d7e3ab929fad419ee25b2dddb680232ba3d636c
+			/downloads/HotelQR-Staff-Pilot20-1.9.0.apk d0dc3b450f4e1a1b22b33666144d2f5baabf865fc4b26f5f2c9d614cdf98ebf0
+			/downloads/HotelQR-Staff-Pilot21-2.0.0.apk d198c69523b6046fa3da271f983f217f241951452f23b488433f53504c9cee04
+			/downloads/HotelQR-Staff-Pilot22-2.1.0.apk dc110c16bc00f64bfa16ecfed094f65b8bc7624af59ef51dc1bb5a0637ba7118
+			/downloads/HotelQR-Staff-Pilot23-2.2.0.apk bd9912e54da039439fe1053f0b7dfdf404d67953138f23e2bafe61fa9627854a
+			/downloads/HotelQR-Staff-Pilot24-2.3.0.apk 31e83728e634e376cdab3ff7804b8608b11277d2373490440902b53cb8835214
+			/downloads/HotelQR-Staff-Pilot25-2.4.0.apk 532233b36da781b360c7e907c0850ae85766b8aa019591d73331a57ee90b1331
+			/downloads/HotelQR-Staff-Pilot26-2.5.0.apk 22c9331deb4b94653c235006a259734e4bd7adf48569523efb7eff3cf72941f0
+			/downloads/HotelQR-Staff-Pilot26-2.5.1.apk 83812707a72b6555d4567e2d0336bd5476696abda7762c5c6f4397c247ba0114
+			/downloads/HotelQR-Staff-Pilot27-2.6.0.apk 97d3ed8c4dc74b466706ba53e5f5a3656e671a12627b6253f2752d8e452d1edb
+			/downloads/HotelQR-Staff-Pilot28-2.7.0.apk ddde4917eff578a66f1d4c5898d0120701e2b2252b1bcc4424be1f7164981a77
+			/downloads/HotelQR-Staff-Pilot29-2.8.0.apk 07cf22d2779b53168e24926d5d6149578bb44e51254fd10935c220675d895005
+			/downloads/HotelQR-Staff-Pilot29-2.8.1.apk ffa957c79d4f5436e950fe1beddc2559de43a842021fa3156a022ba1c7b5c0c3
+			/downloads/HotelQR-Staff-Pilot30-2.9.0.apk 44c2ac56f59171946b042bf59b7ea9d70cbc079251e43589c07eb6fe680b6b18
+			/downloads/HotelQR-Staff-Pilot31-3.0.0.apk 32162fd0fab615e759255d91c5cf5254cc3be237531fb1b49b3571331921a592
+			/downloads/HotelQR-Staff-Pilot32-3.1.0.apk 58a25ab4c7e40c6c981d8087e1ab7178a19d33fb5df3283188f78aa3b6ff1566
+			/downloads/HotelQR-Staff-Pilot33-3.2.0.apk a1abf02b6adc3bd7808e5e65613926967b80f492932043871da17a12a493ef1c
+			/downloads/HotelQR-Staff-Pilot33-3.2.1.apk 0345efca5186b5dd2978ed68b018449d0402dbdea53ecdd38ebdb7ae80d84c76
+			/downloads/HotelQR-Staff-Pilot34-3.3.0.apk 5c8002135c5fbf0bdd7ba68ef63a931673655f07e61205839086c652bccedafa
+			/downloads/HotelQR-Staff-Pilot34-3.3.1.apk 73a82c4e9b443f405c76107850df6880c28a18cbbd4790b4aa1eba51714e9cea
+			/downloads/HotelQR-Staff-Pilot34-3.3.2.apk 2d67dbceb6aa847ad55243f8c98072a16bde2ba164e4331732e623d9f7541a3a
+			/downloads/HotelQR-Staff-Pilot34-3.3.3.apk 13593fcfd089388f0543f801672f0495c67122f252fcc6f1e2524c92286e4369
+			/downloads/HotelQR-Staff-Pilot35-3.3.4.apk 3a974300a6d8b3d9ed38b652da4d669c0582495e52505c3b023bb1452b77314e
+			/downloads/HotelQR-Staff-Pilot36-3.3.5.apk 11b177086494f3264e7b923abbb15d1d0d1d713c6c7f513ae08679eb0bb3b57d
+			/downloads/HotelQR-Staff-Pilot37-3.3.6.apk 95ec39edbd43a94ea2d600580f942139070fc8863c63f15ab557eb52ff0c8b46
+			/downloads/HotelQR-Staff-Pilot38-3.3.7.apk 98952cf64e987123f363a205ae6881092271890f6dd170b17da472bd518bddf6
+			/downloads/HotelQR-Staff-Pilot39-3.3.8.apk 5716c54d5a506605ce66048af1fc50300cd662a921476df0b9d065efdc09f195
+			/downloads/HotelQR-Staff-Pilot40-3.3.9.apk 3ed7a5c4df9c69b082694e56dec4de4d36b26ea0958847b93192356435b6d6c7
+			/downloads/HotelQR-Staff-Pilot41-3.4.0.apk a82f372c6ad6ccb57c7a77b75078d4190d2b7d5878cbd901606b7c11b7007724
+			/downloads/HotelQR-Staff-Pilot42-3.4.1.apk 4adf209e8f9a67bf3a58d7d52ac2bc274cec06d396f5b5a2aab3fba6a2931027
+			/downloads/HotelQR-Station-1.0.0.apk 0f3c7e4d237ef5f054ce6443671988d7b63df768f70666c3fa15788f1abec120
+			/downloads/HotelQR-Station-1.1.0.apk 9f3353f33946ea0a862f7dcf492c747fd3b324a33c2662d0ddd5eed6832b2658
+			/downloads/HotelQR-Station-1.2.0.apk fb5c0d5b615fc0d466b120dace37ef8a219ce79a89ff1b7a0ab3eb7e9b26b45b
+			/downloads/HotelQR-Station-1.3.0.apk cd186fd167a340eebad07652aa6b38680226c45a04261a935bfb9679c54f1e38
+		}
+		rewrite * /windows/{androidDigest}.exe
+		reverse_proxy hotelqr-updates:8080 {
+			header_up -Authorization
+			header_up -Cookie
+			header_down Content-Type application/vnd.android.package-archive
+		}
+	}
+
 	# Older Windows POS services already request this fallback when the
 	# dedicated download host is unreachable. Expose only signed-package paths.
 	@posPackage {

@@ -124,6 +124,7 @@ function readFiles(store, state) {
     const label = base + '.name';
     trusted(label);
     const title = fs.readFileSync(label, 'utf8').trim();
+    if(remote && /^Hotel(?:QR-Staff|QR-Station|-SKU)-[A-Za-z0-9.-]+[.]apk$/.test(title))continue;
     const match =
       /^HotelQR-POS-(RC[0-9.]+|v[0-9.]+)-(Standard-Windows10-11|Legacy-Update-Windows7-SP1|Legacy-AutoSetup-Windows7-SP1|Updater-Repair)-x64\.exe$/.exec(
         title,

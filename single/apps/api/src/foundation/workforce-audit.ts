@@ -632,3 +632,34 @@ export function parallelProof(rows: Row[]): Data[] {
   }
   return result;
 }
+export function ledgerProof(rows: Entry[], runs: Row[]): Data[] {
+  const evidence = rows.filter((x) => x.kind === 'LedgerCheck');
+  return Array.from(new Set([...evidence, ...runs].map((x) => x.fields.period)))
+    .sort()
+    .map((period) => {
+      const registers = runs.filter((r) => r.fields.period === period);
+      const journal = journalPreview(registers);
+      const checks = evidence.filter((c) => c.fields.period === period);
+      const debit = journal.reduce((s, x) => s + amount(x.debit), 0);
+      const net = journal.reduce((s, x) => s + (x.account === 'net' ? amount(x.credit) : 0), 0);
+      const costGap = debit - amount(checks[0]?.fields.employerCost || '0');
+      const netGap = net - amount(checks[0]?.fields.net || '0');
+      return {
+        period,
+        registers: String(registers.length),
+        evidence: String(checks.length),
+        expense: money(debit),
+        net: money(net),
+        expenseGap: checks.length === 1 ? money(costGap) : '—',
+        netGap: checks.length === 1 ? money(netGap) : '—',
+        next:
+          !journal.length || journal.some((x) => x.status === 'Hold')
+            ? 'Hold · reconcile register'
+            : checks.length !== 1
+              ? 'Hold · identify one ledger reference'
+              : costGap || netGap
+                ? 'Hold · investigate differences'
+                : 'Matched · independent close review required',
+      };
+    });
+}

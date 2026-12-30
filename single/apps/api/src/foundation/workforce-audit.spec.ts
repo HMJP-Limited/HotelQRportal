@@ -244,3 +244,15 @@ it('does not mask unequal PAYE when net matches', () => {
     ])[0].payeVariance,
   ).toBe('1.00');
 });
+
+it('refuses to close a period with ambiguous accounting evidence', () => {
+  const check = row('LedgerCheck', { period: '2026-01', employerCost: '15', net: '15' });
+  const runs = [
+    {
+      ...row('Run', { period: '2026-01' }),
+      lines: [{ employee: 'a', number: '1', details: { net: '15', employerCost: '15' } }],
+    },
+  ];
+  expect(audit.ledgerProof([check], runs)[0].next).toContain('Matched');
+  expect(audit.ledgerProof([check, check], runs)[0].next).toContain('Hold');
+});

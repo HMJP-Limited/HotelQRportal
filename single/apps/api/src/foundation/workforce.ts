@@ -1,3 +1,4 @@
+import { ledgerProof } from './workforce-audit.js';
 import { parallelProof } from './workforce-audit.js';
 import { kioskAudit } from './workforce-audit.js';
 import { gradePlan } from './workforce-audit.js';
@@ -1501,6 +1502,12 @@ export async function workforce(
         area: 'Payroll',
         title: 'Independent register · payslip variance by employee and component',
         rows: parallelProof(rows),
+      });
+    if ((pay || review) && policy?.preview === 'Enabled' && enabled('Executive intelligence'))
+      sheets.push({
+        area: 'Payroll',
+        title: 'Period close · independent journal tie-out',
+        rows: ledgerProof(rows, reconciled),
       });
     if (hr && enabled('Personnel files'))
       sheets.push({
