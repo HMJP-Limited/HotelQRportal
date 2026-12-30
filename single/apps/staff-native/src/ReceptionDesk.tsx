@@ -1,9 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { View, AppState } from 'react-native';
 import { Text } from './locale';
-import { Button, Field, s, useWork } from './ui';
+import { Button, Field, Choice, s, useWork } from './ui';
 import {
   deskPath,
+  deskFilters,
+  visibleQueues,
+  deskOperation,
+  queueLine,
+  detailLines,
+  dateLabel,
+  type QueueQuery,
+  type DeskQueue,
   deskDate,
   deskSections,
   type ReceptionDesk,
@@ -11,7 +19,11 @@ import {
 } from '../../../packages/contracts/src/reception';
 
 // Reception data stays in memory only. The general mobile feed can persist offline copies.
-export function ReceptionDeskScreen({ controls }: { controls: () => void }) {
+export function ReceptionDeskScreen({
+  controls,
+}: {
+  controls: (action: ReturnType<typeof deskOperation>) => void;
+}) {
   const { o, online, client } = useWork();
   const [tab, open] = useState<DeskSection>('Today'),
     [selected, pick] = useState(''),
@@ -22,7 +34,9 @@ export function ReceptionDeskScreen({ controls }: { controls: () => void }) {
     [active, focus] = useState(AppState.currentState === 'active');
   const [result, set] = useState<{ key: string; data: ReceptionDesk; updated: number }>(),
     [error, fail] = useState(false);
-  const path = deskPath(o.propertyId, tab, selected),
+  const [work, filter] = useState<QueueQuery>({}),
+    [date, enterDate] = useState('');
+  const path = deskPath(o.propertyId, tab, selected, work),
     key = JSON.stringify([path, search, refresh]);
   useEffect(() => {
     const clock = setInterval(() => tick(Date.now()), 1000);
@@ -85,11 +99,27 @@ export function ReceptionDeskScreen({ controls }: { controls: () => void }) {
     return (
       <>
         <Text>{error ? 'Cannot verify reception access.' : 'Checking reception access…'}</Text>
+        {error && (
+          <Button
+            light
+            title="Return to diary"
+            onPress={() => {
+              filter({});
+              enterDate('');
+              pick('');
+              open('Today');
+              edit('');
+              find('');
+              bump((v) => v + 1);
+            }}
+          />
+        )}
         {retry}
       </>
     );
   const data = result.data,
     b = data.selected,
+    list = data.work,
     clock = Date.parse(data.now) + Math.max(0, now - result.updated);
   return (
     <>
@@ -126,6 +156,8 @@ export function ReceptionDeskScreen({ controls }: { controls: () => void }) {
                   title={t}
                   light={tab !== t}
                   onPress={() => {
+                    filter({});
+                    enterDate('');
                     open(t);
                     find('');
                     edit('');
@@ -143,7 +175,75 @@ export function ReceptionDeskScreen({ controls }: { controls: () => void }) {
             value={term}
             onChangeText={edit}
           />
-          <Button title="Search" onPress={() => find(term.trim())} />
+          <Button
+            title="Search"
+            onPress={() => {
+              filter({});
+              enterDate('');
+              find(term.trim());
+            }}
+          />
+          {tab === 'Today' && (
+            <Choice
+              label="Work queue"
+              items={[
+                { id: '', name: 'Today’s diary' },
+                ...visibleQueues(data.manage).map((id) => ({ id, name: id })),
+              ]}
+              value={work.queue || ''}
+              set={(q) => {
+                edit('');
+                find('');
+                enterDate('');
+                filter(q ? { queue: q as DeskQueue } : {});
+              }}
+            />
+          )}
+          {list && (
+            <>
+              {deskFilters.map((k) =>
+                k === 'date' ? null : list.choices[k].length || work[k] ? (
+                  <Choice
+                    key={k}
+                    label={k === 'clerk' ? 'Assigned clerk' : k}
+                    items={[
+                      { id: '', name: 'All' },
+                      ...list.choices[k].map((o) => ({ id: o.value, name: o.label })),
+                    ]}
+                    value={work[k] || ''}
+                    set={(value) => filter({ ...work, [k]: value, page: 0 })}
+                  />
+                ) : null,
+              )}
+              <Field
+                label={dateLabel(work.queue) + ' · YYYY-MM-DD'}
+                value={date}
+                onChangeText={enterDate}
+                maxLength={10}
+              />
+              <View style={s.row}>
+                <Button
+                  light
+                  title="Apply date"
+                  disabled={
+                    !!date &&
+                    (!/^\d{4}-\d\d-\d\d$/.test(date) ||
+                      !Number.isFinite(Date.parse(date)) ||
+                      new Date(date).toISOString().slice(0, 10) !== date)
+                  }
+                  onPress={() => filter({ ...work, date, page: 0 })}
+                />
+                <Button
+                  light
+                  title="Reset filters"
+                  onPress={() => {
+                    enterDate('');
+                    filter({ queue: work.queue });
+                  }}
+                />
+              </View>
+            </>
+          )}
           {b && (
             <View style={s.card}>
               <Text style={s.cap}>
@@ -152,12 +252,58 @@ export function ReceptionDeskScreen({ controls }: { controls: () => void }) {
               <Text>
                 {b.arrival} → {b.departure} · {b.state} {b.guest}
               </Text>
+              {b.detail &&
+                detailLines(b.detail).map((line, i) => (
+                  <Text key={i}>
+                    {i === 0 ? 'Next · ' : ''}
+                    {line}
+                  </Text>
+                ))}
               <Button light title="Clear selection" onPress={() => pick('')} />
             </View>
           )}
-          {data.manage && <Button title="Hotel controls" onPress={controls} />}
+          {data.manage && (
+            <Button title="Hotel controls" onPress={() => controls(deskOperation(b))} />
+          )}
           {data.more && <Text>First 50 matches. Narrow your search.</Text>}
-          {!data.bookings.length && (search || tab !== 'Shift') && (
+          {list && (
+            <>
+              <Text style={s.cap}>
+                {work.queue} · {list.total} · Overdue first
+              </Text>
+              {list.rows.map((r) =>
+                r.booking ? (
+                  <Button
+                    key={r.id}
+                    light={r.booking !== selected}
+                    title={r.title + ' · ' + queueLine(r)}
+                    onPress={() => pick(r.booking!)}
+                  />
+                ) : (
+                  <View key={r.id} style={s.card}>
+                    <Text style={s.cap}>{r.title}</Text>
+                    <Text>{queueLine(r)}</Text>
+                  </View>
+                ),
+              )}
+              {list.total > 50 && (
+                <View style={s.row}>
+                  <Button
+                    title="Previous"
+                    disabled={!list.page}
+                    onPress={() => filter({ ...work, page: list.page - 1 })}
+                  />
+                  <Text>Page {list.page + 1}</Text>
+                  <Button
+                    title="Next"
+                    disabled={(list.page + 1) * 50 >= list.total}
+                    onPress={() => filter({ ...work, page: list.page + 1 })}
+                  />
+                </View>
+              )}
+            </>
+          )}
+          {!list && !data.bookings.length && (search || tab !== 'Shift') && (
             <Text>No matching reservations.</Text>
           )}
           {data.bookings.map((r) => (

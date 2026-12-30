@@ -15,7 +15,8 @@ export const Route = createFileRoute('/management/hotel-controls')({
 function Controls() {
   const user = currentUser()!;
   const hotels = useControlHotels(user.id);
-  const target = new URLSearchParams(window.location.search).get('reception');
+  const params = new URLSearchParams(window.location.search);
+  const target = params.get('reception');
   const [hotel, choose] = useState(target ?? '');
   const property = hotel ? hotels.data?.find((x) => x.id === hotel) : hotels.data?.[0];
   useWorkspaceScope({ propertyId: property?.id, propertyName: property?.name });
@@ -41,6 +42,11 @@ function Controls() {
             hotel={property.id}
             user={user.id}
             initialArea={target ? 'Reservations' : undefined}
+            initialAction={
+              property.id === target
+                ? { kind: params.get('operation') || '', booking: params.get('booking') || '' }
+                : undefined
+            }
           />
         </>
       )}

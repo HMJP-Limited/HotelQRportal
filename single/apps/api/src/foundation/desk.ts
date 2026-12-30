@@ -3,7 +3,7 @@ import { type Ctx, type Data, amount, save, requireThat, lookup } from './model.
 import { stayStatement } from '../pms/folio-pdf.js';
 import { billPayments, dueOnBill } from '../finance/bill-balance.js';
 
-export async function deskFolios(c: Ctx, id?: string) {
+export async function deskFolios(c: Pick<Ctx, 'tx' | 'p' | 'currency'>, id?: string) {
   const { tx, p } = c;
   const stays = await tx.roomStay.findMany({
     where: {

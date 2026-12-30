@@ -1,3 +1,6 @@
+import { lock } from '../foundation/finance.js';
+import { context } from '../foundation/model.js';
+import { command } from '../foundation/controls.js';
 import { runWithTenantScope } from '../prisma/tenant-context.js';
 import { randomUUID as uuid } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
@@ -55,7 +58,7 @@ async function fixture() {
     db.$transaction((tx) =>
       configureDesk(tx, user, p, { layout, revision, reason: 'Pilot selection' }),
     );
-  return { p, booking, owner, desk, other, open, setup };
+  return { member, p, room: room.id, booking, owner, desk, other, open, setup };
 }
 it('requires a management choice, rejects stale publication and audits the operator', async () => {
   const { open, setup, p, owner, desk } = await fixture();
@@ -111,9 +114,7 @@ it('rejects foreign references, locked stations, removed roles and revoked grant
   await db.roleAssignment.delete({ where: { id: a.desk.assignment } });
   await expect(a.open()).rejects.toMatchObject({ status: 403 });
 });
-it('guards direct reception requests before sign-in, after idle lock, expiry and sign-out', async () => {
-  const { desk, setup } = await fixture();
-  await setup();
+function sessionLab(propertyId: string) {
   const config = new ConfigService({
     nodeEnv: 'test',
     jwt: { secret: 'reception-integration-secret-that-is-long-enough' },
@@ -121,7 +122,7 @@ it('guards direct reception requests before sign-in, after idle lock, expiry and
   const guard = new JwtAuthGuard(db, new Reflector(), config);
   const auth = new AuthService(db, guard, new MfaService(config));
   const controller = new ReceptionWorkspaceController(db, auth);
-  async function visit(token?: string, search?: string) {
+  async function authenticate(token?: string) {
     const url = '/api/v1/staff/reception/workspace';
     const req = {
       method: 'GET',
@@ -135,8 +136,18 @@ it('guards direct reception requests before sign-in, after idle lock, expiry and
       getHandler: () => controller.show,
       switchToHttp: () => ({ getRequest: () => req }),
     } as unknown as ExecutionContext;
-    await runWithTenantScope([desk.propertyId], () => guard.canActivate(ctx));
-    return controller.show(req.user!, { tab: 'Today' }, search);
+    await runWithTenantScope([propertyId], () => guard.canActivate(ctx));
+
+    return req.user!;
+  }
+  return { auth, guard, controller, authenticate };
+}
+it('guards direct reception requests before sign-in, after idle lock, expiry and sign-out', async () => {
+  const { desk, setup } = await fixture();
+  await setup();
+  const { auth, guard, controller, authenticate } = sessionLab(desk.propertyId);
+  async function visit(token?: string, search?: string) {
+    return controller.show(await authenticate(token), { tab: 'Today' }, search);
   }
   await expect(visit()).rejects.toMatchObject({ status: 401 });
   for (const event of ['idleUntil', 'expiresAt', 'logout']) {
@@ -167,4 +178,185 @@ it('separates layout publication from diary and masked guest grants', async () =
   await db.$executeRaw`update staff_page_grants set tasks=array['reception.view'] where assignment_id=${other.assignment}`;
   await expect(open(other, { tab: 'Guests' })).rejects.toMatchObject({ status: 403 });
   expect((await open(other)).bookings[0]?.guest).toBeNull();
+});
+
+it('prioritises overdue arrivals and filters before paging by all five dimensions', async () => {
+  const { p, room, booking, desk, setup, open } = await fixture();
+  await setup();
+  await db.room.update({ where: { id: room }, data: { floor: '2' } });
+  await db.$executeRaw`insert into hotel_controls(property_id,id,kind,code,data,author) values(${p},${uuid()},'RoomType',${room},'{"type":"DELUXE","capacity":"2"}',${desk.id})`;
+  await db.$executeRaw`update hotel_bookings set responsible=${desk.id} where id=${booking}`;
+  await db.$executeRaw`insert into hotel_bookings(property_id,id,room,reference,arrival,departure,plan,nightly,state)
+ select property_id,gen_random_uuid()::text,room,'late-'||n,arrival-1,departure,plan,nightly,state from hotel_bookings cross join generate_series(1,51) n where id=${booking}`;
+  const list = await open(desk, { queue: 'Arrivals', booking });
+  expect(list.work?.total).toBe(52);
+  expect(list.work?.rows).toHaveLength(50);
+  expect(list.work?.rows[0]?.overdue).toBe(true);
+  expect(list.selected?.detail?.action).toBe('Review room assignment');
+  expect((await open(desk, { queue: 'Arrivals', page: 1 })).work?.rows[1]?.booking).toBe(booking);
+  const filters = {
+    floor: '2',
+    category: 'DELUXE',
+    clerk: desk.id,
+    date: list.today,
+    source: 'Legacy',
+  };
+  expect((await open(desk, { queue: 'Arrivals', ...filters })).work?.total).toBe(1);
+  for (const key of Object.keys(filters))
+    expect(
+      (await open(desk, { queue: 'Arrivals', ...filters, [key]: 'missing' })).work?.total,
+    ).toBe(0);
+});
+
+it('distinguishes pending bank receipts, proved advances, folio balances and departures', async () => {
+  const { p, room, booking, desk, setup, open } = await fixture();
+  await setup();
+  for (const [account, direction] of [
+    ['Bank', 'Receipt'],
+    ['Bank', 'Refund'],
+    ['Cash', 'Receipt'],
+  ] as const) {
+    await db.$executeRaw`insert into hotel_requests(property_id,id,kind,data,note,author,due,policy,state)values(${p},${uuid()},'Deposit',${JSON.stringify({ account, direction, booking })}::jsonb,'review',${desk.id},now()-interval '1 hour','{}','Pending')`;
+  }
+  const pending = await open(desk, { queue: 'Pending transfers', booking });
+  expect(pending.work?.rows[0]?.overdue).toBe(true);
+  expect(pending.selected?.detail).toMatchObject({
+    balance: 24600,
+    transfer: true,
+    action: 'Request finance review',
+  });
+  await db.$executeRaw`update hotel_requests set state='Approved' where property_id=${p} and data->>'direction'='Receipt' and data->>'account'='Bank'`;
+  expect((await open(desk, { queue: 'Pending transfers' })).work?.total).toBe(0);
+  await db.$executeRaw`update hotel_bookings set arrival=arrival-2,departure=departure-2,deposit=4000 where id=${booking}`;
+  await db.roomStay.create({
+    data: {
+      id: booking,
+      roomId: room,
+      guestNameDigest: 'hidden',
+      source: 'desk_pilot',
+      folioRef: 'F1',
+      stayCharges: { currency: 'NGN', accommodation: 24600, other: 300, paid: 4000, revision: 1 },
+    },
+  });
+  for (const queue of ['Departures', 'In-house', 'Outstanding balances'] as const) {
+    const r = await open(desk, { queue, booking });
+    expect(r.work?.total).toBe(1);
+    expect(r.selected?.detail?.balance).toBe(20900);
+  }
+  expect((await open(desk, { queue: 'Arrivals' })).work?.total).toBe(0);
+  await db.roomStay.update({ where: { id: booking }, data: { checkedOutAt: new Date() } });
+  for (const queue of ['Departures', 'In-house', 'Outstanding balances'] as const)
+    expect((await open(desk, { queue })).work?.total).toBe(0);
+});
+
+it('uses audited timing settings without reviving expired holds or granting payment access', async () => {
+  const { p, booking, owner, desk, other, setup, open } = await fixture();
+  await setup();
+  await db.$executeRaw`update hotel_bookings set state='Held',expires=now()+interval '45 minutes' where id=${booking}`;
+  expect((await open(desk, { queue: 'Expiring holds' })).work?.total).toBe(1);
+  const publish = (who: StaffUserData) =>
+    db.$transaction((tx) =>
+      configureDesk(
+        tx,
+        who,
+        p,
+        {
+          revision: 0,
+          reason: 'Management decision',
+          timing: { holdMinutes: 30, cleanMinutes: 20, repairMinutes: 90, handoverMinutes: 60 },
+        },
+        'ReceptionTiming',
+      ),
+    );
+  await expect(publish(desk)).rejects.toMatchObject({ status: 403 });
+  await publish(owner);
+  await expect(publish(owner)).rejects.toMatchObject({ status: 409 });
+  expect(await db.auditLog.count({ where: { propertyId: p, action: 'reception.timing' } })).toBe(1);
+  expect((await open(desk, { queue: 'Expiring holds' })).work?.total).toBe(0);
+  await db.$executeRaw`update hotel_bookings set expires=now()-interval '1 second' where id=${booking}`;
+  expect((await open(desk, { queue: 'Expiring holds', booking })).selected?.state).toBe('Expired');
+  await db.$executeRaw`insert into staff_page_grants(assignment_id,property_id,user_id,role,tasks) values(${other.assignment},${p},${other.id},'runner',array['reception.view'])`;
+  for (const queue of ['Handovers', 'Pending transfers', 'Outstanding balances'] as const)
+    await expect(open(other, { queue })).rejects.toMatchObject({ status: 403 });
+});
+it('keeps unresolved handovers, inspection and repair deadlines in the correct hotel', async () => {
+  const { p, room, booking, desk, owner, other, setup, open } = await fixture();
+  await setup();
+  await db.$executeRaw`insert into hotel_room_work(property_id,room,worker,state,version,updated) values(${p},${room},${desk.id},'Cleaned',1,now()-interval '2 hours')`;
+  await db.$executeRaw`insert into hotel_controls(property_id,id,kind,code,data,author) values(${p},${uuid()},'RoomBlock',${room},'{"condition":"Maintenance"}',${desk.id})`;
+  expect((await open(desk, { queue: 'Cleaning' })).work?.rows[0]).toMatchObject({
+    owner: 'Clerk',
+    detail: 'Awaiting inspection',
+    overdue: true,
+  });
+  expect((await open(desk, { queue: 'Repairs', booking })).selected?.detail?.readiness).toContain(
+    'Repair block',
+  );
+  const outlet = await db.outlet.create({
+    data: { propertyId: p, type: 'bar', nameI18n: { en: 'Desk' } },
+  });
+  for (const [status, complaint] of [
+    ['open', false],
+    ['resolved', false],
+    ['open', true],
+  ] as const) {
+    await db.$executeRaw`insert into staff_desk_items(id,property_id,outlet_id,kind,author,assignee,title,note,status,guest_complaint,created) values(${uuid()},${p},${outlet.id},'handover',${owner.id},${other.id},'Queue','Follow up',${status},${complaint},now()-interval '3 hours')`;
+  }
+  const hand = await open(desk, { queue: 'Handovers' });
+  expect(hand.work?.total).toBe(1);
+  expect(hand.work?.rows[0]).toMatchObject({ owner: 'Clerk', overdue: true, detail: 'Follow up' });
+});
+it('refreshes two independent sessions after cancellation and rejects the stale clerk draft', async () => {
+  const { p, booking, desk: second, member, setup, open } = await fixture();
+  await setup();
+  const first = await member('front_desk');
+  const { auth, authenticate } = sessionLab(p);
+  const clerk = await authenticate((await auth.issueSession(first.id)).accessToken);
+  const desk = await authenticate((await auth.issueSession(second.id)).accessToken);
+  expect(clerk.familyId).not.toBe(desk.familyId);
+  const options = { booking, queue: 'Arrivals' } as const;
+  const [a, b] = await Promise.all([open(clerk, options), open(desk, options)]);
+  const draft = { booking, bookingRevision: String(b.selected?.detail?.revision) };
+  const cancel = (user: StaffUserData, fields: typeof draft) =>
+    db.$transaction(async (tx) => {
+      await lock(tx, p);
+      return command(await context(tx, p, user), {
+        id: uuid(),
+        kind: 'Cancel',
+        fields,
+        reason: 'Test cancellation',
+      });
+    });
+  const results = await Promise.allSettled([
+    cancel(clerk, { booking, bookingRevision: String(a.selected?.detail?.revision) }),
+    cancel(desk, draft),
+  ]);
+  expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  expect(results.find((r) => r.status === 'rejected')).toMatchObject({ reason: { status: 409 } });
+  expect(
+    await db.$queryRaw`select actor from hotel_evidence where property_id=${p} and operation='Cancel'`,
+  ).toHaveLength(1);
+  for (const user of [desk, clerk]) {
+    const refreshed = await open(user, options);
+    expect(refreshed.work?.total).toBe(0);
+    expect(refreshed.selected?.state).toBe('Cancelled');
+    expect(refreshed.selected?.detail?.revision).toBe(Number(draft.bookingRevision) + 1);
+  }
+  expect(draft.bookingRevision).toBe(String(b.selected?.detail?.revision));
+});
+it('offers only supported actions after inventory, inspection, payment and repair checks', async () => {
+  const { p, room, booking, desk, owner, setup, open } = await fixture();
+  await setup();
+  await db.$executeRaw`insert into booking_categories(property_id,code,label,capacity,adults,children,beds,amenities) values(${p},'DBL','Double',2,2,0,1,'Desk')`;
+  await db.$executeRaw`insert into booking_inventory(property_id,room,legacy_id,category,capacity,verified_by,approved_by)values(${p},${room},'101','DBL',2,${desk.id},${owner.id})`;
+  await db.$executeRaw`insert into hotel_controls(property_id,id,kind,code,data,author) values(${p},${uuid()},'RoomType',${room},'{"type":"DBL","capacity":"2"}',${owner.id})`;
+  const detail = async () => (await open(desk, { booking })).selected?.detail;
+  expect((await detail())?.action).toBe('Request inspection');
+  await db.$executeRaw`insert into hotel_room_work(property_id,room,worker,state,version) values(${p},${room},${desk.id},'Released',2)`;
+  expect((await detail())?.action).toBe('Review payment');
+  await db.$executeRaw`update hotel_bookings set deposit=24600 where id=${booking}`;
+  expect((await detail())?.operation).toBe('Arrival');
+  await db.$executeRaw`insert into booking_restrictions(property_id,room,id,starts,ends,reason,work_version)values(${p},${room},${uuid()},(now() at time zone 'Africa/Lagos')::date-2,(now() at time zone 'Africa/Lagos')::date-1,'Review',1)`;
+  expect((await open(desk, { queue: 'Repairs' })).work?.rows[0]?.overdue).toBe(true);
+  expect((await detail())?.operation).toBeUndefined();
 });

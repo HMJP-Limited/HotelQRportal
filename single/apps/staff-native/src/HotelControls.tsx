@@ -12,7 +12,8 @@ import { Action, Details, type Input } from './Action';
 import { Text, Alert } from './locale';
 import { Button, Field, Choice, useWork, useFeed, s } from './ui';
 
-export function HotelControls() {
+type FromDesk = { action?: { kind: string; booking: string } };
+export function HotelControls({ action }: FromDesk) {
   const { o } = useWork();
   const path = '/staff/hotel-controls/' + o.propertyId;
   const [day, pick] = useState(''),
@@ -39,13 +40,13 @@ export function HotelControls() {
         />
       </View>
       {status}
-      {data && <Board d={data} path={path} key={path + data.day} />}
+      {data && <Board action={action} d={data} path={path} key={path + data.day} />}
     </>
   );
 }
-function Board({ d, path }: { d: State; path: string }) {
-  const [area, choose] = useState('Reviews'),
-    [kind, select] = useState(''),
+function Board({ d, path, action }: { d: State; path: string } & FromDesk) {
+  const [area, choose] = useState(action ? 'Reservations' : 'Reviews'),
+    [kind, select] = useState(action?.kind || ''),
     [limit, more] = useState(15);
   const opts = options(d);
   const areas = Array.from(
@@ -64,7 +65,19 @@ function Board({ d, path }: { d: State; path: string }) {
   const rows = d.finance?.days[6]?.outlets || [];
   function inputs(key: string): Input[] {
     if (key === 'bookingRevision') return [];
-    if (key === 'booking') return [{ key, label: 'Booking', items: bookingOptions(d, op) }];
+    if (key === 'booking') {
+      const items = bookingOptions(d, op);
+      const target = action?.kind === op ? action.booking : '';
+      const initial = items.some((x) => x.id === target) ? target : '';
+      return [
+        {
+          key,
+          label: target && !initial ? 'Booking changed · review current version' : 'Booking',
+          items,
+          initial,
+        },
+      ];
+    }
     if (key === 'counts')
       return rows.flatMap((x) =>
         tender.map((t) => ({

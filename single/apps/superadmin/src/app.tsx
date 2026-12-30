@@ -1,3 +1,4 @@
+import { ReceptionTiming } from './administration/reception-timing.js';
 import { ReceptionLayout } from './administration/reception-layout.js';
 import { GuideLibrary } from '@hotelqr/report-ui/guides';
 import { People } from '@hotelqr/report-ui/people';
@@ -1185,7 +1186,9 @@ function HotelCommandCenter({
               />
             ) : null}
             {section.startsWith('settings/booking-room-management/') && propertyId && (
-              section.endsWith('/workspace') ? (
+              section.endsWith('/alerts') ? (
+                <ReceptionTiming key={propertyId} property={propertyId} />
+              ) : section.endsWith('/workspace') ? (
                 <ReceptionLayout key={propertyId} property={propertyId} />
               ) : section.endsWith('/rates') || section.endsWith('/discounts') ? (
                 <BookingPricing key={section + propertyId} property={propertyId} discounts={section.endsWith('/discounts')} />

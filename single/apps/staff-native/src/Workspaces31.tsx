@@ -29,6 +29,7 @@ export function Workspaces({ search }: { search: string }) {
     [tab, show] = useState('');
   const b = useContext(Receiver)!;
   const hotel = o.propertyId;
+  const [action, route] = useState<{ hotel: string; kind: string; booking: string }>();
   const controls = useFeed(
     online &&
       !client.profile?.lockStation &&
@@ -96,13 +97,24 @@ export function Workspaces({ search }: { search: string }) {
       </>
     ),
     Reception: !client.profile?.lockStation &&
-      (access.task('reception.view') || access.roles.some(
-        (r) => r.propertyId === hotel && !r.outletId &&
-          ['front_desk', 'group_admin', 'property_admin'].includes(r.role),
-      )) && (
-        <ReceptionDeskScreen key={hotel + client.user.id} controls={() => show('Hotel controls')} />
+      (access.task('reception.view') ||
+        access.roles.some(
+          (r) =>
+            r.propertyId === hotel &&
+            !r.outletId &&
+            ['front_desk', 'group_admin', 'property_admin'].includes(r.role),
+        )) && (
+        <ReceptionDeskScreen
+          key={hotel + client.user.id}
+          controls={(a) => {
+            route(a ? { hotel, ...a } : undefined);
+            show('Hotel controls');
+          }}
+        />
       ),
-    'Hotel controls': controls && <HotelControls key={hotel} />,
+    'Hotel controls': controls && (
+      <HotelControls key={hotel} action={action?.hotel === hotel ? action : undefined} />
+    ),
     'Page access': online &&
       !client.profile?.lockStation &&
       access.roles.some(
@@ -162,7 +174,13 @@ export function Workspaces({ search }: { search: string }) {
         </View>
       )}
       {actions[tab] && (
-        <Sheet title={tab} close={() => show('')}>
+        <Sheet
+          title={tab}
+          close={() => {
+            route(undefined);
+            show('');
+          }}
+        >
           {actions[tab]}
         </Sheet>
       )}

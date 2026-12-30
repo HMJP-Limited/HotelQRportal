@@ -22,8 +22,16 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { myTasks } from '../staff/tasks.js';
 import { lock } from '../foundation/finance.js';
 import { current, permit, save, type Tx, type Control } from '../foundation/model.js';
-import { deskSections, type DeskBooking } from '@hotelqr/contracts';
+import { receptionWork } from './reception-queues.js';
+import { deskQueues, defaultDeskTiming, deskSections, type DeskBooking } from '@hotelqr/contracts';
 const query = z.strictObject({
+  queue: z.enum(deskQueues).optional(),
+  page: z.coerce.number().int().min(0).max(100000).optional(),
+  date: z.iso.date().optional(),
+  floor: z.string().max(160).optional(),
+  source: z.string().max(160).optional(),
+  category: z.string().max(160).optional(),
+  clerk: z.string().max(160).optional(),
   propertyId: z.string().uuid().optional(),
   booking: z.string().uuid().optional(),
   q: z.string().trim().min(1).max(160).optional(),
@@ -34,7 +42,15 @@ const choice = z.strictObject({
   revision: z.number().int().nonnegative(),
   reason: z.string().trim().min(5).max(300),
 });
-type Choice = z.infer<typeof choice>;
+const minutes = z.coerce.number().int().min(1).max(10080);
+const timingSchema = z.strictObject({
+  holdMinutes: minutes,
+  cleanMinutes: minutes,
+  repairMinutes: minutes,
+  handoverMinutes: minutes,
+});
+const deadlines = choice.omit({ layout: true }).extend({ timing: timingSchema });
+type Choice = z.infer<typeof choice> | z.infer<typeof deadlines>;
 async function access(tx: Tx, user: StaffUserData) {
   permit(user.familyId && !user.lockedStation && !user.roles.some((r) => r.role === 'director'));
   const assignments = await tx.roleAssignment.findMany({
@@ -55,6 +71,7 @@ async function access(tx: Tx, user: StaffUserData) {
       property: { id: string; name: string };
       manage: boolean;
       guestAccess: boolean;
+      finance: boolean;
       configure: boolean;
       view: boolean;
     }
@@ -68,6 +85,7 @@ async function access(tx: Tx, user: StaffUserData) {
     const manage = !!last?.manage || admin || a.role === 'front_desk';
     rights.set(p, {
       property: a.property,
+      finance: !!last?.finance || admin || a.role === 'accountant',
       manage,
       view: manage || tasks.includes('reception.view'),
       guestAccess: !!last?.guestAccess || admin || tasks.includes('reception.guests'),
@@ -77,50 +95,59 @@ async function access(tx: Tx, user: StaffUserData) {
   }
   return rights;
 }
-async function setting(tx: Tx, p: string) {
+async function setting(tx: Tx, p: string, kind = 'ReceptionLayout') {
   const [record] = await tx.$queryRaw<
     Control[]
-  >`select id,kind,code,data,revision from hotel_controls where property_id=${p} and kind='ReceptionLayout' and code='DESK'`;
+  >`select id,kind,code,data,revision from hotel_controls where property_id=${p} and kind=${kind} and code='DESK'`;
   const layout = record?.data.layout;
   return {
     layout: layout === '08' || layout === '12' ? layout : null,
+    timing: timingSchema.catch(defaultDeskTiming).parse(record?.data),
     revision: record?.revision ?? 0,
     record,
   };
 }
-export async function configureDesk(tx: Tx, user: StaffUserData, p: string, input?: Choice) {
+export async function configureDesk(
+  tx: Tx,
+  user: StaffUserData,
+  p: string,
+  input?: Choice,
+  kind: 'ReceptionLayout' | 'ReceptionTiming' = 'ReceptionLayout',
+) {
   if (input) await lock(tx, p);
   permit((await access(tx, user)).get(p)?.configure);
-  const { layout, revision, record } = await setting(tx, p);
+  const { layout, timing, revision, record } = await setting(tx, p, kind);
   if (!input)
     return {
       layout,
       revision,
+      timing,
       history: await tx.auditLog.findMany({
-        where: { propertyId: p, targetType: 'ReceptionLayout' },
+        where: { propertyId: p, targetType: kind },
         select: { actorId: true, reason: true, createdAt: true, after: true },
         orderBy: { createdAt: 'desc' },
         take: 10,
       }),
     };
   current(input.revision === revision);
+  const values = 'timing' in input ? input.timing : { layout: input.layout };
   await save(
     { tx, p, who: user.id, controls: record ? [record] : [] },
-    'ReceptionLayout',
+    kind,
     'DESK',
-    { layout: input.layout },
+    Object.fromEntries(Object.entries(values).map(([k, v]) => [k, String(v)])),
     randomUUID(),
   );
-  const after = { layout: input.layout, revision: revision + 1 };
+  const after = { ...values, revision: revision + 1 };
   await tx.auditLog.create({
     data: {
       actorType: 'staff',
       actorId: user.id,
-      action: 'reception.layout',
-      targetType: 'ReceptionLayout',
+      action: kind === 'ReceptionLayout' ? 'reception.layout' : 'reception.timing',
+      targetType: kind,
       targetId: p,
       propertyId: p,
-      before: { layout, revision },
+      before: { ...(kind === 'ReceptionLayout' ? { layout } : timing), revision },
       after,
       reason: input.reason,
     },
@@ -164,6 +191,22 @@ export async function receptionDesk(tx: Tx, user: StaffUserData, input: z.infer<
     layout,
   };
   if (!layout) return { ...base, bookings: [], selected: null, more: false };
+  const timing = input.queue ? (await setting(tx, p, 'ReceptionTiming')).timing : defaultDeskTiming;
+  if (input.queue && !input.booking) {
+    const { work } = await receptionWork(
+      tx,
+      p,
+      user.id,
+      manage,
+      right.finance,
+      today,
+      now,
+      input,
+      null,
+      timing,
+    );
+    return { ...base, work, bookings: [], selected: null, more: false };
+  }
   const q = input.q?.toLowerCase() ?? '',
     selected = input.booking ?? null;
   // Project only operational identifiers. Guest searches inspect the visible suffix only.
@@ -171,10 +214,10 @@ export async function receptionDesk(tx: Tx, user: StaffUserData, input: z.infer<
  with diary as (
  select b.id,b.reference,r.number,b.arrival::text,b.departure::text,
  case when s."checkedOutAt" is not null then 'Departed' when s.id is not null then 'In house'
- when b.state='Held' and b.expires<=statement_timestamp() then 'Expired' else b.state end as state,
+ when b.state='Held' and b.expires<=${now} then 'Expired' else b.state end as state,
  case when ${guestAccess} and length(b.contact_ref)>=6 then '•••'||right(b.contact_ref,3) end as guest
  from hotel_bookings b join rooms r on r.id=b.room and r."propertyId"=b.property_id
- left join room_stays s on s.id=b.id and s."roomId"=r.id where b.property_id=${p}
+ left join room_stays s on s.id=b.id and s."roomId"=r.id where b.property_id=${p} and (${!input.queue} or b.id=${selected}::text)
  ), ranked as (
  select *,case when ${q}<>'' then strpos(lower(reference),${q})>0 or strpos(lower(number),${q})>0 or coalesce(lower(guest)=${q} or lower(right(guest,3))=${q},false)
  when ${input.tab}='Today' then (arrival<=${today} and departure>=${today}) or state='In house'
@@ -182,10 +225,25 @@ export async function receptionDesk(tx: Tx, user: StaffUserData, input: z.infer<
  else (departure>=${today} and state in ('Enquiry','Confirmed','Held')) or state='In house' end as matched from diary)
  select * from ranked where matched or id=${selected}::text
  order by (id is not distinct from ${selected}::text) desc,case when ${input.tab}='Rooms' then number end,arrival,number,id limit 52`;
-  const matches = rows.filter((r) => r.matched);
+  const matches = input.queue ? [] : rows.filter((r) => r.matched);
+  const pinned = rows.find((r) => r.id === selected) ?? null;
+  const { work, detail } = await receptionWork(
+    tx,
+    p,
+    user.id,
+    manage,
+    right.finance,
+    today,
+    now,
+    input,
+    pinned,
+    timing,
+  );
+
   return {
     ...base,
-    selected: rows.find((r) => r.id === selected) ?? null,
+    work,
+    selected: pinned ? { ...pinned, detail } : null,
     bookings: matches.slice(0, 50),
     more: matches.length > 50,
   };
@@ -214,6 +272,29 @@ export class ReceptionWorkspaceController {
     return this.db.$transaction((tx) => receptionDesk(tx, user, input), {
       isolationLevel: 'RepeatableRead',
     });
+  }
+  @Get('admin/reception-timing/:propertyId')
+  @Header('Cache-Control', 'private, no-store')
+  timing(@CurrentUser() user: StaffUserData, @Param('propertyId', ParseUUIDPipe) p: string) {
+    return this.db.$transaction((tx) => configureDesk(tx, user, p, undefined, 'ReceptionTiming'), {
+      isolationLevel: 'RepeatableRead',
+    });
+  }
+  @Post('admin/reception-timing/:propertyId')
+  publishTiming(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(deadlines)) input: z.infer<typeof deadlines>,
+    @Headers('x-step-up-token') step?: string,
+  ) {
+    if (!this.auth.verifyStepUp(step, user.id))
+      throw new ForbiddenException({
+        error: {
+          code: 'STEP_UP_REQUIRED',
+          message: 'Verify your identity to change queue deadlines.',
+        },
+      });
+    return this.db.$transaction((tx) => configureDesk(tx, user, p, input, 'ReceptionTiming'));
   }
   @Get('admin/reception-workspace/:propertyId')
   @Header('Cache-Control', 'private, no-store')

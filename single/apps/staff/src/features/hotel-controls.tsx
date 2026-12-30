@@ -275,17 +275,20 @@ export function HotelControls({
   hotel,
   user,
   initialArea,
+  initialAction,
 }: {
   hotel: string;
   user: string;
   initialArea?: string;
+  initialAction?: { kind: string; booking: string };
 }) {
   const [date, setDate] = useState('');
   const [area, select] = useState(initialArea || '');
-  const [kind, pick] = useState('');
+  const [kind, pick] = useState(initialAction?.kind || '');
   const [room, choose] = useState('');
   const [filter, search] = useState('');
   const [nonce, reset] = useState(0);
+  const [draftBooking, retainBooking] = useState<{ key: string; value: string }>();
   const [refundBooking, setRefundBooking] = useState('');
   const [amendQuote, review] = useState<{ price: NightPrice; quoteVersion: string }>();
   const [quote, setQuote] = useState<Data>({});
@@ -337,6 +340,9 @@ export function HotelControls({
   });
   const mutation = useMutation({
     onSettled: () => cache.invalidateQueries({ queryKey: availabilityKey }),
+    onError: (error) => {
+      if ('status' in error && error.status === 409) void result.refetch();
+    },
     mutationFn: (body: string) =>
       api<{ message: string }>(url, {
         method: 'POST',
@@ -453,13 +459,33 @@ export function HotelControls({
     if (name === 'bookingRevision') return null;
     if (name === 'booking') {
       const eligible = bookingOptions(d, op);
+      const key = op + d.day + nonce;
+      const initial =
+        draftBooking?.key === key
+          ? draftBooking.value
+          : op === 'Deposit'
+            ? refundBooking
+            : nonce === 0 && initialAction?.kind === op
+              ? initialAction.booking
+              : '';
+      const stale = !!initial && !eligible.some((b) => b.id === initial);
       return (
         <label key={name}>
           Booking
-          <select name="booking" required defaultValue={op === 'Deposit' ? refundBooking : ''}>
+          <select
+            name="booking"
+            required
+            value={stale ? '' : initial}
+            onChange={(e) => retainBooking({ key, value: e.target.value })}
+          >
             <option disabled value="">
-              {eligible.length ? 'Select booking' : 'No eligible bookings'}
+              {stale
+                ? 'Booking changed · select the current version'
+                : eligible.length
+                  ? 'Select booking'
+                  : 'No eligible bookings'}
             </option>
+
             {eligible.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
