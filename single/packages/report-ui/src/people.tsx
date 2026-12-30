@@ -171,7 +171,7 @@ function Input({ f, caption }: { f: Field; caption?: string }) {
 function Breakdown({ item }: { item: Item }) {
   const lines = item.lines;
   if (!lines) return null;
-  if(item.kind==='CyclePay')return <table><caption>Period pay · NGN · payable only after monthly reconciliation</caption><tbody>{Object.entries(lines[0]!.details).map(([k,v])=><tr key={k}><th>{k}</th><td>{v}</td></tr>)}</tbody></table>
+  if(item.kind==='CyclePay'||item.kind==='SalesBonus')return <table><caption>{item.title} · NGN</caption><tbody>{Object.entries(lines[0]!.details).map(([k,v])=><tr key={k}><th>{k}</th><td>{v}</td></tr>)}</tbody></table>
   const sum = (...names: string[]) =>
     lines.reduce(
       (n, line) => n + names.reduce((a, k) => a + Math.round(Number(line.details[k]) * 100), 0),
@@ -504,7 +504,7 @@ export function People({
       const [type, extension] =
         kind === 'PensionDraft'
           ? ['application/json', 'json']
-          : kind === 'LetterPDF' || kind === 'CardSheet' ||
+          : kind === 'StaffLetterPDF' || kind === 'CardSheet' ||
               kind === 'PersonnelPDF' ||
               kind === 'StaffCard' ||
               kind === 'FilingPack' ||
@@ -1421,7 +1421,7 @@ export function People({
                               Employment letter PDF
                             </button>
                           )}
-                          {r.kind==='Letter'&&r.decision==='Approved'&&<button disabled={busy} onClick={()=>download('LetterPDF',{id:r.id})}>Letter PDF</button>}
+                          {r.kind==='StaffLetter'&&r.decision==='Approved'&&<button disabled={busy} onClick={()=>download('StaffLetterPDF',{id:r.id})}>StaffLetter PDF</button>}
 {state.canReadScan &&
                             r.kind === 'Employee' &&
                             r.decision === 'Approved' && (

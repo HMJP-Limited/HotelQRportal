@@ -1,3 +1,4 @@
+import {commission} from './commission.js'
 import {calculateCycle} from './period-pay.js'
 import {stationKey,checkProof} from './station-proof.js'
 import { centre, workforceTrends } from './centre.js';
@@ -64,7 +65,7 @@ const gates: Data = {
   ...Object.fromEntries(rosterKinds.map((k) => [k, 'timekeeping'])),
   Vacancy: 'recruitment',
   Selection: 'recruitment',
-  Letter: 'recruitment',
+  Letter: 'recruitment', CandidateStage:'recruitment',StaffLetter:'recruitment',
   CaseAction: 'cases',
   Milestone: 'training',
   Applicant: 'recruitment',
@@ -261,7 +262,7 @@ export async function workforce(
       .activation !== 'Paused';
   const modules: Data = {
     Personnel: 'Personnel files',
-    CandidateStage:'Personnel files',Letter:'Personnel files',BadgeStyle:'Personnel files',ContactRecord: 'Personnel files',
+    CandidateStage:'Personnel files',StaffLetter:'Personnel files',BadgeStyle:'Personnel files',ContactRecord: 'Personnel files',
     LifeEvent: 'Personnel files',
     Revalidation: 'Personnel files',
     QualificationRecord: 'Personnel files',
@@ -302,7 +303,7 @@ export async function workforce(
     if (['Time', 'Leave', 'Duty', 'Cover'].includes(k))
       return teamScope(r.fields) || (!!me && me.id === r.fields.employee);
     if (k === 'Policy' || k === 'Grade' || k === 'Calendar') return admin || hr || pay || review;
-    if(k==='CyclePay')return pay||review
+    if(k==='CyclePay'||k==='SalesBonus')return pay||review
     if (k === 'Run' || k === 'Supplement') return pay || review;
     if (
       [
@@ -338,7 +339,7 @@ export async function workforce(
       mine.some((a) => a.assignment === v.assignment)
     )
       return false;
-    if(r.kind==='CyclePay')return review
+    if(r.kind==='CyclePay'||r.kind==='SalesBonus')return review
     if (r.kind === 'FilingStage') return review;
     if (r.kind === 'Rehearsal') return review;
     if (settlementKinds.includes(r.kind)) return review && !treasury;
@@ -366,8 +367,8 @@ export async function workforce(
   };
   const audit = async (action: string) =>
     tx.$executeRaw`insert into workforce_access(property_id,actor,action) values(${p},${who},${action})`;
-  if(input?.kind==='LetterPDF'){
- const letter=rows.find(x=>x.id===input!.fields.id&&x.kind==='Letter')
+  if(input?.kind==='StaffLetterPDF'){
+ const letter=rows.find(x=>x.id===input!.fields.id&&x.kind==='StaffLetter')
  const person=employees.find(x=>x.id===letter?.fields.employee)
  permit(hr&&tools?.documents==='Enabled'&&enabled('Personnel files')&&letter&&person)
  await audit('Letter '+letter.id)
@@ -2583,7 +2584,7 @@ export async function workforce(
  requireThat(v.reference===(target?.id??input.id),'Invalid reference')
  checkProof(station.fields,v,person.id)
  }
-  if(k==='Letter'||k==='CandidateStage'||k==='BadgeStyle')unique('reference')
+  if(k==='StaffLetter'||k==='CandidateStage'||k==='BadgeStyle')unique('reference')
  if(k==='BadgeStyle')requireThat(v.heading.length<=28,'Use a short card heading')
  if(k==='CandidateStage'){
  const previous=same.find(s=>s.candidateCode===v.candidateCode)
@@ -3177,6 +3178,16 @@ export async function workforce(
     );
   }
   let lines: Snapshot[] | undefined;
+ if(k==='SalesBonus'){
+ permit(enabled('Hospitality')&&policy?.preview==='Enabled'&&policy?.benefits==='Enabled'&&hotel.currency==='NGN')
+ unique('employee','period');unique('reference')
+ const person=employees.find(x=>x.id===v.employee)
+ requireThat(person&&person.fields.login&&v.period<hotel.today.slice(0,7)&&!reconciled.some(x=>x.fields.period===v.period),'Choose linked employee and completed open month')
+ const result=await commission(tx,p,person.fields.login,v)
+ lines=[{employee:person.id,number:person.fields.number,details:result}]
+ if(deciding)requireThat(JSON.stringify(lines)===JSON.stringify(target!.lines),'Sales changed. Recalculate')
+ }
+
   if(k==='CyclePay'){permit(policy?.preview==='Enabled'&&hotel.currency==='NGN');unique('reference');lines=[calculateCycle(rows,v)];if(deciding)requireThat(JSON.stringify(lines)===JSON.stringify(target!.lines),'Inputs changed. Recalculate period pay')}
   if (k === 'Run') {
     requireThat(
