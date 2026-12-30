@@ -245,3 +245,52 @@ export function followUp(rows: Entry[], today: string, discipline: boolean): Dat
     })
     .sort((a, b) => a.deadline.localeCompare(b.deadline));
 }
+
+export function costBook(run: Ledger, rows: Entry[]): Data[] {
+  const period = run.fields.period;
+  return (run.lines || []).flatMap(({ employee, number, details }) => {
+    const own = rows.filter((r) => r.fields.employee === employee);
+    const minutes = new Map<string, number>();
+    for (const { kind, fields: f } of own)
+      if (kind === 'Time' && f.arrival.startsWith(period))
+        minutes.set(f.outlet, (minutes.get(f.outlet) || 0) + interval(f).minutes);
+    const worked = [...minutes.values()].reduce((n, m) => n + m, 0);
+    if (!worked) {
+      const contract = own
+        .filter(
+          (r) =>
+            r.kind === 'Contract' &&
+            r.fields.start.slice(0, 7) <= period &&
+            r.fields.end.slice(0, 7) >= period,
+        )
+        .sort((a, b) => b.fields.start.localeCompare(a.fields.start))[0];
+      minutes.set(contract?.fields.outlet || 'Unallocated', 1);
+    }
+    const divisor = BigInt(worked || 1);
+    let used = 0;
+    const split = (key: string, weight: number) => {
+      const total = BigInt(amount(details[key]));
+      const part = (n: number) => (BigInt(n) * total + divisor / 2n) / divisor;
+      return money(Number(part(used + weight) - part(used)));
+    };
+    return [...minutes]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([outlet, w]) => {
+        const result = {
+          period,
+          staff: number,
+          outlet,
+          basis: worked
+            ? 'Approved minutes'
+            : outlet === 'Unallocated'
+              ? 'Review'
+              : 'Latest contract',
+          minutes: String(worked ? w : 0),
+          gross: split('gross', w),
+          employerCost: split('employerCost', w),
+        };
+        used += w;
+        return result;
+      });
+  });
+}

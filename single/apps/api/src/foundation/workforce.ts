@@ -1,3 +1,4 @@
+import { costBook } from './workforce-controls.js';
 import { followUp } from './workforce-controls.js';
 import { earnings } from './workforce-controls.js';
 import { payBridge } from './workforce-controls.js';
@@ -1176,6 +1177,13 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+
+    if ((pay || review) && policy?.preview === 'Enabled')
+      sheets.push({
+        area: 'Payroll',
+        title: 'Outlet costs · reconciled pay by current approved hours or contract',
+        rows: reconciled.flatMap((run) => costBook(run, rows)),
+      });
 
     if (hr && policy?.training === 'Enabled')
       sheets.push({

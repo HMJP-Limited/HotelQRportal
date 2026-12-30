@@ -115,3 +115,20 @@ it('reopens appealed cases without exposing other files', () => {
   expect(followUp(rows, today, true)[0].next).toBe('Escalate overdue');
   expect(followUp(rows, today, false)).toEqual([]);
 });
+import { costBook } from './workforce-controls.js';
+
+it('balances multi-outlet rounding and isolates missing assignments', () => {
+  const times = ['A', 'B', 'C'].map((outlet, i) =>
+    r('Time', {
+      employee: 'a',
+      arrival: today + 'T0' + i + ':00',
+      departure: today + 'T0' + (i + 1) + ':00',
+      outlet,
+      breakMinutes: '0',
+    }),
+  );
+  expect(costBook(run, times).reduce((n, a) => n + Math.round(+a.employerCost * 100), 0)).toBe(
+    10301,
+  );
+  expect(costBook(run, [])[0].outlet).toBe('Unallocated');
+});
