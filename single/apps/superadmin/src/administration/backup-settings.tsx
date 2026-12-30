@@ -40,7 +40,7 @@ type Entry = { config: Config; tested: string | null };
 type DbPlan = Plan & { retention: number; weeks?: number; months?:number };
 type Copy = { at: string; name: string; sha256: string; bytes: number; key: string };
 type DbStatus = {
-  rehearsal?: {at:string;passed:boolean}|null;
+  rehearsal?: {at:string;passed:boolean;seconds?:number;snapshot?:string}|null;
   plan: DbPlan;
   revision: number;
   next: string | null;
@@ -408,6 +408,14 @@ function DatabasePanel({
             <Database size={20} /> Database backups
           </h2>
           <p>Hotel records · PostgreSQL · Hetzner Storage Box</p>
+          <details><summary>Server loss rehearsal and recovery checklist</summary>
+          <p>Last isolated database restore · {db.rehearsal?.seconds!=null?db.rehearsal.seconds+' seconds':'Awaiting timing'} · Latest offsite snapshot age · {latest?Math.floor((Date.now()-Date.parse(latest.at))/60000)+' minutes':'Unknown'}</p>
+          <ol><li>Notify the recovery lead and freeze dispatch, transfers and webhook retries.</li>
+          <li>Record the last verified snapshot time and independent key custodian. Restore the encrypted copy on an isolated replacement host.</li>
+          <li>Verify image IDs and configuration against the recovery inventory. Keep outbound providers disabled.</li>
+          <li>Compare order IDs, payment amounts and statuses, cash totals and pending queues. Reconcile external settlements before replay.</li>
+          <li>Test staff access and receipts. Record independent approval, actual downtime and the last recovered transaction before switching traffic.</li></ol>
+          <p>Automated rehearsal covers an isolated database copy. Whole-host failover requires independent evidence.</p></details>
           <p role={stale||!tested?'alert':'status'}>{stale?'Backup overdue':'Backup within schedule'} · {tested?'Local restore verified':'Local restore needs review'} · {db.rehearsal?.at??'No rehearsal recorded'}</p>
           <button type="button" onClick={()=>{
             const a=document.createElement('a')

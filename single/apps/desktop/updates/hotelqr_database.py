@@ -91,7 +91,7 @@ def identity_id():
 def rehearsal():
     try:
         data=json.loads((ROOT/'rehearsal.json').read_text())
-        return dict(at=data['at'],passed=data['passed'] is True)
+        return dict(at=data['at'],passed=data['passed'] is True,seconds=data.get('seconds'),snapshot=data.get('snapshot'))
     except (OSError,KeyError,ValueError,TypeError):
         return None
 
