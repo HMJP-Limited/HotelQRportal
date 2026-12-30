@@ -22,6 +22,11 @@ export function requiresActionProof(method: string, path: string, query?: Record
   );
 }
 export type Proof = { sub: string; type?: string; fid?: string; jti?: string; exp: number };
+// Only the actor instance authenticated by this request can consume the proof.
+const verifiedActions = new WeakSet<StaffUserData>();
+export function consumeAdminAction(actor: StaffUserData) {
+  return verifiedActions.delete(actor);
+}
 export async function verifyAdminAction(
   db: Prisma.TransactionClient,
   actor: StaffUserData,
@@ -56,4 +61,5 @@ export async function verifyAdminAction(
   const used =
     await db.$executeRaw`INSERT INTO super_admin_action_proofs(id,expires_at) VALUES(${proof.jti}::uuid,${new Date(proof.exp * 1000)}) ON CONFLICT DO NOTHING`;
   if (used !== 1) throw required();
+  verifiedActions.add(actor);
 }

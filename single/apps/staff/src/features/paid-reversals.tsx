@@ -123,6 +123,10 @@ export function PaidReversals({
     enabled: !!allowed && completed && open,
     queryFn: () => api<Portion[]>(path + '/' + order!.id),
   });
+  const canDirect =
+    completed &&
+    order?.paymentMethod === 'manual_pos' &&
+    user?.roles.some((r) => r.role === 'group_admin' && !r.outletId && r.propertyId === property);
   const selected = choices.data?.find((x) => x.sale === sale);
   const queue = useQuery({
     queryKey: ['reversals', property, user?.id],
@@ -132,15 +136,35 @@ export function PaidReversals({
   });
   const save = useMutation({
     mutationFn: (body: object) =>
-      api<{ state: string }>(manual ? path : '/api/v1/staff/transactions/paid-void', {
-        method: 'POST',
-        body: JSON.stringify(body),
-      }),
+      api<{ state: string; amountVoided?: number; amountRetained?: number }>(
+        manual ? path : '/api/v1/staff/transactions/paid-void',
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+      ),
     onSuccess: (result) => {
       show(false);
       void client.invalidateQueries();
       onSuccess(
-        order ? 'Reversal sent for independent approval.' : 'Reversal ' + result.state + '.',
+        order &&
+          result.state === 'voided' &&
+          result.amountRetained !== undefined &&
+          result.amountVoided !== undefined
+          ? 'Voided ' +
+              order.currency +
+              ' ' +
+              (result.amountVoided / 100).toFixed(2) +
+              ' on ' +
+              order.number +
+              '. Retained ' +
+              order.currency +
+              ' ' +
+              (result.amountRetained / 100).toFixed(2) +
+              '.'
+          : order
+            ? 'Reversal sent for independent approval.'
+            : 'Reversal ' + result.state + '.',
       );
     },
   });
@@ -244,8 +268,32 @@ export function PaidReversals({
                 onSubmit={(e) => {
                   e.preventDefault();
                   const f = new FormData(e.currentTarget);
+                  const direct =
+                    canDirect &&
+                    (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'direct';
+                  if (
+                    direct &&
+                    (!selected ||
+                      !window.confirm(
+                        'Void ' +
+                          order.currency +
+                          ' ' +
+                          (selected.amount / 100).toFixed(2) +
+                          ' for ' +
+                          selected.outlet +
+                          ' on ' +
+                          order.number +
+                          '? Keep ' +
+                          order.currency +
+                          ' ' +
+                          (selected.keep / 100).toFixed(2) +
+                          '. No refund will be issued.',
+                      ))
+                  )
+                    return;
                   save.mutate({
                     action: 'request',
+                    ...(direct && { direct: true }),
                     order: order.id,
                     amount: order.totalMinor,
                     revision: order.financialRevision,
@@ -328,6 +376,16 @@ export function PaidReversals({
                 >
                   Submit for approval
                 </button>
+                {canDirect && (
+                  <button
+                    type="submit"
+                    value="direct"
+                    className="ops-button"
+                    disabled={save.isPending || !selected || choices.isFetching}
+                  >
+                    Direct void with MFA
+                  </button>
+                )}
               </form>
             ) : (
               <>

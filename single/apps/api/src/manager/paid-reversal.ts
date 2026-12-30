@@ -1,3 +1,4 @@
+import { consumeAdminAction } from '../auth/super-admin-action.js';
 import { balances } from './settlement.js';
 import { itemOffer } from './item-void.js';
 import { syncFullVoid } from '../support/completed-void.js';
@@ -16,6 +17,7 @@ const reason = z.string().trim().min(5).max(240);
 export const reversalInput = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('request'),
+    direct: z.literal(true).optional(),
     order: z.uuid(),
     portion: z.strictObject({ sale: z.uuid(), amount: z.int().positive() }).optional(),
     amount: z.int().positive(),
@@ -235,6 +237,22 @@ export async function reversePaid(db: PrismaClient, a: StaffUserData, p: string,
           },
         });
       if (b.action === 'request') {
+        if (b.direct) {
+          if (
+            !b.portion ||
+            b.kind !== 'entry_error' ||
+            b.replacement ||
+            !a.familyId ||
+            a.mcpGrantId ||
+            a.lockedStation ||
+            !a.roles.some((r) => r.propertyId === p && !r.outletId && r.role === 'group_admin') ||
+            !consumeAdminAction(a) ||
+            !(await paidOperators(tx, a.id, p)).some((r) => r.role === 'group_admin' && !r.outletId)
+          )
+            throw new ForbiddenException(
+              'Direct void requires a property Super Admin and fresh MFA.',
+            );
+        }
         const o = await tx.order.findFirst({
           where: { id: b.order, propertyId: p, isSynthetic: false, outlet: { status: 'active' } },
         });
@@ -260,6 +278,62 @@ export async function reversePaid(db: PrismaClient, a: StaffUserData, p: string,
         >`select 1 from paid_order_reversals where state<>'rejected' and (replacement_id=${o.id} or order_id=${other?.id ?? null})`;
         if (linked.length)
           throw new ConflictException('The retained order cannot itself be reversed.');
+        if (b.direct) {
+          const v = snap.portion;
+          if (
+            !v ||
+            !can(site, 'orders.reverse_approve') ||
+            !can(v.destination, 'orders.reverse_approve')
+          )
+            throw new ForbiddenException();
+          // Pending dual-control requests can never be converted to direct voids.
+          const existing = await tx.$queryRaw<
+            unknown[]
+          >`select 1 from paid_order_reversals where order_id=${o.id} and state<>'rejected'`;
+          if (existing.length)
+            throw new ConflictException('A reversal already exists for this order.');
+          const correction = await applyPortion(
+            tx,
+            {
+              id,
+              order_id: o.id,
+              outlet_id: site,
+              property_id: p,
+              requester: a.id,
+              reason: b.reason,
+              evidence: b.evidence,
+              replacement_id: null,
+              state: 'direct',
+              snapshot: snap,
+            },
+            a.id,
+            'Super Admin direct void with MFA',
+            v,
+          );
+          await log(o.id, 'direct_void', snap, {
+            id,
+            correction,
+            actor: a.id,
+            authority: 'group_admin',
+            mfaVerified: true,
+            reason: b.reason,
+            evidence: b.evidence,
+            noFunds: true,
+            paymentId: snap.order.payment,
+            amountVoided: v.amount,
+            amountRetained: v.keep,
+            portion: v.sale,
+            orderStatus: v.keep ? 'completed' : 'voided',
+            paymentStatus: v.keep ? 'captured' : 'voided',
+            refundIssued: false,
+          });
+          return {
+            id: correction,
+            state: 'voided',
+            amountVoided: v.amount,
+            amountRetained: v.keep,
+          };
+        }
         const n =
           await tx.$executeRaw`insert into paid_order_reversals(id,property_id,outlet_id,order_id,replacement_id,requester,reason,evidence,snapshot) values(${id},${p},${site},${o.id},${other?.id ?? null},${a.id},${b.reason},${b.evidence},${JSON.stringify(snap)}::jsonb) on conflict do nothing`;
         if (!n) throw new ConflictException('A reversal already exists for this order.');
@@ -521,4 +595,5 @@ async function applyPortion(tx: Tx, r: Row, actor: string, decision: string, v: 
   )
     throw conflict();
   await tx.$executeRaw`update shift_report set detail=jsonb_set(detail-'completion','{correction}',to_jsonb(${r.id}::text)) where property_id=${r.property_id} and (coalesce(detail->'latest',detail)->'bills' @> jsonb_build_array(jsonb_build_object('number',${updated.number}::text)) or coalesce(detail->'latest',detail)->'receipts' @> jsonb_build_array(jsonb_build_object('number',${updated.number}::text)))`;
+  return credit.id;
 }
