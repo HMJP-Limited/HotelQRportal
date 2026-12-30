@@ -65,3 +65,50 @@ export function commissioning(
   }
   return result;
 }
+export function onboarding(rows: Entry[], today: string, employee?: string): Data[] {
+  const groups = new Map<
+    string,
+    { people: number; complete: number; open: number; late: number; missing: number }
+  >();
+  const requests: Data[] = [];
+  for (const e of rows.filter((x) => x.kind === 'Employee' && (!employee || employee === x.id))) {
+    const refs = rows.filter((x) => x.fields.employee === e.id);
+    if (refs.some((x) => x.kind === 'Exit' && x.fields.day <= today)) continue;
+    const dept = (refs.find((x) => x.kind === 'Profile') ?? e).fields.department || 'Unknown';
+    const g = groups.get(dept) ?? { people: 0, complete: 0, open: 0, late: 0, missing: 0 };
+    g.people++;
+    const before = g.open;
+    if (!refs.some((x) => x.kind === 'Document' && x.fields.verifiedThrough >= today)) g.missing++;
+    for (const step of checkpoints) {
+      const f = refs.find((x) => x.kind === 'JoinCheck' && x.fields.joinStep === step)?.fields;
+      if (f?.milestoneStatus === 'Completed' && f.verifiedThrough >= today) continue;
+      g.open++;
+      if (f && (f.deadline < today || f.verifiedThrough < today)) g.late++;
+      if (f && f.milestoneStatus !== 'Waived')
+        requests.push({
+          step,
+          deadline: f.deadline,
+          status:
+            f.verifiedThrough < today
+              ? 'Renew evidence'
+              : f.deadline < today
+                ? 'Overdue'
+                : f.milestoneStatus,
+          next: 'Contact HR with supporting information',
+        });
+    }
+    if (g.open === before) g.complete++;
+    groups.set(dept, g);
+  }
+  return employee
+    ? requests
+    : Array.from(groups, ([department, g]) => ({
+        department,
+        staff: String(g.people),
+        complete: String(g.complete),
+        progress: Math.round((100 * g.complete) / g.people) + '%',
+        openSteps: String(g.open),
+        overdueOrExpired: String(g.late),
+        withoutCurrentDocument: String(g.missing),
+      }));
+}

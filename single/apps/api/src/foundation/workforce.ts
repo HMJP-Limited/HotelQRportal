@@ -1,3 +1,4 @@
+import { onboarding } from './workforce-commissioning.js';
 import { commissioning } from './workforce-commissioning.js';
 import { sandbox, attendanceLab } from './rehearsal.js';
 import { journalControl, readiness } from './workforce-readiness.js';
@@ -1261,6 +1262,18 @@ export async function workforce(
     if (hr && enabled('Personnel files'))
       sheets.push({
         area: 'People',
+        title: 'Department onboarding coverage',
+        rows: onboarding(rows, hotel.today),
+      });
+    if (me && rights.self && enabled('My workspace') && enabled('Personnel files'))
+      sheets.push({
+        area: 'Self service',
+        title: 'Information requested by HR',
+        rows: onboarding(rows, hotel.today, me.id),
+      });
+    if (hr && enabled('Personnel files'))
+      sheets.push({
+        area: 'People',
         title: 'Account commissioning and payroll gaps',
         rows: commissioning(all, staff, hotel.today),
       });
@@ -2424,6 +2437,7 @@ export async function workforce(
               if (exit && !ref.some((x) => x.kind === 'Clearance'))
                 add('Complete exit clearance', exit.fields.day);
               if (exit && exit.fields.day < hotel.today) return tasks;
+              for(const r of onboarding([e,...ref],hotel.today,e.id)) add("Onboarding · "+r.step,r.deadline);
               if (
                 !ref.some(
                   (x) =>
