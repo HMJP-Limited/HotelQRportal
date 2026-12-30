@@ -21,5 +21,6 @@ export function forecast(samples: { at: number; percent: number }[], free: numbe
           Math.round(span * 24) +
           ' hours'
         : 'No net growth in sample window',
+    ...(span >= 0.25 ? [7,30,90].map(days => days+"d projection "+Math.min(total/2**30,Math.max(0,available-rate*days)).toFixed(1)+" GiB free") : []),
   ].join(' · ');
 }

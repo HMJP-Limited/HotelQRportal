@@ -110,3 +110,12 @@ The hourly release-space service also checks idle queued staging copies under th
 
 Hourly retirement verifies private QA extractions by re-extracting each file from its retained installer. Recover using the archive and member from /var/lib/hotelqr-resources/extracted.jsonl and verify both SHA-256 values.
 Image retirement retains referenced images, the three newest People images per service, images younger than seven days and releases on HOLD. It requires a trusted root-owned receipt under /var/lib/hotelqr-resources/verified-images/<image hex ID>.json with restoredId (including sha256 prefix), offsite location and verifiedAt (Unix seconds within one day) from an independent offsite restore. Without this evidence it skips the image. Review the service journal for actions.
+
+For optional differential recovery mount a private encrypted external volume.
+Run python3 vault.py /mnt/vault standard installer.exe --quota 21474836480
+with the approved per-edition byte ceiling. Save the returned manifest digest with
+the signed release metadata. Restore to a fresh file with python3 vault.py
+/mnt/vault standard recovered.exe --restore EXPECTED_SHA256 --base previous.exe.
+The digest must come from trusted release metadata. Compare newBytes with bytes
+to measure reuse. This operation never installs software, changes update targets
+or authorizes deletion. Keep a second independent recovery copy.
