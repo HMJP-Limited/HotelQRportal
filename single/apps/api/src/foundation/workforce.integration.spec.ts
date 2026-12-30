@@ -442,6 +442,34 @@ it('separates employee records, approvals, previews, provider totals and self-se
     certificates: 'Enabled',
     reference,
   });
+  const inquiry = {
+    employee,
+    period,
+    owner: 'Review team',
+    deadline: '2026-02-01',
+    finding: 'Investigating',
+    reference,
+  };
+  await expect(create(clerk, 'PayInquiry', inquiry)).rejects.toThrow();
+  const caseId = await create(reviewer, 'PayInquiry', inquiry);
+  await expect(approve(reviewer, caseId)).rejects.toThrow();
+  await approve(other, caseId);
+  const payAcknowledgement = {
+    start,
+    end: '2026-01-31',
+    reference,
+    requestType: 'Payslip acknowledgement',
+  };
+  await expect(create(outsider, 'Request', payAcknowledgement)).rejects.toThrow();
+  await submit(worker, a, 'Request', payAcknowledgement);
+  await submit(pay, reviewer, 'CloseTrial', {
+    period,
+    day: start,
+    milestoneStatus: 'Completed',
+    owner: 'QA',
+    reference,
+  });
+  await submit(a, b, 'RestRule', { outlet: 'Bar', minutes: '60', reference });
   const resolution = await create(clerk, 'Resolution', investigate);
   await expect(create(clerk, 'Payment', payment)).rejects.toThrow('unknown response');
   await expect(approve(clerk, resolution)).rejects.toThrow();
