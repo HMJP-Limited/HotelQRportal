@@ -105,3 +105,5 @@ under the same exclusive lock to recreate missing files. Existing conflicts
 abort recovery. Never retire dependency trees or prune shared images here.
 Install release-audit.py as /usr/local/libexec/hotelqr-release-audit.py alongside
 the hourly release service. The monitor reads only aggregate statistics.
+
+The hourly release-space service also checks idle queued staging copies under the production lock. Restore a release with the matching lines of /var/lib/hotelqr-resources/retired-stage.jsonl piped to python3 -I /usr/local/libexec/hotelqr-stage/restore-stage.py under the same lock. The recovery source must still match its recorded hash.

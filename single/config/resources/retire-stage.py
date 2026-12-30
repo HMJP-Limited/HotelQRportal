@@ -25,6 +25,17 @@ def scan(base,busy,age):
             h=digest(q)
             if digest(p)==h and p.lstat()==st:yield p,q,h,st
 
+def retire(p,q,h,st,journal):
+    if p.lstat()!=st or digest(q)!=h or digest(p)!=h:return False
+    if any((d/'HOLD').exists() for d in p.parents):return False
+    if any(os.path.realpath(x) in (str(p),str(q)) for x in glob.glob('/proc/[0-9]*/fd/*')):return False
+    with os.fdopen(os.open(journal,os.O_APPEND|os.O_CREAT|os.O_WRONLY|os.O_NOFOLLOW,0o600),'a') as log:
+        print(json.dumps(dict(path=str(p),source=str(q),sha256=h,bytes=st.st_blocks*512,time=time.time())),file=log,flush=True)
+        os.fsync(log.fileno())
+    if p.lstat()!=st or digest(q)!=h:return False
+    p.unlink()
+    return True
+
 if __name__=='__main__':
     cli=argparse.ArgumentParser()
     cli.add_argument('--apply',action='store_true')
@@ -32,7 +43,7 @@ if __name__=='__main__':
     with open(ROOT/'production-release.lock','rb') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         policy=json.loads(Path('/var/lib/hotelqr-resources/state.json').read_text())['settings']
-        if not all(policy[k] for k in ('enabled','postBuild','duplicates')):raise SystemExit('Cleanup disabled')
+        if not all(policy[k] for k in ('enabled','postBuild','duplicates')):raise SystemExit()
         sql="select queue from pos_retention where fault is null and settings->>'enabled'='true' and checked_at>now()-interval '15 minutes'"
         queue=json.loads(subprocess.check_output(['docker','exec','hotelqrportal-postgres-1','psql','-XAt','-U','hotelqr','-d','hotelqr','-c',sql]))
         busy={os.path.realpath(x) for x in glob.glob('/proc/[0-9]*/fd/*')}
@@ -45,4 +56,4 @@ if __name__=='__main__':
             if any(str(base/d) in mounts for d in ('stage','practice','release')):continue
             for p,q,h,st in scan(base,busy,max(3600,policy['idleMinutes']*60)):
                 print(json.dumps(dict(path=str(p),source=str(q),sha256=h,bytes=st.st_blocks*512,apply=opts.apply)),flush=True)
-                if opts.apply and p.lstat()==st and digest(q)==h:p.unlink()
+                if opts.apply:retire(p,q,h,st,'/var/lib/hotelqr-resources/retired-stage.jsonl')
