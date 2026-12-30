@@ -6,6 +6,20 @@ const labels: Record<string, string> = {
   allowTransfer:'Permit independently approved pending bank transfers',
   transferLimit:'Maximum per transfer in naira',
   resolveHours:'Resolution deadline in hours (1–72)',
+  approvedOnly:'Only include approved room inventory within sale dates',
+  excludeBlocked:'Exclude blocked room nights from available inventory',
+  countFree:'Count complimentary stays as sold',
+  countDayUse:'Count same-day stays and their room revenue',
+  includeTax:'Include room tax in revenue',
+  includeFees:'Include room fees in revenue',
+  cancelByArrival:'Group cancellations by planned arrival instead of cancellation date',
+  holdMinutes:'Expiring hold warning in minutes',
+  inspectionMinutes:'Overdue inspection threshold in minutes',
+  hotelView:'Show masked totals in Hotel View under Rooms',
+  downloads:'Allow audited summary downloads for authorised staff',
+  template:'Approved register template reference',
+  allowNotice:'Allow a written notice period with a reference',
+  includeVisitors:'Include registered visitors in drafts',
   cutoff: 'Lagos cutoff time (24-hour HH:mm)',
   autoStart: 'Open the audit for preparation at cutoff',
   separateGrants: 'Require separate preparation and approval grants for finance staff',
@@ -166,6 +180,8 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
         </p>
       )}
       {page==='night-audit-exceptions' && <p>Unresolved items block closure by default. Only a documented pending bank transfer within the limit may be carried for one close. The requester owns follow-up. Approval never credits funds. Overdue claims block the next close. A different reviewer must sign the night.</p>}
+      {page==='reports' && <p>Confirm definitions before enabling. Occupancy counts distinct room nights. ADR and RevPAR use posted lodging revenue. Assign report.view and report.export separately. Hotel View access remains restricted to authorised owners.</p>}
+      {page==='register-reports' && <p>Prepare masked drafts only. Grant report.prepare separately. Written notices require a reference and an explicit time window. No identity documents or attachments are included. Use the existing controlled register disclosure process for any release.</p>}
       {page === 'night-audit' && (
         <p>
           Use Hotel controls → Reservations → Reconcile reception night. Select the open lodging

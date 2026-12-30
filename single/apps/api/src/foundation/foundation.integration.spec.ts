@@ -3568,3 +3568,174 @@ it('night recovery: shows registration, departure and unmatched payment exceptio
     await db.$queryRaw`select id from folio_entries where property_id=${p} and kind='lodging'`,
   ).toEqual([]);
 });
+
+import { lodgingReport, reportQuery } from './lodging-reports.js';
+import { defaults as registerDefaults } from './registration-gate.js';
+async function reportingFixture() {
+  const f = await fixture();
+  const { p, owner, today } = f;
+  const { registerConfig } = await import('../admin/guest-register.js');
+  const configure = (page: 'reports' | 'register-reports', value: unknown, revision = 0) =>
+    db.$transaction(async (tx) =>
+      registerConfig(await context(tx, p, owner), page, { value, revision, reason: 'ReportQA' }),
+    );
+  const q = { mode: 'management' as const, from: today, to: today, download: false };
+  const report = (user: typeof owner, query: unknown = q, hotelView = false) =>
+    db.$transaction(async (tx) =>
+      lodgingReport(await context(tx, p, user), reportQuery.parse(query), hotelView),
+    );
+  const settings = {
+    ...registerDefaults.reports,
+    enabled: true,
+    approvedOnly: false,
+    downloads: true,
+    hotelView: true,
+  };
+  await expect(report(owner)).rejects.toThrow();
+  await configure('reports', settings);
+  return { ...f, q, settings, configure, report };
+}
+it('lodging reports: 15 sold of 20 and NGN 675000 produces 75%, ADR 45000 and RevPAR 33750 without identity leakage', async () => {
+  const { p, owner, today, room, report, q, configure, settings } = await reportingFixture();
+  for (let i = 0; i < 20; i++) {
+    const roomId = i
+      ? (await db.room.create({ data: { propertyId: p, number: 'R' + i } })).id
+      : room;
+    if (i >= 15) continue;
+    const id = uuid();
+    await db.$executeRaw`insert into hotel_bookings(property_id,id,room,reference,arrival,departure,plan,nightly,state,contact_ref)
+ values(${p},${id},${roomId},${'SECRET-' + i},${today}::date,${today}::date+1,'TEST',4500000,'Confirmed','PRIVATE')`;
+    await db.roomStay.create({
+      data: {
+        id,
+        roomId,
+        folioRef: 'SECRET-' + i,
+        source: 'desk_pilot',
+        guestNameDigest: 'PRIVATE',
+      },
+    });
+    await db.$executeRaw`insert into folio_entries(property_id,booking,kind,amount,currency,source,actor,service_day,stay) values(${p},${id},'lodging',4500000,'NGN',${'qa/' + i},${owner.id},${today}::date,${id})`;
+  }
+  const r = await report(owner, q, true);
+  expect(r.summary.slice(0, 5).map((x) => x.note.replace(/[^\d./%]/g, ''))).toEqual([
+    '15/20',
+    '75.00%',
+    '675000.00',
+    '45000.00',
+    '33750.00',
+  ]);
+  expect(JSON.stringify(r)).not.toMatch(/PRIVATE|SECRET/);
+  await configure('reports', { ...settings, approvedOnly: true }, 1);
+  expect((await report(owner)).summary[1].note).toBe('—');
+});
+it('lodging reports: isolates summary export, checks live grants, limits dates and logs downloads', async () => {
+  const { p, owner, finance, report, q, today } = await reportingFixture();
+  const download = { ...q, download: true };
+  await expect(report(finance)).rejects.toThrow();
+  await db.$executeRaw`insert into staff_page_grants(assignment_id,property_id,user_id,role,tasks) values(${finance.assignment},${p},${finance.id},${finance.roles[0].role},array['report.view'])`;
+  expect((await report(finance)).csv).toBeUndefined();
+  await expect(report(finance, download)).rejects.toThrow();
+  await expect(report(owner, download, true)).rejects.toThrow();
+  await expect(report(owner, { ...q, from: dayOffset(today, -366) })).rejects.toThrow();
+  await db.$executeRaw`update staff_page_grants set tasks=array['report.view','report.export'] where assignment_id=${finance.assignment}`;
+  expect((await report(finance, download)).csv).toContain('Occupancy');
+  expect(
+    await db.auditLog.count({ where: { propertyId: p, action: 'lodging.report.export' } }),
+  ).toBe(1);
+  await db.$executeRaw`delete from staff_page_grants where assignment_id=${finance.assignment}`;
+  await expect(report(finance)).rejects.toThrow();
+});
+it('lodging reports: previous 24 hours and written notice are masked and never disclose attachments', async () => {
+  const { p, owner, room, finance, configure, today, report } = await reportingFixture();
+  const previous = { mode: 'previous', download: false };
+  await expect(report(owner, previous)).rejects.toThrow();
+  await configure('register-reports', {
+    ...registerDefaults['register-reports'],
+    enabled: true,
+    allowNotice: true,
+  });
+  const id = uuid();
+  await db.$executeRaw`insert into hotel_bookings(property_id,id,room,reference,arrival,departure,plan,nightly,state,contact_ref)
+ values(${p},${id},${room},'SECRET',${today}::date,${today}::date+1,'TEST',4500000,'Confirmed','PRIVATE')`;
+  for (const h of [2, 25])
+    await db.$executeRaw`insert into guest_register(property_id,id,booking,guest_id,room,role,registration_version,sealed,name_key,charge_digest,creator,arrived,retain_until)
+ values(${p},${uuid()},${id},${uuid()},${room},'Companion',1,'PRIVATE','PRIVATE','SECRET',${owner.id},now()-${h}::int*interval '1 hour',now()+interval '1 day')`;
+  await expect(report(finance, previous)).rejects.toThrow();
+  const r = await report(owner, previous);
+  expect(r.sections[0].rows).toHaveLength(1);
+  expect(JSON.stringify(r)).not.toMatch(/SECRET|PRIVATE|attachment/);
+  const notice = {
+    mode: 'notice',
+    download: false,
+    start: dayOffset(today, -2) + 'T00:00',
+    end: today + 'T00:00',
+    reference: 'NOTICE-01',
+  };
+  expect((await report(owner, notice)).sections[0].rows.length).toBeGreaterThan(0);
+  expect(reportQuery.safeParse({ ...notice, reference: '' }).success).toBe(false);
+  expect(reportQuery.safeParse({ ...notice, download: true }).success).toBe(false);
+  expect(
+    await db.auditLog.count({ where: { propertyId: p, action: 'lodging.report.prepare' } }),
+  ).toBe(2);
+});
+
+it('lodging reports: Hotel View respects the owner switch and drills into masked exceptions and debt age', async () => {
+  const { p, owner, finance, room, report, today, configure, settings } = await reportingFixture();
+  const { drill } = await import('../hotel-view/dashboard.js');
+  const view = (who: typeof owner) =>
+    drill(db, { ...who, device: uuid() }, p, 'rooms', { from: today, to: today });
+  const control = async (kind: string, code: string, data: Data) =>
+    db.$executeRaw`insert into hotel_controls(property_id,id,kind,code,data,author) values(${p},${uuid()},${kind},${code},${JSON.stringify(data)}::jsonb,${owner.id})`;
+  await control('TradeBill', 'PRIVATE', {
+    booking: 'SECRET',
+    party: 'PRIVATE',
+    issued: dayOffset(today, -55),
+    day: dayOffset(today, -31),
+    total: '600',
+    side: 'Receivable',
+  });
+  await control('ApplyBill', 'payment', { invoice: 'PRIVATE', applied: today, total: '100' });
+  await control('RoomBlock', room, { condition: 'Maintenance' });
+  await control('ReceptionDrawer', 'QA', {
+    closed: new Date().toISOString(),
+    difference: 'Yes',
+    cashVariance: '-12300',
+  });
+  await db.$executeRaw`insert into hotel_room_work(property_id,room,worker,state,version,updated) values(${p},${room},${owner.id},'Cleaned',1,now()-interval '2 hours')`;
+  await db.$executeRaw`insert into hotel_bookings(property_id,id,room,reference,arrival,departure,plan,nightly,state,expires)
+ values(${p},${uuid()},${room},'SECRET',${today}::date,${today}::date+1,'TEST',4500000,'Held',now()+interval '20 minutes')`;
+  const r = await report(owner);
+  const rows = r.sections.flatMap((s) => s.rows);
+  const value = (title: string) => rows.find((x) => x.title === title)?.note;
+  for (const key of ['Late inspections', 'Blocked rooms', 'Expiring holds', 'Shifts with variance'])
+    expect(value(key)).toBe('1');
+  expect(value('31–60 days')).toContain('500.00');
+  expect(value('cash variance')).toContain('123.00');
+  await expect(view(finance)).rejects.toThrow();
+  const result = await view(owner);
+  expect(JSON.stringify(result.rows)).not.toMatch(/PRIVATE|SECRET/);
+  expect(result.rows.some((x) => x.title.includes('Expiring hold'))).toBe(true);
+  await configure('reports', { ...settings, hotelView: false }, 1);
+  expect((await view(owner)).rows.some((x) => x.title.includes('Expiring hold'))).toBe(false);
+});
+it('lodging reports: flag unposted nights and calculate net of fees and tax under the chosen settings', async () => {
+  const { owner, p, room, settings, report, configure, today } = await reportingFixture();
+  const id = uuid();
+  const price = {
+    total: 5000000,
+    lines: [{ date: today, total: 5000000, tax: 300000, fee: 200000 }],
+  };
+  await db.$executeRaw`insert into hotel_bookings(property_id,id,room,reference,arrival,departure,plan,nightly,state,price_snapshot)
+ values(${p},${id},${room},'QA',${today}::date,${today}::date+1,'TEST',5000000,'Confirmed',${JSON.stringify(price)}::jsonb)`;
+  await db.roomStay.create({
+    data: { id, roomId: room, folioRef: 'QA', source: 'desk_pilot', guestNameDigest: 'QA' },
+  });
+  const before = await report(owner);
+  expect(before.title).toContain('Provisional');
+  expect(before.summary[3].note).toBe('—');
+  await db.$executeRaw`insert into folio_entries(property_id,booking,kind,amount,currency,source,actor,service_day,stay) values(${p},${id},'lodging',5000000,'NGN','qa',${owner.id},${today}::date,${id})`;
+  expect((await report(owner)).summary[2].note).toContain('45,000.00');
+  await configure('reports', { ...settings, includeTax: true, includeFees: true }, 1);
+  expect((await report(owner)).summary[2].note).toContain('50,000.00');
+  await expect(report((await fixture()).owner)).rejects.toThrow();
+});

@@ -1,3 +1,4 @@
+import { lodgingReport, reportQuery } from './lodging-reports.js';
 import { randomUUID } from 'node:crypto';
 import { guides } from './guides.js';
 import { workforce } from './workforce.js';
@@ -47,6 +48,19 @@ export class FoundationController {
     private auth: AuthService,
     private encryption: PhoneEncryptionService,
   ) {}
+  @Post(':propertyId/lodging-reports')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  lodging(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(reportQuery)) q: z.infer<typeof reportQuery>,
+  ) {
+    return this.db.$transaction(async (tx) => lodgingReport(await context(tx, p, actor), q), {
+      isolationLevel: 'RepeatableRead',
+      timeout: 20000,
+    });
+  }
   @Get([':propertyId/guides', ':propertyId/guides/:guide'])
   @Header('Cache-Control', 'private, no-store')
   library(

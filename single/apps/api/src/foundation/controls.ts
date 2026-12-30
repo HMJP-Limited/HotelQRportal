@@ -486,6 +486,16 @@ export async function read(c: Ctx, date?: string) {
       })
     : [];
   return {
+    reporting: {
+      view: access.reportView && rule(c, 'reports').enabled,
+      download:
+        access.reportView &&
+        access.reportExport &&
+        rule(c, 'reports').enabled &&
+        rule(c, 'reports').downloads,
+      register: access.reportPrepare && rule(c, 'register-reports').enabled,
+      notice: access.reportPrepare && rule(c, 'register-reports').allowNotice,
+    },
     expenses,
     day,
     today: c.today,

@@ -114,7 +114,7 @@ describe('page permission coverage', () => {
       } else {
         expect(accessPages[page]).toBeTruthy();
         expect(canSee(user, page, 'A')).toBe(
-          !k.startsWith('night.') &&
+          !(k.startsWith('night.') || k.startsWith('report.')) &&
             !(k.startsWith('correction.') || k.startsWith('roomstock.')) &&
             (!k.startsWith('reception.') || k === 'reception.view'),
         );

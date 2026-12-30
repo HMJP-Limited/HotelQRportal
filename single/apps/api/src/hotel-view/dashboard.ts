@@ -1,3 +1,6 @@
+import { lodgingReport } from '../foundation/lodging-reports.js';
+import { context } from '../foundation/model.js';
+import { rule } from '../foundation/registration-gate.js';
 import { deliveredSales, financials, activeLine } from '../finance/order-financials.js';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
@@ -590,6 +593,33 @@ export async function drill(
             : undefined,
       });
   } else if (key === 'rooms') {
+    if (
+      !q.outlet &&
+      user.roles.some((r) => r.propertyId === p && r.role === 'group_admin' && !r.outletId)
+    ) {
+      const report = await db.$transaction(
+        async (tx) => {
+          const c = await context(tx, p, user);
+          const settings = rule(c, 'reports');
+          if (settings.enabled && settings.hotelView)
+            return lodgingReport(
+              c,
+              { mode: 'management', from: w.from, to: w.to, download: false },
+              true,
+            );
+        },
+        { isolationLevel: 'RepeatableRead', timeout: 20000 },
+      );
+      if (report)
+        rows.push(
+          { title: report.title, note: 'Posted service nights · masked' },
+          ...report.summary,
+          ...report.sections.flatMap((s) =>
+            s.rows.map((x) => ({ title: s.title + ' · ' + x.title, note: x.note })),
+          ),
+        );
+    }
+
     const morning = await db.$queryRaw<
       {
         id: string;

@@ -14,6 +14,7 @@ type Row = {
   other: string;
 };
 type State = {
+reporting?:{view:boolean;download:boolean;register:boolean;notice:boolean};
   expenses: {
     id: string;
     status: string;

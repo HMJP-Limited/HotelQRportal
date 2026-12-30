@@ -1,3 +1,4 @@
+import {LodgingReports} from './lodging-reports.js';
 import {reconcileOpening} from '../lib/opening'
 import { turnover, workOptions } from '../lib/turnover.js';
 import { bankCheck } from '../lib/bank-check';
@@ -386,6 +387,7 @@ export function HotelControls({
   const tabs = [
     ...new Set([
       ...(d.finance ? ['Accounts'] : []),
+      ...(d.reporting?.view||d.reporting?.register?['Reports']:[]),
       ...Object.values(d.forms).map((x) => x.area),
       ...(d.work.length ? ['Reservations'] : []),
       'Reviews',
@@ -625,6 +627,7 @@ export function HotelControls({
           );
         })}
       </nav>
+      {active==='Reports'&&d.reporting&&<LodgingReports key={url+user} url={url} today={d.today} rights={d.reporting}/>}
       {active === 'Accounts' && d.finance && (
         <>
           <label className="hc-date">

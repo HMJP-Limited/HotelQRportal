@@ -40,6 +40,26 @@ export const drawerPairs = (s: string) =>
     .filter((x) => x.trim())
     .map((x) => x.split('|').map((y) => y.trim()));
 export const defaults = {
+  reports: {
+    enabled: false,
+    approvedOnly: true,
+    excludeBlocked: true,
+    countFree: false,
+    countDayUse: false,
+    includeTax: false,
+    includeFees: false,
+    cancelByArrival: true,
+    holdMinutes: 60,
+    inspectionMinutes: 60,
+    hotelView: false,
+    downloads: false,
+  },
+  'register-reports': {
+    enabled: false,
+    template: 'Guest register',
+    allowNotice: false,
+    includeVisitors: false,
+  },
   'night-audit-exceptions': { allowTransfer: false, transferLimit: 0, resolveHours: 12 },
   'business-date': { enabled: false, cutoff: '00:00' },
   'night-audit': { autoStart: false, separateGrants: true },
@@ -120,6 +140,26 @@ export const defaults = {
 };
 const nairaLimit = z.number().int().min(0).max(21474836);
 export const policies = {
+  reports: z.strictObject({
+    enabled: z.boolean(),
+    approvedOnly: z.boolean(),
+    excludeBlocked: z.boolean(),
+    countFree: z.boolean(),
+    countDayUse: z.boolean(),
+    includeTax: z.boolean(),
+    includeFees: z.boolean(),
+    cancelByArrival: z.boolean(),
+    holdMinutes: z.number().int().min(1).max(1440),
+    inspectionMinutes: z.number().int().min(1).max(10080),
+    hotelView: z.boolean(),
+    downloads: z.boolean(),
+  }),
+  'register-reports': z.strictObject({
+    enabled: z.boolean(),
+    template: code,
+    allowNotice: z.boolean(),
+    includeVisitors: z.boolean(),
+  }),
   'night-audit-exceptions': z
     .strictObject({
       allowTransfer: z.boolean(),

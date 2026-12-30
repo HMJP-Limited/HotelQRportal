@@ -72,7 +72,7 @@ export async function context(tx: Tx, p: string, user: StaffUserData) {
     finance = admin || has('accountant');
   const repairs = await tx.$queryRaw<{ assignment: string; task: string }[]>`
   select g.assignment_id assignment,t.task from staff_effective_grants g join role_assignments a on a.id=g.assignment_id and a."userId"=g.user_id and a.role=g.role and a."propertyId"=g.property_id
-  cross join lateral unnest(g.tasks) t(task) where g.property_id=${p} and g.outlet_id is null and a."outletId" is null and (t.task like 'repair.%' or t.task like 'drawer.%' or t.task like 'night.%') and coalesce(a.scope,'')<>'unassigned'`;
+  cross join lateral unnest(g.tasks) t(task) where g.property_id=${p} and g.outlet_id is null and a."outletId" is null and (t.task like 'repair.%' or t.task like 'drawer.%' or t.task like 'night.%' or t.task like 'report.%') and coalesce(a.scope,'')<>'unassigned'`;
   const canRepair = (key: string) =>
     owner ||
     repairs.some(
@@ -84,7 +84,15 @@ export async function context(tx: Tx, p: string, user: StaffUserData) {
     drawerGrants.some(
       (g) => g.task === 'drawer.' + key && mine.some((s) => s.assignment === g.assignment),
     );
+  const reportRight = (key: string) =>
+    owner ||
+    repairs.some(
+      (g) => g.task === 'report.' + key && mine.some((s) => s.assignment === g.assignment),
+    );
   const access = {
+    reportView: reportRight('view'),
+    reportExport: reportRight('export'),
+    reportPrepare: reportRight('prepare'),
     drawerOpen: canDrawer('open'),
     drawerMove: canDrawer('move'),
     drawerClose: canDrawer('close'),
@@ -105,7 +113,7 @@ export async function context(tx: Tx, p: string, user: StaffUserData) {
     cleaner: owner || duty('Housekeeping'),
     audit: owner || duty('Auditor'),
   };
-  permit(Object.values(access).some(Boolean));
+  permit(Object.entries(access).some(([key, allowed]) => key !== 'reportExport' && allowed));
   const [hotel] = await tx.$queryRaw<
     { today: string; currency: string; zone: string }[]
   >`select (now() at time zone "timeZone")::date::text today, "baseCurrency" currency,"timeZone" zone from properties where id=${p} and status='active'`;
