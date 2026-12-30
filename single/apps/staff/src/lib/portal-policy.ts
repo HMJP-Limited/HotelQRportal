@@ -54,6 +54,7 @@ export const secondary: Record<string, string> = {
   '/performance-targets': 'Performance targets',
   '/tax-compliance': 'Tax workspace',
   '/transactions': 'Transaction Centre',
+  '/reception': 'Reception',
   '/management/hotel-controls': 'Hotel controls',
   '/guides': 'Guide library',
   '/people': 'People & Payroll',
@@ -154,6 +155,16 @@ export function canSee(
     (r) =>
       (!property || r.propertyId === property) && (!outlet || !r.outletId || r.outletId === outlet),
   );
+  if (path === '/reception')
+    return roles.some(
+      (r) =>
+        !r.outletId &&
+        (['front_desk', 'property_admin', 'group_admin'].includes(r.role) ||
+          user.grants?.some(
+            (g) =>
+              !g.outletId && g.propertyId === r.propertyId && g.tasks.includes('reception.view'),
+          )),
+    );
   if (path === '/hotel-operations') return roles.length > 0;
   if (
     path === '/executive-orders' &&

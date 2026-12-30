@@ -15,8 +15,9 @@ export const Route = createFileRoute('/management/hotel-controls')({
 function Controls() {
   const user = currentUser()!;
   const hotels = useControlHotels(user.id);
-  const [hotel, choose] = useState('');
-  const property = hotels.data?.find((x) => x.id === hotel) ?? hotels.data?.[0];
+  const target = new URLSearchParams(window.location.search).get('reception');
+  const [hotel, choose] = useState(target ?? '');
+  const property = hotel ? hotels.data?.find((x) => x.id === hotel) : hotels.data?.[0];
   useWorkspaceScope({ propertyId: property?.id, propertyName: property?.name });
   return (
     <main className="staff-page ops-workspace hctrl">
@@ -35,7 +36,12 @@ function Controls() {
               </select>
             </label>
           )}
-          <HotelControls key={property.id + user.id} hotel={property.id} user={user.id} />
+          <HotelControls
+            key={property.id + user.id}
+            hotel={property.id}
+            user={user.id}
+            initialArea={target ? 'Reservations' : undefined}
+          />
         </>
       )}
       {hotels.isSuccess && !property && (

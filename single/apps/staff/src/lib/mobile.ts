@@ -18,6 +18,7 @@ export function native(
 export function mobileWorkspaces(user: StaffIdentity) {
   const shortcuts: Partial<Record<StaffPage, string>> = {
     '/': 'Home',
+    '/reception': 'Reception',
     '/assisted-orders': 'Order',
     '/assisted-orders/table-checks': 'Tables',
     '/assisted-orders/cashier': 'Till',

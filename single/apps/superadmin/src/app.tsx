@@ -1,3 +1,4 @@
+import { ReceptionLayout } from './administration/reception-layout.js';
 import { GuideLibrary } from '@hotelqr/report-ui/guides';
 import { People } from '@hotelqr/report-ui/people';
 import { io } from 'socket.io-client';
@@ -1183,7 +1184,15 @@ function HotelCommandCenter({
                 navigate={navigate}
               />
             ) : null}
-            {section.startsWith('settings/booking-room-management/') && propertyId && (section.endsWith('/rates')||section.endsWith('/discounts')?<BookingPricing key={section+propertyId} property={propertyId} discounts={section.endsWith('/discounts')}/>:<BookingInventory key={section+propertyId} property={propertyId} page={section.split('/').pop()!}/>)}
+            {section.startsWith('settings/booking-room-management/') && propertyId && (
+              section.endsWith('/workspace') ? (
+                <ReceptionLayout key={propertyId} property={propertyId} />
+              ) : section.endsWith('/rates') || section.endsWith('/discounts') ? (
+                <BookingPricing key={section + propertyId} property={propertyId} discounts={section.endsWith('/discounts')} />
+              ) : (
+                <BookingInventory key={section + propertyId} property={propertyId} page={section.split('/').pop()!} />
+              )
+            )}
             {section === 'access/guides' && propertyId && <GuideLibrary key={propertyId} property={propertyId} api={ownerApi} />}
             {section === 'access/people' && propertyId && (
               <People key={propertyId} property={propertyId} api={ownerApi} admin />

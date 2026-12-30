@@ -1,3 +1,4 @@
+import { ReceptionDeskScreen } from './ReceptionDesk';
 import { deskNames } from '../../../packages/contracts/src/team-desks';
 import { permittedDesk, teamLabels } from './teams34';
 import { TeamDesk } from './TeamDesk34';
@@ -94,6 +95,13 @@ export function Workspaces({ search }: { search: string }) {
         )}
       </>
     ),
+    Reception: !client.profile?.lockStation &&
+      (access.task('reception.view') || access.roles.some(
+        (r) => r.propertyId === hotel && !r.outletId &&
+          ['front_desk', 'group_admin', 'property_admin'].includes(r.role),
+      )) && (
+        <ReceptionDeskScreen key={hotel + client.user.id} controls={() => show('Hotel controls')} />
+      ),
     'Hotel controls': controls && <HotelControls key={hotel} />,
     'Page access': online &&
       !client.profile?.lockStation &&

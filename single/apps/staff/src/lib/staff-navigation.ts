@@ -61,6 +61,7 @@ export type StaffPage =
   | '/breakfast-receipts'
   | '/management/brand'
   | '/management/catalogue/sku'
+  | '/reception'
   | '/management/hotel-controls'
   | '/guides'
   | '/people'
@@ -128,6 +129,14 @@ export function staffNavigation(
       icon: icons[page.icon],
     }),
   );
+  if (canSee(user, '/reception'))
+    items.push({
+      to: '/reception',
+      group: 'Operations',
+      label: 'Reception',
+      description: 'Booking diary, rooms and current shift',
+      icon: NotebookTabs,
+    });
   if (hasSkuAccess)
     items.push({
       to: '/management/catalogue/sku',

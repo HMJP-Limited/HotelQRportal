@@ -100,7 +100,7 @@ describe('page permission coverage', () => {
     expect(groupActions(path, 'runner')).toEqual([]);
   });
   it.each(staffTaskKeys)(
-    '%s is tied to a known staff page and cannot grant cashier or hotel administration',
+    '%s respects staff and QR Admin page boundaries and cannot grant cashier or hotel administration',
     (k) => {
       const user = {
         ...runner,
@@ -108,8 +108,15 @@ describe('page permission coverage', () => {
         grants: [{ propertyId: 'A', tasks: [k] }],
       };
       const page = STAFF_TASKS[k][0];
-      expect(accessPages[page]).toBeTruthy();
-      expect(canSee(user, page, 'A')).toBe(!k.startsWith('correction.'));
+      if (page.startsWith('/settings/booking-room-management/')) {
+        expect(canSee(user, page, 'A')).toBe(true);
+        expect(canSee(user, '/reception', 'A')).toBe(false);
+      } else {
+        expect(accessPages[page]).toBeTruthy();
+        expect(canSee(user, page, 'A')).toBe(
+          !k.startsWith('correction.') && k !== 'reception.guests',
+        );
+      }
       if (k.startsWith('correction.'))
         expect(
           canSee({ ...user, roles: [{ role: 'stock_keeper', propertyId: 'A' }] }, page, 'A'),

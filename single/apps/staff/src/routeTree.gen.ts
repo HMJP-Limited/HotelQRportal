@@ -44,6 +44,7 @@ import { Route as PeopleRouteImport } from './routes/people'
 import { Route as PerformanceTargetsRouteImport } from './routes/performance-targets'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as PromotionsRouteImport } from './routes/promotions'
+import { Route as ReceptionRouteImport } from './routes/reception'
 import { Route as ReportsRouteImport } from './routes/reports'
 import { Route as RestaurantRouteImport } from './routes/restaurant'
 import { Route as RunnerRouteImport } from './routes/runner'
@@ -281,6 +282,11 @@ const PrivacyRoute = PrivacyRouteImport.update({
 const PromotionsRoute = PromotionsRouteImport.update({
   id: '/promotions',
   path: '/promotions',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReceptionRoute = ReceptionRouteImport.update({
+  id: '/reception',
+  path: '/reception',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ReportsRoute = ReportsRouteImport.update({
@@ -642,6 +648,7 @@ export interface FileRoutesByFullPath {
   '/performance-targets': typeof PerformanceTargetsRoute
   '/privacy': typeof PrivacyRoute
   '/promotions': typeof PromotionsRoute
+  '/reception': typeof ReceptionRoute
   '/reports': typeof ReportsRoute
   '/restaurant': typeof RestaurantRoute
   '/runner': typeof RunnerRoute
@@ -742,6 +749,7 @@ export interface FileRoutesByTo {
   '/performance-targets': typeof PerformanceTargetsRoute
   '/privacy': typeof PrivacyRoute
   '/promotions': typeof PromotionsRoute
+  '/reception': typeof ReceptionRoute
   '/reports': typeof ReportsRoute
   '/restaurant': typeof RestaurantRoute
   '/runner': typeof RunnerRoute
@@ -843,6 +851,7 @@ export interface FileRoutesById {
   '/performance-targets': typeof PerformanceTargetsRoute
   '/privacy': typeof PrivacyRoute
   '/promotions': typeof PromotionsRoute
+  '/reception': typeof ReceptionRoute
   '/reports': typeof ReportsRoute
   '/restaurant': typeof RestaurantRoute
   '/runner': typeof RunnerRoute
@@ -945,6 +954,7 @@ export interface FileRouteTypes {
     | '/performance-targets'
     | '/privacy'
     | '/promotions'
+    | '/reception'
     | '/reports'
     | '/restaurant'
     | '/runner'
@@ -1045,6 +1055,7 @@ export interface FileRouteTypes {
     | '/performance-targets'
     | '/privacy'
     | '/promotions'
+    | '/reception'
     | '/reports'
     | '/restaurant'
     | '/runner'
@@ -1145,6 +1156,7 @@ export interface FileRouteTypes {
     | '/performance-targets'
     | '/privacy'
     | '/promotions'
+    | '/reception'
     | '/reports'
     | '/restaurant'
     | '/runner'
@@ -1246,6 +1258,7 @@ export interface RootRouteChildren {
   PerformanceTargetsRoute: typeof PerformanceTargetsRoute
   PrivacyRoute: typeof PrivacyRoute
   PromotionsRoute: typeof PromotionsRoute
+  ReceptionRoute: typeof ReceptionRoute
   ReportsRoute: typeof ReportsRoute
   RestaurantRoute: typeof RestaurantRoute
   RunnerRoute: typeof RunnerRoute
@@ -1554,6 +1567,13 @@ declare module '@tanstack/react-router' {
       path: '/promotions'
       fullPath: '/promotions'
       preLoaderRoute: typeof PromotionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reception': {
+      id: '/reception'
+      path: '/reception'
+      fullPath: '/reception'
+      preLoaderRoute: typeof ReceptionRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/reports': {
@@ -2050,6 +2070,7 @@ const rootRouteChildren: RootRouteChildren = {
   PerformanceTargetsRoute: PerformanceTargetsRoute,
   PrivacyRoute: PrivacyRoute,
   PromotionsRoute: PromotionsRoute,
+  ReceptionRoute: ReceptionRoute,
   ReportsRoute: ReportsRoute,
   RestaurantRoute: RestaurantRoute,
   RunnerRoute: RunnerRoute,

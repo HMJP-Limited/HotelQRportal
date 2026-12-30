@@ -1,0 +1,241 @@
+import { randomUUID } from 'node:crypto';
+import {
+  Controller,
+  UseGuards,
+  BadRequestException,
+  Query,
+  Get,
+  Post,
+  Param,
+  Headers,
+  Header,
+  Body,
+  ParseUUIDPipe,
+  ForbiddenException,
+} from '@nestjs/common';
+import { PrismaClient } from '@prisma/client';
+import { z } from 'zod';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import { AuthService } from '../auth/auth.service.js';
+import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+import { myTasks } from '../staff/tasks.js';
+import { lock } from '../foundation/finance.js';
+import { current, permit, save, type Tx, type Control } from '../foundation/model.js';
+import { deskSections, type DeskBooking } from '@hotelqr/contracts';
+const query = z.strictObject({
+  propertyId: z.string().uuid().optional(),
+  booking: z.string().uuid().optional(),
+  q: z.string().trim().min(1).max(160).optional(),
+  tab: z.enum(deskSections).default('Today'),
+});
+const choice = z.strictObject({
+  layout: z.enum(['08', '12']),
+  revision: z.number().int().nonnegative(),
+  reason: z.string().trim().min(5).max(300),
+});
+type Choice = z.infer<typeof choice>;
+async function access(tx: Tx, user: StaffUserData) {
+  permit(user.familyId && !user.lockedStation && !user.roles.some((r) => r.role === 'director'));
+  const assignments = await tx.roleAssignment.findMany({
+    where: {
+      userId: user.id,
+      outletId: null,
+      user: { status: 'active' },
+      property: { status: 'active' },
+      OR: [{ scope: null }, { scope: { not: 'unassigned' } }],
+    },
+    select: { propertyId: true, role: true, property: { select: { id: true, name: true } } },
+    orderBy: { propertyId: 'asc' },
+  });
+  const grants = await myTasks(tx, user);
+  const rights = new Map<
+    string,
+    {
+      property: { id: string; name: string };
+      manage: boolean;
+      guestAccess: boolean;
+      configure: boolean;
+      view: boolean;
+    }
+  >();
+  for (const a of assignments) {
+    const p = a.propertyId;
+    if (!user.roles.some((r) => !r.outletId && r.propertyId === p && r.role === a.role)) continue;
+    const tasks = grants.filter((g) => !g.outletId && g.propertyId === p).flatMap((g) => g.tasks);
+    const last = rights.get(p);
+    const admin = ['group_admin', 'property_admin'].includes(a.role);
+    const manage = !!last?.manage || admin || a.role === 'front_desk';
+    rights.set(p, {
+      property: a.property,
+      manage,
+      view: manage || tasks.includes('reception.view'),
+      guestAccess: !!last?.guestAccess || admin || tasks.includes('reception.guests'),
+      configure:
+        !!last?.configure || a.role === 'group_admin' || tasks.includes('workspace.configure'),
+    });
+  }
+  return rights;
+}
+async function setting(tx: Tx, p: string) {
+  const [record] = await tx.$queryRaw<
+    Control[]
+  >`select id,kind,code,data,revision from hotel_controls where property_id=${p} and kind='ReceptionLayout' and code='DESK'`;
+  const layout = record?.data.layout;
+  return {
+    layout: layout === '08' || layout === '12' ? layout : null,
+    revision: record?.revision ?? 0,
+    record,
+  };
+}
+export async function configureDesk(tx: Tx, user: StaffUserData, p: string, input?: Choice) {
+  if (input) await lock(tx, p);
+  permit((await access(tx, user)).get(p)?.configure);
+  const { layout, revision, record } = await setting(tx, p);
+  if (!input)
+    return {
+      layout,
+      revision,
+      history: await tx.auditLog.findMany({
+        where: { propertyId: p, targetType: 'ReceptionLayout' },
+        select: { actorId: true, reason: true, createdAt: true, after: true },
+        orderBy: { createdAt: 'desc' },
+        take: 10,
+      }),
+    };
+  current(input.revision === revision);
+  await save(
+    { tx, p, who: user.id, controls: record ? [record] : [] },
+    'ReceptionLayout',
+    'DESK',
+    { layout: input.layout },
+    randomUUID(),
+  );
+  const after = { layout: input.layout, revision: revision + 1 };
+  await tx.auditLog.create({
+    data: {
+      actorType: 'staff',
+      actorId: user.id,
+      action: 'reception.layout',
+      targetType: 'ReceptionLayout',
+      targetId: p,
+      propertyId: p,
+      before: { layout, revision },
+      after,
+      reason: input.reason,
+    },
+  });
+  return after;
+}
+export async function receptionDesk(tx: Tx, user: StaffUserData, input: z.infer<typeof query>) {
+  const rights = await access(tx, user);
+  const properties = [...rights.values()].filter((r) => r.view).map((r) => r.property);
+  const p = input.propertyId ?? properties[0]?.id;
+  const right = p && rights.get(p);
+  permit(right && right.view);
+  if (!right || !p) throw new ForbiddenException();
+  const { guestAccess, manage } = right;
+  permit(input.tab !== 'Guests' || guestAccess);
+  const { layout } = await setting(tx, p);
+  const now = new Date();
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Africa/Lagos' }).format(now);
+  const shift = await tx.staffShift.findFirst({
+    where: {
+      propertyId: p,
+      userId: user.id,
+      outletId: null,
+      status: { not: 'cancelled' },
+      startsAt: { lte: now },
+      endsAt: { gt: now },
+    },
+    select: { startsAt: true, endsAt: true, role: true },
+    orderBy: { startsAt: 'desc' },
+  });
+  const base = {
+    properties,
+    property: p,
+    operator: user.name,
+    operatorId: user.id,
+    now,
+    today,
+    shift,
+    guestAccess,
+    manage,
+    layout,
+  };
+  if (!layout) return { ...base, bookings: [], selected: null, more: false };
+  const q = input.q?.toLowerCase() ?? '',
+    selected = input.booking ?? null;
+  // Project only operational identifiers. Guest searches inspect the visible suffix only.
+  const rows = await tx.$queryRaw<(DeskBooking & { matched: boolean })[]>`
+ with diary as (
+ select b.id,b.reference,r.number,b.arrival::text,b.departure::text,
+ case when s."checkedOutAt" is not null then 'Departed' when s.id is not null then 'In house'
+ when b.state='Held' and b.expires<=statement_timestamp() then 'Expired' else b.state end as state,
+ case when ${guestAccess} and length(b.contact_ref)>=6 then '•••'||right(b.contact_ref,3) end as guest
+ from hotel_bookings b join rooms r on r.id=b.room and r."propertyId"=b.property_id
+ left join room_stays s on s.id=b.id and s."roomId"=r.id where b.property_id=${p}
+ ), ranked as (
+ select *,case when ${q}<>'' then strpos(lower(reference),${q})>0 or strpos(lower(number),${q})>0 or coalesce(lower(guest)=${q} or lower(right(guest,3))=${q},false)
+ when ${input.tab}='Today' then (arrival<=${today} and departure>=${today}) or state='In house'
+ when ${input.tab}='Shift' then false
+ else (departure>=${today} and state in ('Enquiry','Confirmed','Held')) or state='In house' end as matched from diary)
+ select * from ranked where matched or id=${selected}::text
+ order by (id is not distinct from ${selected}::text) desc,case when ${input.tab}='Rooms' then number end,arrival,number,id limit 52`;
+  const matches = rows.filter((r) => r.matched);
+  return {
+    ...base,
+    selected: rows.find((r) => r.id === selected) ?? null,
+    bookings: matches.slice(0, 50),
+    more: matches.length > 50,
+  };
+}
+@Controller('api/v1')
+@UseGuards(JwtAuthGuard)
+export class ReceptionWorkspaceController {
+  constructor(
+    private db: PrismaClient,
+    private auth: AuthService,
+  ) {}
+  @Get('staff/reception/workspace')
+  @Header('Cache-Control', 'private, no-store')
+  show(
+    @CurrentUser() user: StaffUserData,
+    @Query(new ZodValidationPipe(query.omit({ q: true }))) input: z.infer<typeof query>,
+    @Headers('x-reception-search') term?: string,
+  ) {
+    if (term) {
+      try {
+        input = query.parse({ ...input, q: decodeURIComponent(term) });
+      } catch {
+        throw new BadRequestException('Check the search term.');
+      }
+    }
+    return this.db.$transaction((tx) => receptionDesk(tx, user, input), {
+      isolationLevel: 'RepeatableRead',
+    });
+  }
+  @Get('admin/reception-workspace/:propertyId')
+  @Header('Cache-Control', 'private, no-store')
+  settings(@CurrentUser() user: StaffUserData, @Param('propertyId', ParseUUIDPipe) p: string) {
+    return this.db.$transaction((tx) => configureDesk(tx, user, p), {
+      isolationLevel: 'RepeatableRead',
+    });
+  }
+  @Post('admin/reception-workspace/:propertyId')
+  change(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(choice)) input: Choice,
+    @Headers('x-step-up-token') step?: string,
+  ) {
+    if (!this.auth.verifyStepUp(step, user.id))
+      throw new ForbiddenException({
+        error: {
+          code: 'STEP_UP_REQUIRED',
+          message: 'Verify your identity to change the reception layout.',
+        },
+      });
+    return this.db.$transaction((tx) => configureDesk(tx, user, p, input));
+  }
+}

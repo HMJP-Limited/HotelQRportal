@@ -2,6 +2,12 @@ import { GREETING_TASKS, greetingOutletTask } from './greeting-access.js';
 /** Additive tasks. Each server handler must explicitly opt in. */
 export const STAFF_TASKS = {
   ...GREETING_TASKS,
+  'reception.view': ['/reception', 'Open the reception diary (read only)'],
+  'reception.guests': ['/reception', 'See and search masked guest references'],
+  'workspace.configure': [
+    '/settings/booking-room-management/workspace',
+    'Configure reception layout',
+  ],
   'pricing.view': ['/settings/booking-room-management/rates', 'Review rates and quotations'],
   'pricing.publish': [
     '/settings/booking-room-management/rates',
@@ -182,7 +188,7 @@ export const propertyTask = (id: StaffTask) =>
   id.startsWith('greetings.')
     ? !greetingOutletTask(id)
     : !['stock.view', 'stock.count', 'stock.adjust'].includes(id) &&
-      /^(pricing|booking|ops|breakfast|rota|approvals|supplies|manager|finance|qr|reports|restaurant|catalogue|outlets|destinations|menus|information|sku|stock)\./.test(
+      /^(workspace|reception|pricing|booking|ops|breakfast|rota|approvals|supplies|manager|finance|qr|reports|restaurant|catalogue|outlets|destinations|menus|information|sku|stock)\./.test(
         id,
       );
 export function tasksForPath(path: string) {
