@@ -46,6 +46,17 @@ export function invoices(controls: Control[], day: string) {
 }
 export async function managementBook(c: Book, day: string, names: Account[]) {
   const { tx, p, zone } = c;
+  const rollForward = await tx.$queryRaw<Data[]>`
+with movement as (
+ select side.account, (e.created at time zone ${zone})::date as d,side.n
+ from store_effective24 e cross join lateral (values (e.debit,e.amount),(e.credit,-e.amount)) side(account,n)
+ where e.property_id=${p} and e.created<(${day}::date+1)::timestamp at time zone ${zone} and e.amount is not null)
+select coalesce(account,'Unclassified') account,
+ round(coalesce(sum(n) filter(where d<${day}::date),0)/100.0,2)::text opening,
+ round(coalesce(sum(n) filter(where d=${day}::date and n>0),0)/100.0,2)::text debit,
+ round(coalesce(-sum(n) filter(where d=${day}::date and n<0),0)/100.0,2)::text credit,
+ round(sum(n)/100.0,2)::text closing
+from movement group by account order by account`;
   const bills = invoices(c.controls, day);
   const data = await tx.$queryRaw<
     { location: string; debit: string; credit: string; n: string }[]
@@ -213,6 +224,7 @@ from store_effective24 where property_id=${p} and (created at time zone ${zone})
     };
   });
   return {
+    rollForward,
     payroll,
     comparison,
     cashflow,

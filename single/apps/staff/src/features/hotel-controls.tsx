@@ -138,6 +138,7 @@ function Accounts({
             <h2>Management accounts · {d.day}</h2>
             {(
               [
+                ['Daily trial balance · debit positive, credit negative', f.management.rollForward ?? []],
                 ['Month to date by department', f.management.profit],
                 ['Payroll and departmental budgets', f.management.comparison ?? []],
                 ['Payroll ledger · last 12 months by posting location', f.management.payroll ?? []],
