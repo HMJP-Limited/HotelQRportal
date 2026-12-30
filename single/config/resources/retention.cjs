@@ -144,6 +144,7 @@ function readFiles(store, state) {
       sha,
       size,
       ...(remote?{remote:true}:{}),
+      ...(fs.existsSync(base+".hold")?{held:true}:{}),
       bytes: remote?0:st.blocks * 512,
       links: st.nlink,
       retired: gone.has(sha),

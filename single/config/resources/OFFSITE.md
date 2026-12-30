@@ -1,0 +1,10 @@
+# Offsite publication and recovery
+
+Use the pinned Storage Box identity through the service credential directory. The public update container has no SSH key. The signed installer names, installed versions and assigned update targets stay unchanged.
+
+1. Stage signed EXEs by digest with their approved .name files on a memory-backed build volume. Stage Android packages using the approved product filename.
+2. Run box-publish.cjs on this directory to upload into the private Storage Box and compare remote SHA-256 values. Existing mismatches stop publication. Run again with --activate after signing and installer tests. Only pointers and approved names are written to the origin.
+3. Start hotelqr-box-origin.service before switching the update origin. Check the manual link and the updater link against the original signed digest. Archive signed envelopes separately. Do not change targets when publishing.
+4. For recovery, fetch the inventory JSON by its digest, validate it, retrieve each digest from the sha256 directory and compare size and SHA-256 to the independent release manifest. Recreate approved pointers only for active releases. Retiring a pointer leaves the offsite archive intact.
+5. The relay verifies bytes in bounded temporary memory before serving. During a Storage Box outage downloads return a retryable failure. Existing apps continue to operate. Monitor failed downloads and test recovery from an independent host.
+6. Run the encrypted database backup worker before deployment. It streams the dump through age, verifies the SFTP read-back and applies retention only after success. Keep recovery keys outside production. Restore to an isolated database and compare ledger counts before cutover.
