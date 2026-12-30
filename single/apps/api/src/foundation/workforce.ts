@@ -70,7 +70,7 @@ import { payBridge } from './workforce-controls.js';
 import { timeQueue } from './workforce-controls.js';
 import { coverage } from './workforce-controls.js';
 import { fileReview } from './workforce-controls.js';
-import { filingControl } from './compliance.js';
+import { filingControl,filingReconciliation } from './compliance.js';
 import { outletPool } from './commission.js';
 import { cycleRegister } from './period-pay.js';
 import { attendanceReview } from './workforce-planning.js';
@@ -1816,6 +1816,7 @@ export async function workforce(
         title: 'Submission tracker · portal acknowledgements',
         rows: filingControl(rows, hotel.today),
       });
+    if ((pay||review)&&desk) sheets.push({area:'Compliance',title:'Reconciled payroll · remittances and filing exceptions by creditor',rows:filingReconciliation(rows,reconciled.map(r=>position(r,rows)),hotel.today)})
     if (pay || review)
       sheets.push({
         area: 'Payroll',
