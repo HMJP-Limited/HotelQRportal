@@ -63,3 +63,19 @@ it.each(['Delayed','Replay','Switch requested','Statement mismatch'])('guards mo
  if(scenario==='Replay')expect(r.duplicateEvents).toBe('1')
  if(scenario==='Statement mismatch')expect(r.statementVariance).toBe('1.00')
 })
+import {specialistRisks,personnelReview} from './workforce-readiness.js'
+import {posAttendance} from './workforce-planning.js'
+import {budgets} from './workforce-audit.js'
+it('checks dual roles across assignments and honours the latest revocation',()=>{
+ const team=['A','B'].map(assignment=>({id:'x',name:'Case',assignment,duty:null,outlet:null,role:'admin'}))
+ const grants=['review','treasury'].map((duty,i)=>({id:String(i),kind:'Grant',fields:{assignment:team[i].assignment,duty,action:'Grant'}}))
+ expect(specialistRisks(grants,team)).toHaveLength(1)
+ expect(specialistRisks([{...grants[0],fields:{...grants[0].fields,action:'Revoke'}},...grants],team)).toEqual([])
+})
+it('distinguishes absent contracts and missing punches from zero cost and zero work',()=>{
+ const team=['A','B'].map(number=>({id:number,kind:'Employee',fields:{number,department:'Bar',legalName:'Same',login:number}}))
+ const day='2026-12-20'
+ expect(budgets(team,day)[0].missingRates).toBe('2')
+ expect(personnelReview(team,[],day)[0].identity).toContain('same name')
+ expect(posAttendance(team,[{login:'A',arrival:'2026-12-18T21:00',departure:'2026-12-19T06:00'}],day)[0].review).toBe('Missing attendance')
+})

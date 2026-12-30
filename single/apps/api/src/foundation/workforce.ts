@@ -1,5 +1,5 @@
 import {posAttendance} from './workforce-planning.js';
-import {personnelReview} from './workforce-readiness.js';
+import {personnelReview,specialistRisks} from './workforce-readiness.js';
 import { trialSettlement } from './workforce-audit.js';
 import { compensationExposure,budgets } from './workforce-audit.js';
 import { assuranceCalendar } from './workforce-audit.js';
@@ -638,6 +638,7 @@ export async function workforce(
       position(r, rows).ready,
   );
   const alerts: Data[] = [];
+  if(admin) alerts.push(...specialistRisks(rows,staff))
   if (admin || review) {
     for (const device of new Set(
       rows.filter((x) => x.kind === 'ClockDevice').map((x) => x.fields.deviceCode),
