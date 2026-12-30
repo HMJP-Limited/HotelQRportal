@@ -35,8 +35,10 @@ export async function bookings(c: Ctx) {
       coalesce(b.party_size,case when e.request#>>'{fields,guests}' ~ '^[0-9]{1,3}$'
           then (e.request#>>'{fields,guests}')::int end) as "partySize",
       u.name as responsible,
-      exists(select 1 from hotel_requests t where t.property_id=b.property_id and t.kind='Deposit'
-        and t.state in ('Pending','Endorsed') and t.data->>'booking'=b.id) as "financePending",
+      (exists(select from folio_pending fp where fp.property_id=b.property_id and fp.booking=b.id)
+      or exists(select from folio_incidents fi where fi.property_id=b.property_id and fi.booking=b.id)
+      or exists(select 1 from hotel_requests t where t.property_id=b.property_id and t.kind='Deposit'
+        and t.state in ('Pending','Endorsed') and t.data->>'booking'=b.id)) as "financePending",
       case when s."checkedOutAt" is not null then 'Departed'
            when s.id is not null then 'In house'
            when b.state='Held' and b.expires<=statement_timestamp() then 'Expired'

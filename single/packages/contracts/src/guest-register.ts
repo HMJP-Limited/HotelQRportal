@@ -1,4 +1,5 @@
 export const guestPages = {
+  receipts:'Reception payment controls',
   advances:'Booking advances',
   folios:'Folio and room posting',
   residence: 'Changes in residence',

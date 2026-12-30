@@ -1,3 +1,6 @@
+import { CollectionsService } from '../payment/collections.service.js';
+import type { Verified } from '../payment/collection-gateway.js';
+import { rule } from '../foundation/registration-gate.js';
 import { folioDesk, folioInput } from './folio-desk.js';
 import { residence, changeInput } from './residence.js';
 import { stayDocuments, documentInput } from './stay-documents.js';
@@ -225,7 +228,20 @@ export async function receptionDesk(tx: Tx, user: StaffUserData, input: z.infer<
   const grid =
     layout && !input.q && !input.queue && (input.tab === 'Rooms' || input.tab === 'Calendar');
   const settings = grid ? (await setting(tx, p, 'ReceptionCalendar')).calendar : null;
+  const paymentAlerts: string[] = [];
+  const allowed = (k: string) => right.admin || right.tasks.includes('reception.ledger.' + k);
+  const cash = allowed('supervise'),
+    accounts = right.finance && allowed('verify');
+  if (layout && allowed('view') && (cash || accounts)) {
+    const minutes = rule(await context(tx, p, user), 'receipts').remindMinutes;
+    const alerts = await tx.$queryRaw<{ notice: string }[]>`
+ select b.reference||' · '||f.method||case when f.created<now()-make_interval(mins=>${minutes}::int) then ' overdue' else ' pending' end notice from folio_pending f join hotel_bookings b on b.property_id=f.property_id and b.id=f.booking
+ where f.property_id=${p} and (case when f.method='cash' then ${cash} else ${accounts} end)
+ union all select b.reference||' · accounts review · '||i.status||' · '||i.reference from folio_incidents i join hotel_bookings b on b.property_id=i.property_id and b.id=i.booking where i.property_id=${p} and ${accounts} order by 1`;
+    paymentAlerts.push(...alerts.map((a) => a.notice));
+  }
   const base = {
+    paymentAlerts,
     board: settings
       ? await roomBoard(tx, p, input.start ?? today, settings.days, settings.order, today)
       : undefined,
@@ -305,6 +321,7 @@ export class ReceptionWorkspaceController {
     private db: PrismaClient,
     private auth: AuthService,
     private encryption: PhoneEncryptionService,
+    private collections?: CollectionsService,
   ) {}
 
   @Get('admin/reception-register/:propertyId/:page')
@@ -346,19 +363,48 @@ export class ReceptionWorkspaceController {
   }
   @Post('staff/reception/folio/:propertyId')
   @Header('Cache-Control', 'private, no-store')
-  folioAction(
+  async folioAction(
     @CurrentUser() user: StaffUserData,
     @Param('propertyId', ParseUUIDPipe) p: string,
     @Body(new ZodValidationPipe(folioInput)) input: z.infer<typeof folioInput>,
     @Headers('x-step-up-token') step?: string,
   ) {
-    if (input.op === 'review') this.verifyRegister(step, user.id);
+    if (
+      ['review', 'approveCash', 'collectCash', 'dismiss', 'verify', 'checkOnline'].includes(
+        input.op,
+      )
+    )
+      this.verifyRegister(step, user.id);
+    let online: Verified | undefined;
+    if (input.op === 'checkOnline') {
+      // Network I/O must not hold the hotel accounting lock. Recheck rights and the claim in the posting transaction.
+      const ref = await this.db.$transaction(async (tx) => {
+        const r = (await access(tx, user)).get(p);
+        permit(
+          r?.view &&
+            r.finance &&
+            (r.admin ||
+              ['view', 'verify'].every((k) => r.tasks.includes('reception.ledger.' + k))) &&
+            (await setting(tx, p)).layout,
+        );
+        const policy = rule(await context(tx, p, user), 'receipts');
+        permit(policy.enabled && policy.paystack);
+        const [row] = await tx.$queryRaw<
+          { ref: string }[]
+        >`select a.request->>'reference' ref from folio_pending f join folio_actions a using(property_id,booking,id) where f.property_id=${p} and f.booking=${input.booking} and f.id=${input.claim} and f.method='paystack' and a.actor<>${user.id} and a.request->>'token'=${input.token}`;
+        return row?.ref;
+      });
+      if (ref && this.collections) {
+        const gw = await this.collections.folioGateway(p);
+        if (gw) online = await gw.verify(ref).catch(() => undefined);
+      }
+    }
     return this.db.$transaction(
       async (tx) => {
         await lock(tx, p);
         const r = (await access(tx, user)).get(p);
         permit(r?.view && (await setting(tx, p)).layout);
-        return folioDesk(await context(tx, p, user), r, input);
+        return folioDesk(await context(tx, p, user), r, input, online);
       },
       { timeout: 15000 },
     );

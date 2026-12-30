@@ -253,12 +253,16 @@ export async function receptionWork(
  case when s."checkedOutAt" is not null then 'Departed' when s.id is not null then 'In house'
  when b.state='Held' and b.expires<=${now} then 'Expired' else b.state end state,
  (coalesce((b.price_snapshot->>'total')::bigint,b.nightly::bigint*(b.departure-b.arrival))-b.deposit)::text remaining,
- b.deposit>0 paid, f.due,f.pending
+ b.deposit>0 paid, least(f.due,fp.transfer_due) due,(f.pending or fp.pending) pending
  from hotel_bookings b left join desk_current_segments s on s.id=b.id and s."roomId"=b.room
  left join hotel_evidence e on e.property_id=b.property_id and e.id=b.id and e.operation='Hold'
  left join users u on u.id=coalesce(b.responsible,e.actor)
  cross join lateral (select count(*)>0 pending,min(due) filter(where data->>'account'='Bank' and data->>'direction'='Receipt') due
  from hotel_requests where property_id=b.property_id and kind='Deposit' and state in ('Pending','Endorsed') and data->>'booking'=b.id) f
+ cross join lateral (select count(*)>0 pending,
+ min(cl.created+make_interval(mins=>coalesce(((hc.data->>'json')::jsonb->>'remindMinutes')::int,5))) filter(where cl.method='transfer') transfer_due
+ from folio_pending cl left join hotel_controls hc on hc.property_id=cl.property_id and hc.kind='GuestPolicy' and hc.code='receipts'
+ where cl.property_id=b.property_id and cl.booking=b.id) fp
  where b.property_id=${p} and (b.id=${selected?.id ?? null} or (${bookings} and b.state in ('Held','Confirmed') and s."checkedOutAt" is null))`;
       const { baseCurrency: currency } = await tx.property.findUniqueOrThrow({
         where: { id: p },

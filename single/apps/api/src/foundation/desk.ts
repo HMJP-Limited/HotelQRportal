@@ -84,6 +84,7 @@ export async function depart(c: Ctx, v: Data, deposit: number, room: string) {
       f.room === room &&
       deposit === f.base.paid &&
       f.total <= 2147483647 &&
+      (!rule(c, 'receipts').enabled || f.due === 0) &&
       f.due === amount(v.total),
     'Check the current folio, posting status, verified payment and exact balance.',
   );

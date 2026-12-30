@@ -3,6 +3,13 @@ import { guestPages, extras, guestLabels, type GuestPage } from '@hotelqr/contra
 import { ownerApi } from '../api.js';
 import './booking-inventory.css';
 const labels: Record<string, string> = {
+  cash: 'Cash with independent supervisor approval and collection',
+  pos: 'External POS including Moniepoint with accounts verification',
+  transfer: 'Bank transfers with accounts verification',
+  paystack: 'Paystack standalone online card receipts with live server verification',
+  merchant: 'Approved beneficiary or merchant identifier (never enter credentials)',
+  limit: 'Maximum per receipt in whole naira',
+  remindMinutes: 'Escalate pending claims on the reception board after (minutes)',
   importMatch: 'Allow independent matching of carried balances',
   nightRun: 'Post completed nights during night reconciliation',
   byAmount: 'Allow split by amount',
@@ -67,6 +74,14 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
   return (
     <section className="booking-register">
       <h2>{guestPages[page]}</h2>
+      {page === 'receipts' && (
+        <p>
+          Enable only after matching carried balances and resolving old deposits. Choose a method
+          and a positive limit. Each payment reduces the balance separately. Checkout requires zero
+          due. For electronic payments, check the approved merchant against the bank or provider
+          statement. Screenshots do not confirm settlement.
+        </p>
+      )}
       {page === 'advances' && (
         <p>
           Activation requires carried balances to be matched before check-in, refunds or checkout.

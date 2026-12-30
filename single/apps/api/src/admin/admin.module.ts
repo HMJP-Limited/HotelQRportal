@@ -1,3 +1,4 @@
+import { PaymentModule } from '../payment/payment.module.js';
 import { ReceptionWorkspaceController } from './reception-workspace.js';
 import { BookingPricingController } from './booking-pricing.js';
 import { BookingInventoryController } from './booking-inventory.js';
@@ -36,7 +37,7 @@ import { ProductWorkspaceController } from '../catalog/product-workspace.control
 import { ProductWorkspaceService } from '../catalog/product-workspace.service.js';
 
 @Module({
-  imports: [AuthModule, AuditModule],
+  imports: [AuthModule, AuditModule, PaymentModule],
   controllers: [
     BookingInventoryController,
     ReceptionWorkspaceController,
