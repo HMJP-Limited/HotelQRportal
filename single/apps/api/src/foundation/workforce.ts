@@ -1,3 +1,4 @@
+import { attendanceReview } from './workforce-planning.js';
 import { allocate, exceptions, staffingPlan } from './workforce-planning.js';
 import { quote } from './treasury-rehearsal.js';
 import { commission } from './commission.js';
@@ -1033,7 +1034,7 @@ export async function workforce(
     const options = (k: string, key: string) => {
       if (key === 'dutyRef' || key === 'secondDuty')
         return duties(rows)
-          .filter((d) => (k === 'AttendanceCase' ? d.arrival <= hotel.now : d.arrival > hotel.now))
+          .filter((d) => (['AttendanceCase','AttendanceCheck'].includes(k) ? d.arrival <= hotel.now : d.arrival > hotel.now))
           .map((d) => [d.reference, d.reference + ' · ' + d.arrival + ' · ' + d.outlet]);
       if (key === 'vacancy')
         return rows
@@ -1150,6 +1151,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (hr && policy?.timekeeping === 'Enabled' && enabled('Roster planner'))
+      sheets.push({
+        area: 'Attendance',
+        title: 'Supervisor verification · completed duties',
+        rows: attendanceReview(rows, hotel.today),
+      });
     if (hr && policy?.timekeeping === 'Enabled' && enabled('Roster planner'))
       sheets.push({
         area: 'Roster',
@@ -2809,6 +2816,19 @@ export async function workforce(
         ),
         'Approve appraisal first',
       );
+  }
+  if (k === 'AttendanceCheck') {
+    permit(policy?.timekeeping === 'Enabled' && enabled('Roster planner'));
+    unique('dutyRef');
+    unique('reference');
+    const duty = attendanceReview(rows, hotel.today).find((d) => d.duty === v.dutyRef);
+    requireThat(
+      duty &&
+        ['Matched', 'Review hours'].includes(duty.issue) &&
+        v.day <= hotel.today &&
+        v.day >= duty.scheduled.slice(0, 10),
+      'Confirm one approved interval at this outlet first',
+    );
   }
   if (k === 'StationKey') stationKey(v);
   if (k === 'KioskEvent') {

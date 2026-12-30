@@ -1546,3 +1546,11 @@ form(
   'period budget value units reference',
   'Hotel-wide monthly labour budget, recorded revenue in Value and occupied room nights in Units. Zero means no occupancy denominator. Requires independent approval.',
 );
+form(
+  'AttendanceCheck',
+  'Certify duty hours',
+  'Attendance',
+  'hr',
+  'dutyRef day reference',
+  'Check the approved interval against the duty, including site, late arrival and early departure. A second reviewer must confirm your evidence reference. This does not add hours.',
+);
