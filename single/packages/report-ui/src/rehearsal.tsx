@@ -72,7 +72,7 @@ export function Lab({
               <label>
                 Payment scenario
                 <select name="scenario">
-                  {['Success', 'Failed', 'Partial', 'Reversed', 'Corrected','Delayed','Replay','Switch requested','Statement mismatch'].map((x) => (
+                  {['Success', 'Failed', 'Partial', 'Reversed', 'Corrected','Delayed','Replay','Switch requested','Statement mismatch','Provider offline','Timeout','Mixed batch','Destination changed'].map((x) => (
                     <option key={x}>{x}</option>
                   ))}
                 </select>

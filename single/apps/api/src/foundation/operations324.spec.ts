@@ -20,3 +20,12 @@ it('explains arrears, deductions and aggregate payroll exposure',()=>{
  expect(check.review).toContain('High deductions')
  expect(check.deductionChange).toBe('55.00')
 })
+import {sandbox} from './rehearsal.js'
+it('separates confirmed funds from disputes and limits retries',()=>{
+ const item={batch:'B',gateway:'Gateway',day,status:'cleared',checks:'1',monitor:'normal',minor:1500}
+ expect(ops.settlementCutoff([item,{...item,monitor:'disputed'}])[0]).toMatchObject({confirmed:'1',exceptionValue:'15.00'})
+ for(const scenario of ['Provider offline','Timeout','Destination changed','Mixed batch']){
+ const result=sandbox({scenario,count:'2',base:'120000',months:'1'})
+ expect(result[1].monthLock).toBe('Blocked')
+ }
+})

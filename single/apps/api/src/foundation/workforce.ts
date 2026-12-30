@@ -1973,6 +1973,7 @@ export async function workforce(
         const queue = await tx.$queryRaw<
           {
             gateway: string;
+            batch:string;day:string;
             sealed: string;
             status: string;
             monitor: string;
@@ -1980,7 +1981,7 @@ export async function workforce(
             reference: string;
             due: string;
           }[]
-        >`select gateway,sealed,status,monitor,checks::text,reference,to_char(due at time zone 'UTC','YYYY-MM-DD HH24:MI') due from payroll_dispatch where property_id=${p} order by updated desc`;
+        >`select batch,to_char(updated at time zone (select "timeZone" from properties where id=${p}),'YYYY-MM-DD HH24:MI') as day,gateway,sealed,status,monitor,checks::text,reference,to_char(due at time zone 'UTC','YYYY-MM-DD HH24:MI') due from payroll_dispatch where property_id=${p} order by updated desc`;
         const totals = new Map<
           string,
           { gateway: string; status: string; count: number; value: number }
@@ -1996,6 +1997,9 @@ export async function workforce(
         sheets.push(
           {
             area: 'Settlement',
+            title:'End-of-day transfer batches · current outcomes by last activity',
+            rows:ops.settlementCutoff(queue.map(x=>({...x,minor:(JSON.parse(crypto.decrypt(x.sealed)) as Instruction).minor})))
+          },{area:'Settlement',
             title: 'Treasury · all transfer instructions by outcome',
             rows: [...totals.values()].map((t) => ({
               gateway: t.gateway,

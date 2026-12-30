@@ -63,3 +63,19 @@ export function variance(rows:Register[],run:Register):Data[]{
  return {period:run.fields.period,number:l.number,priorPeriod:prev?.fields.period||'—',previous:cost(base),net:cost(net),change:cost(net-base),grossChange:cost(gross-amount(old?.gross||'0')),deductionChange:cost(gross-net-amount(old?.gross||'0')+base),review:flags.join(', ')||'Within limits'}
  })
 }
+export function settlementCutoff(queue:{gateway:string;batch:string;day:string;status:string;monitor:string;minor:number;checks:string}[]):Data[]{
+ const groups=new Map<string,typeof queue>()
+ for(const line of queue){
+ const key=line.gateway+'/'+line.batch
+ if(!groups.has(key))groups.set(key,[])
+ groups.get(key)!.push(line)
+ }
+ return [...groups.values()].map(lines=>{
+ const cleared=lines.filter(x=>x.status==='cleared'&&x.monitor==='normal')
+ const total=lines.reduce((n,x)=>n+x.minor,0)
+ const settled=cleared.reduce((n,x)=>n+x.minor,0)
+ const rejected=lines.filter(x=>x.status==='rejected').length
+ const blocked=lines.some(x=>x.monitor!=='normal'||x.status==='attention'||(x.status==='checking'&&+x.checks>=3))
+ return {batch:lines[0].batch,gateway:lines[0].gateway,lastActivity:lines[0].day,count:String(lines.length),confirmed:String(cleared.length),rejected:String(rejected),submitted:cost(total),settled:cost(settled),exceptionValue:cost(total-settled),action:blocked?'Escalate · query provider before retry':rejected?'Review final rejection and successor':cleared.length===lines.length?'Match statement':'Hold close · awaiting confirmation'}
+ })
+}

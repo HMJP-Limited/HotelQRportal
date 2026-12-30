@@ -82,7 +82,7 @@ export function sandbox(v: Data): Data[] {
       [months, 1, 12],
       [base, 100000, 10000000],
     ].every(([x, min, max]) => Number.isInteger(x) && x >= min && x <= max) &&
-      ['Success', 'Failed', 'Partial', 'Reversed', 'Corrected','Delayed','Replay','Switch requested','Statement mismatch'].includes(v.scenario),
+      ['Success', 'Failed', 'Partial', 'Reversed', 'Corrected','Delayed','Replay','Switch requested','Statement mismatch','Provider offline','Timeout','Mixed batch','Destination changed'].includes(v.scenario),
     'Check sandbox limits',
   );
   const samples: Data[] = [];
@@ -129,12 +129,12 @@ export function sandbox(v: Data): Data[] {
       const line: Data = payslip(rows, employee, period);
       const net = amount(line.net),
         paid =
-          ['Failed','Reversed','Delayed','Switch requested'].includes(v.scenario)
+          ['Failed','Reversed','Delayed','Switch requested','Provider offline','Timeout','Destination changed'].includes(v.scenario)
             ? 0
-            : v.scenario === 'Partial'
+            : v.scenario==='Mixed batch'&&i%2===0?0: v.scenario === 'Partial'
               ? Math.floor(net / 2)
               : net;
-      const uncertain=['Delayed','Switch requested'].includes(v.scenario)
+      const uncertain=['Delayed','Switch requested','Provider offline','Timeout','Destination changed'].includes(v.scenario)
       const statement=v.scenario==='Statement mismatch'?Math.max(0,paid-100):paid
       const callbacks=v.scenario==='Replay'?[1,1]:[1]
       const posted=new Set(callbacks).size*paid
@@ -145,7 +145,7 @@ export function sandbox(v: Data): Data[] {
         statement:money(statement),
         statementVariance:money(posted-statement),
         switchGateway:uncertain||posted||v.scenario==='Reversed'?'Blocked':'Confirm terminal failure and obtain fresh approval',
-        action:uncertain?'Query original transfer before retry':statement!==posted?'Resolve bank variance':posted!==net?'Review outstanding amount independently':'Obtain independent sign-off',
+        action:v.scenario==='Destination changed'?'Freeze and independently verify new bank details':uncertain?'Query original transfer before retry':statement!==posted?'Resolve bank variance':posted!==net?'Review outstanding amount independently':'Obtain independent sign-off',
         monthLock:statement===posted&&net===posted&&!uncertain&&amount(line.gross)===net+amount(line.deductions)?'Ready for review':'Blocked',
         employee,
         period,
