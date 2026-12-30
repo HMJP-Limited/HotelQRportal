@@ -1239,6 +1239,21 @@ export async function workforce(
         title: 'File quality and possible duplicates',
         rows: fileReview(rows, hotel.today),
       });
+    const controls = sheets.map(({ area, title, rows: items }) => ({
+      area,
+      title,
+      total: items.length,
+      pending: items.filter(
+        (x) =>
+          x.flags ||
+          (x.action && x.action !== 'Current') ||
+          (x.next && x.next !== 'Complete') ||
+          +x.shortfall > 0 ||
+          (x.check && x.check !== 'Balanced') ||
+          (x.status && x.status !== 'Included in service total') ||
+          x.basis === 'Review',
+      ).length,
+    }));
     if (desk && review)
       sheets.push({
         area: 'Settlement',
@@ -2058,6 +2073,7 @@ export async function workforce(
             })
           : undefined,
       setup: setup(rows, hotel.today, rights),
+      controls,
       sheets,
       alerts,
       training: admin ? await trainingStatus(tx, p, rows, staff) : undefined,

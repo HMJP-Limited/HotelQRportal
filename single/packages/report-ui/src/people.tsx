@@ -1,3 +1,4 @@
+import { WorkforceChecks } from './workforce-checks';
 import {ReceiptImport} from './receipt-import';
 import { Kiosk } from './kiosk';
 import { zipSync, strToU8 } from 'fflate';
@@ -55,6 +56,7 @@ type State = {
   documents?: { id: string; title: string; expires: string }[];
   training?: Fields[];
   setup?: { kind: string; task: string; status: string; employee?: string }[];
+  controls?: Parameters<typeof WorkforceChecks>[0]["checks"];
   sheets?: { area: string; title: string; rows: Fields[] }[];
   alerts?: Fields[];
   transfers?: Fields[];
@@ -716,6 +718,7 @@ export function People({
               </button>
             ))}
           </nav>
+          {(area==='Overview'||area==='QR Admin') && state.controls && <WorkforceChecks checks={state.controls} open={(a,title)=>{choose(a);editForm('');search('');view('');notify(''); requestAnimationFrame(()=>document.getElementById('check-'+title)?.focus());}}/>}
           {(area === 'Overview' || area === 'QR Admin') && !!state.setup?.length && (
             <details open={!state.setup.some((s) => s.status === 'Complete')}>
               <summary>
@@ -912,7 +915,7 @@ export function People({
           {state.sheets
             ?.filter((s) => s.area === area && s.rows.length)
             .map((s) => (
-              <div key={s.title} className="pp-scroll">
+              <div key={s.title} tabIndex={-1} id={"check-"+s.title} className="pp-scroll">
                 <table>
                   <caption>
                     {s.title}{' '}

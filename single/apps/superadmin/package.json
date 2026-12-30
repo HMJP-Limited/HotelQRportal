@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port 3003 --host",
-    "build": "tsc --noEmit && vite build",
+    "build": "node ../../scripts/check-report-workspace.mjs && tsc --noEmit && vite build",
     "preview": "vite preview --port 3003",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",

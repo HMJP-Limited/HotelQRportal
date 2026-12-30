@@ -28,7 +28,10 @@ def scan(base,busy,age):
 def retire(p,q,h,st,journal):
     if p.lstat()!=st or digest(q)!=h or digest(p)!=h:return False
     if any((d/'HOLD').exists() for d in p.parents):return False
-    if any(os.path.realpath(x) in (str(p),str(q)) for x in glob.glob('/proc/[0-9]*/fd/*')):return False
+    for fd in glob.iglob('/proc/[0-9]*/fd/*'):
+        try:
+            if os.readlink(fd) in (str(p),str(q)):return False
+        except FileNotFoundError:continue
     with os.fdopen(os.open(journal,os.O_APPEND|os.O_CREAT|os.O_WRONLY|os.O_NOFOLLOW,0o600),'a') as log:
         print(json.dumps(dict(path=str(p),source=str(q),sha256=h,bytes=st.st_blocks*512,time=time.time())),file=log,flush=True)
         os.fsync(log.fileno())

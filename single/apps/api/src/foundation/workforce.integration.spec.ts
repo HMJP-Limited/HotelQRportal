@@ -316,6 +316,15 @@ it('separates employee records, approvals, previews, provider totals and self-se
   await expect(approve(peer, run)).rejects.toThrow();
   await approve(reviewer, run);
   const board = await call(reviewer);
+  expect(board).toMatchObject({
+    controls: expect.arrayContaining([
+      expect.objectContaining({
+        title: expect.stringContaining('Pay components'),
+        pending: 0,
+        total: 1,
+      }),
+    ]),
+  });
   if (!board || !('records' in board)) throw Error('Missing workspace');
   const data = board.records.find((x) => x.id === run)!.lines![0].details;
   expect(data.gross).toBe('127950.00');
@@ -387,6 +396,7 @@ it('separates employee records, approvals, previews, provider totals and self-se
     ['publishing', 3],
     [handbook, 13],
     ['staff-self-service', 3],
+    ['operations-212', 9],
     ['operations-202', 9],
     ['operations-192', 14],
     ['operations-182', 13],
@@ -505,6 +515,8 @@ it('separates employee records, approvals, previews, provider totals and self-se
   await expect(create(clerk, 'Payment', { ...payment, reference: 'retry' })).rejects.toThrow();
   await expect(create(pay, 'Run', { period, reference: 'repeat' })).rejects.toThrow();
   const self = await call(worker);
+  expect(JSON.stringify(self)).not.toContain('Payee risk review');
+  expect(JSON.stringify(self)).not.toContain('possibleDuplicates');
   if (!self || !('personal' in self)) throw Error('Missing payslip');
   expect(self.personal).toHaveLength(1);
   expect(JSON.stringify(self)).not.toContain('PRIVATEQA');
