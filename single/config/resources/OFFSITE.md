@@ -8,3 +8,9 @@ Use the pinned Storage Box identity through the service credential directory. Th
 4. For recovery, fetch the inventory JSON by its digest, validate it, retrieve each digest from the sha256 directory and compare size and SHA-256 to the independent release manifest. Recreate approved pointers only for active releases. Retiring a pointer leaves the offsite archive intact.
 5. The relay verifies bytes in bounded temporary memory before serving. During a Storage Box outage downloads return a retryable failure. Existing apps continue to operate. Monitor failed downloads and test recovery from an independent host.
 6. Run the encrypted database backup worker before deployment. It streams the dump through age, verifies the SFTP read-back and applies retention only after success. Keep recovery keys outside production. Restore to an isolated database and compare ledger counts before cutover.
+
+## Signing backup and Android cutover
+
+Use the backup manager to test and activate Hetzner and confirm a remote readback. Preserve any historical encrypted signing archives on the Storage Box first. Install hotelqr-backup-offsite.conf as a systemd drop-in on the backup manager, reload systemd and restart the manager between backup jobs. Run another scheduled-provider check manually. Its private temporary directory vanishes at restart. Remove this override before any deliberate return to local-only recovery.
+
+Keep a signed Android package's published filename and checksum sidecar. Add its digest to the staff site download map after remote verification. Verify the public response type, size and SHA-256 before retiring old mounts. Never publish QA or held inventory. Retain the prior container and configuration through rollback testing.
