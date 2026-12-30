@@ -6,3 +6,10 @@ const fields={employee:'a',day,deadline:day,caseType:'Final clearance',milestone
 expect(()=>ops.caseCheck([],fields)).toThrow()
 expect(ops.cases([{id:'1',kind:'PersonnelCase',fields:{...fields,milestoneStatus:'Assigned'}}],'2027-01-02')[0].followUp).toBe('Overdue')
 })
+it('budgets full window cover with leave and overtime',()=>{
+const fields={arrival:day+'T08:00',departure:day+'T18:00',occupiedRooms:'11',minimumStaff:'1',roomsPerWorker:'10',standardHours:'8',restHours:'10',hourlyRate:'1000',outlet:'Main',department:'Rooms'}
+ops.planCheck(fields)
+const rows=[{kind:'CoveragePlan',id:'p',fields},{kind:'Employee',id:'a',fields:{number:'A',department:'Rooms'}},{kind:'Duty',id:'d',fields:{...fields,employee:'a',breakMinutes:'0'}}]
+expect(ops.coverage(rows)[0]).toMatchObject({relief:'1',wholeShiftEstimate:'11000.00'})
+expect(ops.coverage([...rows,{kind:'Leave',id:'l',fields:{employee:'a',start:day,end:day}}])[0].relief).toBe('2')
+})

@@ -367,6 +367,7 @@ export async function workforce(
     rows.find((r) => r.kind === 'ModuleSwitch' && r.fields.featureName === feature)?.fields
       .activation !== 'Paused';
   const modules: Data = {
+    CoveragePlan:'Roster planner',
     PersonnelCase:'Personnel files',
     StationKey: 'Station',
     KioskEvent: 'Station',
@@ -1305,6 +1306,7 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (hr && enabled('Roster planner')) sheets.push({area:'Roster',title:'Occupancy coverage, leave conflicts and relief needed',rows:ops.coverage(rows)});
     if (hr && enabled('Personnel files')) sheets.push({area:'People',title:'Recruitment, personnel and exit actions',rows:ops.cases(rows,hotel.today)});
     if (admin) {
       sheets.push({
@@ -3523,6 +3525,7 @@ export async function workforce(
       'Unknown employee',
     );
   if(k==='PersonnelCase')ops.caseCheck(rows,v)
+  if(k==='CoveragePlan')ops.planCheck(v)
   if (k === 'Incident') unique('reference');
   if (k === 'FilingLayout') {
     unique('reference');

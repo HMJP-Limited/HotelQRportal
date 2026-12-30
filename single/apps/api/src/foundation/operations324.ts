@@ -20,3 +20,32 @@ export function cases(rows:Entry[],today:string):Data[]{
  return [{person:f.candidateCode||rows.find(x=>x.id===f.employee)?.fields.number||'Unknown',stage:f.caseType||f.joinStep||f.handoverStep||kind,status,owner:f.owner||'HR',due:f.deadline||'—',followUp:['Completed','Rejected','Withdrawn','Waived'].includes(status)?'Closed':f.deadline<today?'Overdue':status==='Hired'&&!rows.some(x=>x.kind==='HireLink'&&x.fields.candidateCode===f.candidateCode)?'Link employee file':'Review evidence',reference:f.reference}]
  })
 }
+const cost=(k:number)=>(k/100).toFixed(2)
+const minutes=(a:string,b:string)=>(Date.parse(a+'Z')-Date.parse(b+'Z'))/60000
+export function planCheck(v:Data){
+ for(const key of ['occupiedRooms','roomsPerWorker','minimumStaff','standardHours','restHours'])requireThat(/^\d{1,4}$/.test(v[key])&&(+v[key]>0||key==='occupiedRooms'),'Check '+key)
+ requireThat(+v.standardHours<=24&&+v.restHours<=72&&minutes(v.departure,v.arrival)>0&&minutes(v.departure,v.arrival)<=1440,'Use a valid daily coverage window and rest period')
+}
+export function coverage(rows:Entry[]):Data[]{
+ const shifts=duties(rows)
+ const plans=rows.filter(r=>r.kind==='CoveragePlan')
+ return plans.filter((p,i)=>plans.findIndex(q=>q.fields.arrival===p.fields.arrival&&q.fields.department===p.fields.department&&q.fields.outlet===p.fields.outlet)===i).map(({fields:f})=>{
+ const required=Math.max(+f.minimumStaff,Math.ceil(+f.occupiedRooms/+f.roomsPerWorker))
+ const assigned=new Set<string>(),leave=new Set<string>(),fatigue=new Set<string>()
+ let regular=0,extra=0
+ for(const d of shifts){
+ if(d.outlet!==f.outlet||d.arrival>f.arrival||d.departure<f.departure)continue
+ const emp=rows.find(x=>x.id===d.employee)
+ const dept=rows.find(x=>x.kind==='Profile'&&x.fields.employee===d.employee)?.fields.department||emp?.fields.department
+ if(dept!==f.department||!emp)continue
+ const number=emp.fields.number
+ if(rows.some(x=>x.kind==='Leave'&&x.fields.employee===d.employee&&x.fields.start+'T00:00'<f.departure&&x.fields.end>=f.arrival.slice(0,10))){leave.add(number);continue}
+ if(shifts.some(x=>x.employee===d.employee&&x!==d&&x.arrival<=d.arrival&&minutes(d.arrival,x.departure)<+f.restHours*60))fatigue.add(number)
+ if(assigned.has(number))continue
+ assigned.add(number)
+ const worked=interval(d).minutes
+ regular+=Math.min(worked,+f.standardHours*60);extra+=Math.max(0,worked-+f.standardHours*60)
+ }
+ return {start:f.arrival,end:f.departure,outlet:f.outlet,department:f.department,required:String(required),cover:String(assigned.size),relief:String(Math.max(0,required-assigned.size)),leave:[...leave].join(', ')||'—',restReview:[...fatigue].join(', ')||'—',overtimeHours:(extra/60).toFixed(2),wholeShiftEstimate:cost(Math.round((regular+extra*1.5)*amount(f.hourlyRate)/60))}
+ })
+}
