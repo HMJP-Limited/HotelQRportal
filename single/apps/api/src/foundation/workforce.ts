@@ -1,3 +1,4 @@
+import * as ops from './operations324.js';
 import {posAttendance} from './workforce-planning.js';
 import {personnelReview,specialistRisks} from './workforce-readiness.js';
 import { trialSettlement } from './workforce-audit.js';
@@ -366,6 +367,7 @@ export async function workforce(
     rows.find((r) => r.kind === 'ModuleSwitch' && r.fields.featureName === feature)?.fields
       .activation !== 'Paused';
   const modules: Data = {
+    PersonnelCase:'Personnel files',
     StationKey: 'Station',
     KioskEvent: 'Station',
     SalesBonus: 'Hospitality',
@@ -1303,6 +1305,7 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (hr && enabled('Personnel files')) sheets.push({area:'People',title:'Recruitment, personnel and exit actions',rows:ops.cases(rows,hotel.today)});
     if (admin) {
       sheets.push({
         area: 'QR Admin',
@@ -3519,6 +3522,7 @@ export async function workforce(
       employees.some((x) => x.id === v.employee),
       'Unknown employee',
     );
+  if(k==='PersonnelCase')ops.caseCheck(rows,v)
   if (k === 'Incident') unique('reference');
   if (k === 'FilingLayout') {
     unique('reference');
