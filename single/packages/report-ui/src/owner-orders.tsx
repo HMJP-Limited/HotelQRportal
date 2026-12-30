@@ -38,6 +38,10 @@ export type Entry = {
   state: string;
   revision: number;
   created: string;
+  placedAt?: string;
+  paidAt?: string | null;
+  clockState?: string;
+  postedAt?: string | null;
   amount: number;
   actions: string[];
   reassignTo?: string[];
@@ -102,6 +106,20 @@ const money = (v: number) => '₦' + (v / 100).toLocaleString('en-NG', { minimum
 const person = (p: Person) => p.name + ' · ' + (p.employeeNumber || p.id.slice(-6));
 const url = (p: Props) =>
   '/api/v1/' + (p.admin ? 'superadmin' : 'staff') + '/owner-orders/' + p.propertyId;
+const times = (r: Entry, stamp: (s: string) => string) =>
+  r.placedAt
+    ? 'Order time · ' +
+      stamp(r.placedAt) +
+      ' · Paid time · ' +
+      (r.paidAt
+        ? (r.clockState === 'Partial' ? 'Partial · ' : '') + stamp(r.paidAt)
+        : r.postedAt
+          ? 'Room posting'
+          : r.clockState === 'Paid'
+            ? 'Unavailable'
+            : (r.clockState ?? 'Unavailable'))
+    : 'Request time · ' + stamp(r.created);
+
 const ref = (r: Entry) => r.number || 'Request ' + r.id.slice(-8);
 const note = (e: unknown) =>
   e instanceof Error ? e.message : 'Could not save. Refresh and check the request.';
@@ -1037,7 +1055,7 @@ function ExecutiveOrderTable({
               <tr key={r.id} data-selected={expanded}>
                 <td>
                   <strong className="desk-id">{ref(r)}</strong>
-                  <small>{stamp(r.created)}</small>
+                  <small>{times(r, stamp)}</small>
                   {r.dailyNumber && <small>Record ID: {r.dailyNumber}</small>}
                 </td>
                 <td>
@@ -1264,7 +1282,7 @@ export function OwnerOrders(p: Props) {
   ];
   function orderLines(r: Entry) {
     return [
-      stamp(r.created) +
+      times(r, stamp) +
         ' · ' +
         ref(r) +
         ' · ' +
@@ -1314,7 +1332,7 @@ export function OwnerOrders(p: Props) {
     d && (
       <>
         <p>
-          {stamp(r.created)} · {r.destination} · Entered by {r.creatorName}{' '}
+          {times(r, stamp)} · {r.destination} · Entered by {r.creatorName}{' '}
           {r.closing && ' · Open ' + age(r)} · {r.status || 'Not sent to kitchen'}
         </p>
         <strong>

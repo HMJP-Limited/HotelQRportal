@@ -1,3 +1,4 @@
+import { nativeOrderTimes } from './order-times';
 import { Text } from './locale';
 import { tint } from './theme';
 import { feedback } from './feedback';
@@ -110,7 +111,7 @@ export function DestinationScanner({
           <Text style={s.title}>
             {receipt.currency} {(receipt.totalMinor / 100).toFixed(2)}
           </Text>
-          <Text style={s.small}>{new Date(receipt.placedAt).toLocaleString()}</Text>
+          <Text style={s.small}>{nativeOrderTimes(receipt)}</Text>
           {receipt.payments.map((p: any, i: number) => (
             <Text key={i} style={s.text}>
               {p.status} · {p.currency} {(p.amountMinor / 100).toFixed(2)}{' '}

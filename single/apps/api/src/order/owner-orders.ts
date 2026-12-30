@@ -1,3 +1,4 @@
+import { timedBill, orderClock } from '../finance/bill-balance.js';
 import { randomUUID } from 'node:crypto';
 import { directorScope } from '../manager/director-policy.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -607,6 +608,25 @@ export class OwnerOrdersController {
     AND ${allDates ? Prisma.sql`TRUE` : view === 'inbox' ? Prisma.sql`r.state IN ('requested','released','correction','disputed') AND (o.status IS NULL OR o.status NOT IN ('cancelled','expired','voided'))` : Prisma.sql`r.created<${end} AND (r.created>=${start} OR r.changed>=${start} OR r.state IN ('requested','released','disputed','correction'))`}
    ORDER BY r.created DESC`;
 
+    const clocks = new Map(
+      (
+        await this.db.order.findMany({
+          where: {
+            propertyId: p,
+            id: { in: rows.flatMap((r) => (r.order_id ? [r.order_id] : [])) },
+          },
+          select: {
+            ...timedBill,
+            id: true,
+            placedAt: true,
+            currency: true,
+            status: true,
+            paymentMethod: true,
+            totalMinor: true,
+          },
+        })
+      ).map((o) => [o.id, { placedAt: o.placedAt, ...orderClock(o) }]),
+    );
     const directorSites = await this.db.roleAssignment.findMany({
       where: { propertyId: p, role: 'director', userId: { in: selectable.map((u) => u.id) } },
       select: { userId: true, outletId: true },
@@ -707,6 +727,7 @@ export class OwnerOrdersController {
         state,
         revision: r.revision,
         created: r.created,
+        ...(r.order_id ? clocks.get(r.order_id) : {}),
         amount: r.amount,
         actions: reporting
           ? actions.filter((x) => ['confirm', 'reject', 'correct', 'reassign'].includes(x))

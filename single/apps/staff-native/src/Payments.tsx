@@ -1,3 +1,4 @@
+import { nativeOrderTimes } from './order-times';
 import { ChargeDetails } from './Changes';
 import { outstanding } from './Control';
 import { Amend } from './Amend';
@@ -450,9 +451,7 @@ export function Cashier() {
                 <Text verbatim style={[s.h, s.fill]}>
                   {b.number}
                 </Text>
-                {b.placedAt && (
-                  <Text style={s.small}>{new Date(b.placedAt).toLocaleString(formats())}</Text>
-                )}
+                {b.placedAt && <Text style={s.small}>{nativeOrderTimes(b)}</Text>}
               </View>
               <Text style={s.text}>
                 {b.method === 'manual_transfer'
@@ -963,7 +962,12 @@ export function Folios() {
               fields={[{ key: 'roomId', items: rooms.filter((r: any) => !r.stays.length) }]}
               body={(v) => ({ ...v, action: 'move' })}
             />
-            <Action path={'/admin/room-stays/' + id+'?stayId='+stay.id} title="Check out" danger method="DELETE" />
+            <Action
+              path={'/admin/room-stays/' + id + '?stayId=' + stay.id}
+              title="Check out"
+              danger
+              method="DELETE"
+            />
             {charges.status}
             {charges.data?.map((r: any) => (
               <View key={r.id} style={s.card}>

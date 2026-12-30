@@ -1,3 +1,4 @@
+import { nativeOrderTimes } from './order-times';
 import { registerOutlet } from './transfer34';
 import { useMoveAccess, MoveOutlet34 } from './MoveOutlet34';
 import React, { useState } from 'react';
@@ -286,7 +287,7 @@ export function Register() {
           <Text style={s.text}>
             {all && allowed.find((x) => x.id === registerOutlet(v))?.nameI18n.en}{' '}
             {v.room || v.table || 'Pickup'} · {pretty(v.status)} ·{' '}
-            {new Date(v.placedAt).toLocaleString(undefined, { timeZone: data.timeZone })}
+            {nativeOrderTimes(v, data.timeZone)}
           </Text>
           <Button small light title="Review bill" onPress={() => pick(v.id)} />
         </View>

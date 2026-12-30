@@ -1,3 +1,4 @@
+import { nativeOrderTimes } from './order-times';
 import { Changes } from './Changes';
 import { Review29 } from './Review29';
 import { ServiceRegister } from './Desk28';
@@ -190,13 +191,7 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
         </Text>
       ))}
       <Text style={s.small}>
-        {[
-          t.placedAt || t.readyAt
-            ? new Date(t.placedAt || t.readyAt).toLocaleString(formats())
-            : null,
-          location?.directions,
-          t.notes,
-        ]
+        {[t.placedAt ? nativeOrderTimes(t) : null, location?.directions, t.notes]
           .filter(Boolean)
           .join(' · ')}
       </Text>
@@ -644,11 +639,7 @@ export function Service({
                     <Button
                       key={job.id + job.kind}
                       title={
-                        job.number +
-                        ' · ' +
-                        job.kind.toUpperCase() +
-                        ' · ' +
-                        new Date(job.placedAt).toLocaleTimeString(formats())
+                        job.number + ' · ' + job.kind.toUpperCase() + ' · ' + nativeOrderTimes(job)
                       }
                       light
                       onPress={() =>

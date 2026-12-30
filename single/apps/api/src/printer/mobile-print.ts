@@ -1,3 +1,4 @@
+import { timedBill, orderClock } from '../finance/bill-balance.js';
 import { registerAccess } from '../order/breakfast-access.js';
 import { slipOrderFilter } from '../payment/collections-policy.js';
 import { outletRules } from './profiles.js';
@@ -633,7 +634,11 @@ export class MobilePrintController {
       },
     });
     if (rows.length !== 1) throw new ForbiddenException();
-    return rows[0];
+    const bill = await this.db.order.findFirstOrThrow({
+      where: { id, propertyId, outletId, isSynthetic: false },
+      select: { ...timedBill, status: true, currency: true, paymentMethod: true, totalMinor: true },
+    });
+    return { ...rows[0], ...orderClock(bill) };
   }
 
   // An original is reserved before transport, even if a phone dies before reporting the outcome.

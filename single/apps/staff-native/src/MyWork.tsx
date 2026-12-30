@@ -1,3 +1,4 @@
+import { nativeOrderTimes } from './order-times';
 import { registerOutlet } from './transfer34';
 import { useMoveAccess, MoveOutlet34 } from './MoveOutlet34';
 import { OrderMeta } from './Register31';
@@ -341,9 +342,7 @@ export function History({ incoming }: { incoming: boolean }) {
                   : 'Pickup'}{' '}
               · {incoming ? t(row.seen ? 'Seen' : 'New') : pretty(row.status)}
             </Text>
-            <Text style={s.small}>
-              {new Date(row.placedAt).toLocaleString(formats(), { timeZone: data.timeZone })}
-            </Text>
+            <Text style={s.small}>{nativeOrderTimes(row, data.timeZone)}</Text>
             {row.items.map((item: any, n: number) => (
               <Text key={n} style={s.text}>
                 {item.quantity} × {item.name}
