@@ -214,3 +214,22 @@ export function pensionChecks(rows: Entry[], runs: Row[]): Data[] {
     }),
   );
 }
+export function recoveryAction(status: string, monitor: string, checks: number) {
+  if (monitor !== 'normal') return 'Freeze retries and reconcile with Finance';
+  if (status === 'queued' && !checks) return 'Verify dispatch window';
+  if (status === 'cleared') return 'Reconcile bank evidence';
+  if (status === 'rejected') return 'Verify final rejection before replacement';
+  return checks >= 3
+    ? 'Escalate with original reference · do not resend'
+    : 'Query original reference · do not resend';
+}
+export function recoveryDrill(): Data[] {
+  return ['queued', 'checking', 'attention', 'rejected', 'cleared', 'disputed'].map((scenario) => ({
+    scenario,
+    action: recoveryAction(
+      scenario,
+      scenario === 'disputed' ? 'disputed' : 'normal',
+      scenario === 'attention' ? 3 : 0,
+    ),
+  }));
+}

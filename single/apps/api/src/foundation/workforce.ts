@@ -1,3 +1,5 @@
+import { recoveryDrill } from './workforce-audit.js';
+import { recoveryAction } from './workforce-audit.js';
 import { pensionChecks } from './workforce-audit.js';
 import { costs } from './workforce-audit.js';
 import { coverage } from './workforce-audit.js';
@@ -1402,6 +1404,12 @@ export async function workforce(
         title: 'Pension schedule · registration and contribution checks',
         rows: pensionChecks(rows, reconciled),
       });
+    if (desk && review)
+      sheets.push({
+        area: 'Settlement',
+        title: 'Payment recovery · simulated decisions only',
+        rows: recoveryDrill(),
+      });
     if (hr && enabled('Personnel files'))
       sheets.push({
         area: 'People',
@@ -1448,6 +1456,21 @@ export async function workforce(
         title: 'Acceptance and recovery',
         rows: acceptance(rows, hotel.today),
       });
+    if (desk && review) {
+      const alerts = await tx.$queryRaw<
+        Data[]
+      >`select e.type as event,d.status as delivery,count(*)::text as affected,max(d.attempts)::text as attempts,
+      case when d.status='dead_letter' then 'Verify endpoint and replay event only' else 'Monitor automatic retry' end as response
+      from webhook_events e join webhook_deliveries d on d."eventId"=e.id
+      where e."propertyId"=${p} and (e.type like 'transfer.%' or e.type like 'payroll.%')
+      and (d.status='dead_letter' or (d.status='pending' and d.attempts>0))
+      group by e.type,d.status order by e.type,d.status`;
+      sheets.push({
+        area: 'Settlement',
+        title: 'Webhook delivery exceptions · never resend funds',
+        rows: alerts,
+      });
+    }
     if (desk && review)
       sheets.push({
         area: 'Settlement',
@@ -1845,7 +1868,7 @@ export async function workforce(
                 checks,
                 monitor,
                 nextUTC: due,
-                action: status === 'queued' ? 'Verify dispatch window' : 'Query original reference',
+                action: recoveryAction(status, monitor, Number(checks)),
               })),
           },
         );

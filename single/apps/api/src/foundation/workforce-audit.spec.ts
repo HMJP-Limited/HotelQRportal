@@ -93,3 +93,8 @@ it('checks annual registration without exporting private PINs', () => {
   expect(result[0]).toMatchObject({ contribution: '5.00', next: 'Resolve duplicate registration' });
   expect(JSON.stringify(result)).not.toContain('PRIVATE');
 });
+
+it('never suggests retry on uncertain settlement', () => {
+  expect(audit.recoveryAction('cleared', 'disputed', 7)).toContain('Freeze');
+  expect(audit.recoveryAction('attention', 'normal', 3)).toContain('do not resend');
+});
