@@ -1737,3 +1737,21 @@ form(
   'payAccount code start reference',
   'Map payroll expense and payable balances to your external account codes. Effective from the first day of a month. Existing postings are unchanged.',
 );
+choices.recommendation = ['Advance', 'Hold', 'Decline'];
+choices.eligibility = ['Eligible', 'Not eligible', 'Review required'];
+form(
+  'InterviewRating',
+  'Interview assessment',
+  'People',
+  'hr',
+  'candidateCode day owner percent recommendation reference',
+  'Score the shortlisted applicant out of 100. Record a protected assessment reference. Approval does not automatically offer a position.',
+);
+form(
+  'ReturnReview',
+  'Rehire eligibility',
+  'People',
+  'hr',
+  'employee day eligibility owner verifiedThrough reference',
+  'Review a separated employee against clearance and settlement. Never reactivate the previous login automatically.',
+);

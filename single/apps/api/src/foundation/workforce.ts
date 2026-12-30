@@ -113,6 +113,7 @@ const gates: Data = {
   CaseAction: 'cases',
   Milestone: 'training',
   Applicant: 'recruitment',
+  InterviewRating: 'recruitment',
   Development: 'training',
   Incident: 'cases',
   AttendanceCase: 'timekeeping',
@@ -328,6 +329,9 @@ export async function workforce(
     DepartmentResult: 'Hospitality',
     LabourPlan: 'Executive intelligence',
     LedgerCheck: 'Executive intelligence',
+    PayMapping: 'Executive intelligence',
+    InterviewRating: 'Personnel files',
+    ReturnReview: 'Personnel files',
     CloseTrial: 'Executive intelligence',
     CostCentre: 'Executive intelligence',
     RestRule: 'Roster planner',
@@ -390,6 +394,7 @@ export async function workforce(
       [
         'LabourPlan',
         'LedgerCheck',
+        'PayMapping',
         'CloseTrial',
         'ParallelLedger',
         'CostCentre',
@@ -442,6 +447,7 @@ export async function workforce(
       [
         'LabourPlan',
         'LedgerCheck',
+        'PayMapping',
         'CloseTrial',
         'ParallelLedger',
         'CostCentre',
@@ -1251,6 +1257,28 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (hr && enabled('Personnel files'))
+      sheets.push({
+        area: 'People',
+        title: 'Separation and return decisions',
+        rows: rows
+          .filter((r) => r.kind === 'Exit')
+          .map((e) => {
+            const latest = (k: string) =>
+              rows.find((x) => x.kind === k && x.fields.employee === e.fields.employee);
+            const decision = latest('ReturnReview')?.fields;
+            return {
+              staff: employees.find((x) => x.id === e.fields.employee)?.fields.number || '—',
+              lastDay: e.fields.day,
+              settlement: latest('ExitSignoff') ? 'Signed' : 'Pending',
+              eligibility:
+                decision && decision.verifiedThrough >= hotel.today
+                  ? decision.eligibility
+                  : 'Review required',
+              renew: decision?.verifiedThrough || '—',
+            };
+          }),
+      });
     if ((pay || review) && policy?.preview === 'Enabled')
       sheets.push({
         area: 'Payroll',
@@ -3395,6 +3423,44 @@ export async function workforce(
   }
   if (k === 'StaffLetter' || k === 'CandidateStage' || k === 'BadgeStyle') unique('reference');
   if (k === 'BadgeStyle') requireThat(v.heading.length <= 28, 'Use a short card heading');
+  if (k === 'InterviewRating') {
+    unique('reference');
+    const stage = rows.find(
+      (x) => x.kind === 'CandidateStage' && x.fields.candidateCode === v.candidateCode,
+    )?.fields;
+    requireThat(
+      stage &&
+        ['Shortlisted', 'Interviewed'].includes(stage.hiringStage) &&
+        v.day >= stage.day &&
+        v.day <= hotel.today,
+      'Choose an active shortlisted or interviewed applicant',
+    );
+  }
+  if (k === 'ReturnReview') {
+    unique('reference');
+    const current = (kind: string) =>
+      rows.find((x) => x.kind === kind && x.fields.employee === v.employee)?.fields;
+    requireThat(
+      (current('Exit')?.day ?? '9999-12-31') <= v.day &&
+        v.day <= hotel.today &&
+        v.verifiedThrough >= hotel.today,
+      'Check separation and review dates',
+    );
+    if (v.eligibility === 'Eligible')
+      requireThat(
+        !!current('ExitSignoff') &&
+          ['Handover', 'Property returned', 'Access review', 'Exit interview'].every(
+            (step) =>
+              rows.find(
+                (x) =>
+                  x.kind === 'ExitStep' &&
+                  x.fields.employee === v.employee &&
+                  x.fields.handoverStep === step,
+              )?.fields.milestoneStatus === 'Completed',
+          ),
+        'Complete separation checks and final settlement sign-off',
+      );
+  }
   if (k === 'CandidateStage') {
     const previous = same.find((s) => s.candidateCode === v.candidateCode);
     const stages = ['Applied', 'Shortlisted', 'Interviewed', 'Offered', 'Hired'];
