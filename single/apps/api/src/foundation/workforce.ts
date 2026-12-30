@@ -1,3 +1,4 @@
+import { kioskAudit } from './workforce-audit.js';
 import { gradePlan } from './workforce-audit.js';
 import { trainingPack } from './workforce-audit.js';
 import { recoveryAssurance } from './workforce-audit.js';
@@ -1487,6 +1488,12 @@ export async function workforce(
         area: 'Payroll',
         title: 'Salary structure · current grade envelopes and allowance coverage',
         rows: gradePlan(rows, hotel.today),
+      });
+    if (hr && enabled('Roster planner') && policy?.timekeeping === 'Enabled')
+      sheets.push({
+        area: 'Roster',
+        title: 'Clock review · unpaired punches and delayed handovers',
+        rows: kioskAudit(rows),
       });
     if (hr && enabled('Personnel files'))
       sheets.push({

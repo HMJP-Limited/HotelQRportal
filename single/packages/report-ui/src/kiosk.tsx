@@ -166,6 +166,7 @@ export function Kiosk({
     <details open={standalone || undefined}>
       <summary>Offline attendance</summary>
       <strong>{queued} punches saved on this device</strong>
+      {queued>0&&<section role="status"><p>Keep this device and browser data until submission is confirmed. Open People &amp; Payroll on the same device to sync.</p>{pending().map(key=>{const captured=Number(JSON.parse(localStorage.getItem(key)!).captured);const hours=Math.floor((Date.now()-captured)/3600000);return <p key={key}>{new Date(captured).toLocaleString()} · {hours>=168?'Expired · ask your supervisor to reconcile':hours>=144?'Submit within 24 hours':'Awaiting submission'}</p>})}</section>}
       <p>
         Use only on an approved device. Capture stores your location and time on this device until
         submitted. Submit within seven days. HR must confirm working hours.

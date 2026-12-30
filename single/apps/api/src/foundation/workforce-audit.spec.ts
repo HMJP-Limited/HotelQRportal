@@ -212,3 +212,17 @@ it('budgets a grade once per employee and flags missing hospitality rates', () =
   expect(x.beforeOverrides).toBe('240.00');
   expect(x.outletsWithoutBothRates).toBe('1');
 });
+
+it('pairs overnight punches independently of capture upload order', () => {
+  const k = (employee: string, direction: string, captured: string) =>
+    row('KioskEvent', { employee, direction, captured });
+  expect(
+    audit
+      .kioskAudit([
+        k('e', 'OUT', '1798646400000'),
+        k('e', 'IN', '1798646300000'),
+        k('f', 'OUT', '1798646400000'),
+      ])
+      .map((x) => x.next),
+  ).toEqual(['Missing arrival']);
+});

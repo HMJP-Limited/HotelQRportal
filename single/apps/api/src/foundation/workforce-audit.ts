@@ -563,3 +563,32 @@ export function gradePlan(rows: Entry[], day: string): Data[] {
     };
   });
 }
+export function kioskAudit(rows: Entry[]): Data[] {
+  const result: Data[] = [],
+    open = new Map<string, Data>();
+  function show(f: Data, next: string) {
+    result.push({
+      number: rows.find((x) => x.id === f.employee)?.fields.number || '—',
+      at: new Date(Number(f.captured)).toISOString(),
+      direction: f.direction,
+      next,
+    });
+  }
+  for (const { fields: f } of rows
+    .filter(
+      (x) => x.kind === 'KioskEvent' && x.fields.employee && /^\d{13}$/.test(x.fields.captured),
+    )
+    .sort((a, b) => Number(a.fields.captured) - Number(b.fields.captured))) {
+    const p = open.get(f.employee);
+    if (f.direction.toUpperCase() === 'IN') {
+      if (p) show(p, 'Repeated arrival');
+      open.set(f.employee, f);
+    } else if (f.direction.toUpperCase() === 'OUT') {
+      if (!p) show(f, 'Missing arrival');
+      else if (+f.captured - +p.captured > 86400000) show(p, 'Review shift over 24 hours');
+      open.delete(f.employee);
+    }
+  }
+  for (const f of open.values()) show(f, 'Awaiting departure');
+  return result;
+}
