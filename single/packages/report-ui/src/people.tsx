@@ -813,6 +813,7 @@ export function People({
             )
             .map((f) => (
               <Batch
+                reserved={records.filter(x=>x.kind==='Employee').map(x=>x.fields.number||'')}
                 key={f.kind}
                 form={f}
                 post={async (rows) => {

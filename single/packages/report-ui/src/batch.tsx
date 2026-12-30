@@ -1,3 +1,4 @@
+import {draftNumbers} from './commission-tools';
 import { sheetDownload } from './spreadsheet';
 import { useState } from 'react';
 import { unzipSync, strFromU8 } from 'fflate';
@@ -40,10 +41,11 @@ export async function workbook(file: File) {
     })
     .join('\n');
 }
-export function Batch({ form, post }: { form: Form; post: (rows: Fields[]) => Promise<void> }) {
+export function Batch({ form, post, reserved=[] }: { reserved?:string[]; form: Form; post: (rows: Fields[]) => Promise<void> }) {
   const [value, set] = useState(''),
     [error, fail] = useState(''),
     [busy, wait] = useState(false);
+  const [prefix,setPrefix]=useState('EMP-'),[first,setFirst]=useState('0001')
   const logins = form.fields.find((f) => f.key === 'login')?.choices ?? [];
   const [search, filter] = useState('');
   const keys = form.fields.map((f) => f.key);
@@ -160,6 +162,10 @@ export function Batch({ form, post }: { form: Form; post: (rows: Fields[]) => Pr
       {form.kind === 'Employee' && (
         <section>
           <h3>Link existing staff accounts</h3>
+          <label>Staff number prefix<input value={prefix} maxLength={10} onChange={e=>setPrefix(e.target.value)}/></label>
+          <label>Start at<input value={first} inputMode="numeric" onChange={e=>setFirst(e.target.value)}/></label>
+          <button type="button" disabled={busy||!lines.length} onClick={()=>{try{set(draftNumbers(lines,keys.indexOf('number'),prefix,first,reserved).join('\n'));fail('')}catch(e){fail((e as Error).message)}}}>Draft missing numbers</button>
+          <p>Existing numbers stay unchanged. Check the proposed numbers against your staff register before submitting for review.</p>
           <p>
             Select accounts to add rows, then complete the remaining fields below. Matching only
             fills empty logins with a unique name. Review every match before submitting. Roles stay
