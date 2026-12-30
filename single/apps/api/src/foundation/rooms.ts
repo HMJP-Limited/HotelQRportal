@@ -1,3 +1,4 @@
+import { allocate, recordAdvance } from './folio-ledger.js';
 import { checkWalkIn, enforceAdmission } from './admission.js';
 import { registerArrival } from './registration-gate.js';
 import { availableRooms, lockRooms } from './availability.js';
@@ -119,6 +120,7 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
           },
         },
       });
+      await allocate(c, booking.id, Number(booking.deposit));
       return {
         admission,
         booking: booking.id,
@@ -145,6 +147,7 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
         await tx.$executeRaw`insert into store_postings(property_id,location,event,reference,debit,credit,amount) values(${p},'shared',${event},${booking.reference + ' · ' + v.reference},${refund ? 'Guest advances' : v.account},${refund ? v.account : 'Guest advances'},${n}) on conflict do nothing`,
         'Receipt reference already used',
       );
+      await recordAdvance(c, booking, event, n, refund);
       await tx.$executeRaw`update hotel_bookings set deposit=${next} where property_id=${p} and id=${v.booking}`;
       if (booking.state === 'In house') {
         const s = await tx.roomStay.findUniqueOrThrow({ where: { id: booking.id } }),

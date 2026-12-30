@@ -1,3 +1,4 @@
+import { useFolio, type FolioProps } from '../lib/use-folio.js';
 import { useResidence, type ResidenceProps } from '../lib/use-residence.js';
 import { useStayDocuments, type IssueProps } from '../lib/use-stay-documents.js';
 import { useAdmission, type AdmissionProps } from '../lib/use-admission.js';
@@ -238,6 +239,26 @@ function Desk({
         </button>
       </header>
       {data.layout && data.manage && continuity}
+      {visible &&
+        online &&
+        data.layout &&
+        booking &&
+        ['In house', 'Confirmed'].includes(booking.state) && (
+          <GuestFolio
+            key={user + hotel + booking.id}
+            booking={booking.id}
+            reference={booking.reference}
+
+            uuid={() => crypto.randomUUID()}
+            send={(body) =>
+              api('/api/v1/staff/reception/folio/' + data.property, {
+                method: 'POST',
+                cache: 'no-store',
+                body: JSON.stringify(body),
+              })
+            }
+          />
+        )}
       {visible && online && data.layout && data.manage && booking?.state === 'In house' && (
         <Residence
           key={user + hotel + booking.id}
@@ -764,6 +785,28 @@ function Residence(props: ResidenceProps) {
   const controls = useResidence(props);
   return (
     <section aria-label="Changes in residence" className="rx-continuity">
+      {controls.map((c, i) =>
+        c.run ? (
+          <button type="button" key={i} onClick={c.run}>
+            {c.label}
+          </button>
+        ) : c.set ? (
+          <label key={i}>
+            {c.label}
+            <input value={c.value} autoComplete="off" onChange={(e) => c.set?.(e.target.value)} />
+          </label>
+        ) : (
+          <span key={i}>{c.label}</span>
+        ),
+      )}
+    </section>
+  );
+}
+
+function GuestFolio(props: FolioProps) {
+  const controls = useFolio(props);
+  return (
+    <section aria-label="Guest folio" className="rx-continuity">
       {controls.map((c, i) =>
         c.run ? (
           <button type="button" key={i} onClick={c.run}>

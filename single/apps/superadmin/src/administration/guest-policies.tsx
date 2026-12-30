@@ -3,6 +3,10 @@ import { guestPages, extras, guestLabels, type GuestPage } from '@hotelqr/contra
 import { ownerApi } from '../api.js';
 import './booking-inventory.css';
 const labels: Record<string, string> = {
+  importMatch: 'Allow independent matching of carried balances',
+  nightRun: 'Post completed nights during night reconciliation',
+  byAmount: 'Allow split by amount',
+  byLine: 'Allow split by charge line',
   dates: 'Allow departure changes',
   moves: 'Allow room transfers and category changes',
   occupants: 'Allow party size changes',
@@ -63,6 +67,18 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
   return (
     <section className="booking-register">
       <h2>{guestPages[page]}</h2>
+      {page === 'advances' && (
+        <p>
+          Activation requires carried balances to be matched before check-in, refunds or checkout.
+          Enable matching and resolve outstanding receipts first. A match never collects cash.
+        </p>
+      )}
+      {page === 'folios' && (
+        <p>
+          Post completed service dates using the hotel calendar. Checkout includes the remaining
+          agreed charges. Splits allocate the current balance without collecting payment.
+        </p>
+      )}
       {(page === 'room-keys' || page === 'stay-cards') && (
         <p>
           Only active registered stays qualify. Each issue and reprint is logged. A print

@@ -1440,6 +1440,15 @@ it('runs an inspected registered stay, deposit refund, one room posting, indepen
   });
   await expect(post(finance, 'Approve', { ticket })).rejects.toMatchObject({ status: 403 });
   await post(admin, 'Approve', { ticket });
+  expect(
+    await db.$queryRaw`select kind,amount::int value,parent is not null linked from folio_entries where property_id=${p} and booking=${booking} order by id`,
+  ).toEqual([
+    { kind: 'advance', value: 5000, linked: false },
+    { kind: 'refund', value: -1000, linked: true },
+    { kind: 'allocate', value: 4000, linked: true },
+    { kind: 'lodging', value: 10000, linked: false },
+    { kind: 'settle', value: 8500, linked: false },
+  ]);
   const report = await get(finance);
   expect(report.night).toMatchObject({
     cash: 8500,
@@ -2604,8 +2613,13 @@ it('shared diary moves a local folio once, preserves its window and rejects a co
   });
   const result = await folios.update(stay.id, owner, request);
   expect(await folios.update(stay.id, owner, request)).toEqual(result);
-  const segments=await db.$queryRaw<{segment:string,room:string,active:boolean}[]>`select segment,room,departed is null as active from stay_segments where property_id=${p} and stay=${stay.id} order by active`
-  expect(segments).toEqual([{segment:stay.id,room,active:false},{segment:result.id,room:destination,active:true}])
+  const segments = await db.$queryRaw<
+    { segment: string; room: string; active: boolean }[]
+  >`select segment,room,departed is null as active from stay_segments where property_id=${p} and stay=${stay.id} order by active`;
+  expect(segments).toEqual([
+    { segment: stay.id, room, active: false },
+    { segment: result.id, room: destination, active: true },
+  ]);
   const rooms = await folios.rooms(owner);
   expect(rooms.find((r) => r.id === room)?.stays).toHaveLength(0);
   expect(rooms.find((r) => r.id === destination)?.stays[0].window?.expectedDeparture).toEqual(
@@ -2639,15 +2653,17 @@ it('shared diary permits exact sync retries and rejects silent replacement of ac
     new PhoneEncryptionService(new ConfigService()),
     new AuditService(db),
   );
-  const folioRef=uuid()
-  const register = (ref=folioRef) =>
+  const folioRef = uuid();
+  const register = (ref = folioRef) =>
     service.syncStay({ roomId: room, guestName: 'Legacy guest', folioRef: ref }, owner);
   const first = await register();
   const next = await register();
-  expect(next.id).toBe(first.id)
-  await expect(register(uuid())).rejects.toMatchObject({status:409})
-  await expect(service.checkout(room,owner,uuid())).rejects.toMatchObject({status:409})
-  expect((await db.roomStay.findUniqueOrThrow({where:{id:first.id}})).checkedOutAt).toBeNull()
+  expect(next.id).toBe(first.id);
+  await expect(register(uuid())).rejects.toMatchObject({ status: 409 });
+  await expect(service.checkout(room, owner, uuid())).rejects.toMatchObject({ status: 409 });
+  expect(
+    (await db.roomStay.findUniqueOrThrow({ where: { id: first.id } })).checkedOutAt,
+  ).toBeNull();
   await new FolioController(db).update(next.id, owner, {
     action: 'departure',
     revision: 0,

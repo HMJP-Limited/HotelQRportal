@@ -2,7 +2,7 @@
 export default {
   name: 'HotelQR Native',
   slug: 'hotelqr-native',
-  version: '3.3.9',
+  version: '3.4.0',
   scheme: 'hotelqr-native',
   icon: '../../config/hotel/brand-assets/seal-icon.png',
   ios: {
@@ -13,7 +13,7 @@ export default {
     infoPlist: { NSFaceIDUsageDescription: 'Unlock HotelQR Native on your personal device.' },
   },
   android: {
-    versionCode: 47,
+    versionCode: 48,
     intentFilters: [
       {
         action: 'VIEW',

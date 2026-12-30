@@ -1,3 +1,4 @@
+import { folioDesk, folioInput } from './folio-desk.js';
 import { residence, changeInput } from './residence.js';
 import { stayDocuments, documentInput } from './stay-documents.js';
 import { admissionDesk, admissionInput } from './admission-desk.js';
@@ -342,6 +343,25 @@ export class ReceptionWorkspaceController {
           message: 'Verify your identity to access protected registration controls.',
         },
       });
+  }
+  @Post('staff/reception/folio/:propertyId')
+  @Header('Cache-Control', 'private, no-store')
+  folioAction(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(folioInput)) input: z.infer<typeof folioInput>,
+    @Headers('x-step-up-token') step?: string,
+  ) {
+    if (input.op === 'review') this.verifyRegister(step, user.id);
+    return this.db.$transaction(
+      async (tx) => {
+        await lock(tx, p);
+        const r = (await access(tx, user)).get(p);
+        permit(r?.view && (await setting(tx, p)).layout);
+        return folioDesk(await context(tx, p, user), r, input);
+      },
+      { timeout: 15000 },
+    );
   }
   @Post('staff/reception/residence/:propertyId')
   @Header('Cache-Control', 'private, no-store')

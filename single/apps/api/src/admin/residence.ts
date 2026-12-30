@@ -1,3 +1,4 @@
+import { lodging } from '../foundation/folio-ledger.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { bookings } from '../foundation/booking-lifecycle.js';
@@ -350,5 +351,6 @@ export async function residence(c: Ctx, r: Rights, x: Input) {
     where: { id: b.id },
     data: { stayCharges: { ...base, accommodation: total, revision: base.revision + 1 } },
   });
+  await lodging(c, { ...b, departure: end, total, price, revision: b.revision + 1 }, 'revise');
   return { state };
 }

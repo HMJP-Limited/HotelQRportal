@@ -1346,3 +1346,157 @@ it('rejects stale approvals and supports a recorded independent rejection', asyn
   await expect(call({ ...x, accept: true }, reviewer)).rejects.toThrow();
   expect(await call({ ...x, accept: false }, reviewer)).toEqual({ state: 'Rejected' });
 });
+import { folioInput, splitBalance } from './folio-desk.js';
+import { entries, lodging } from '../foundation/folio-ledger.js';
+import { bookings as ledgerBookings } from '../foundation/booking-lifecycle.js';
+async function ledgerFixture() {
+  const f = await admissionFixture();
+  const { p, owner, booking, policy } = f;
+  await policy('advances', { enabled: true, importMatch: true });
+  await policy('folios', { enabled: true, nightRun: true, byAmount: true, byLine: true });
+  const call = async (body: object, user = owner, step = 'verified') =>
+    registerDesk.folioAction(user, p, folioInput.parse({ booking, ...body }), step);
+  const list = async () => {
+    const v = await call({ op: 'list' });
+    if (!('token' in v)) throw Error('Missing statement');
+    return v;
+  };
+  const propose = async (total: string, reference: string) => {
+    const x = {
+      op: 'match',
+      id: uuid(),
+      token: (await list()).token,
+      total,
+      reference,
+      day: '2026-01-01',
+    };
+    await call(x);
+    return { op: 'review', id: uuid(), proposal: x.id, token: x.token, accept: true };
+  };
+  return { ...f, call, list, propose };
+}
+it('matches imported advances independently in parts, prevents double allocation and protects immutable entries', async () => {
+  const { p, booking, call, list, propose, register, run, admit, preview, desk, member, owner } =
+    await ledgerFixture();
+  await expect(call({ op: 'list' }, desk)).rejects.toThrow();
+  await register();
+  await expect(run(admit((await preview()).options[0]))).rejects.toThrow();
+  const second = await member('group_admin');
+  const x = await propose('100', 'QA-MATCH1');
+  await expect(call(x)).rejects.toThrow();
+  await expect(call(x, second, 'bad')).rejects.toThrow();
+  await Promise.all([call(x, second), call(x, second)]);
+  expect(await list()).toMatchObject({ unmatched: 14600, verified: 10000, applied: 0 });
+  await expect(propose('147', 'QA-BAD')).rejects.toThrow();
+  await expect(call(await propose('100', 'QA-MATCH1'), second)).rejects.toThrow();
+  await call(await propose('146', 'QA-MATCH2'), second);
+  await run(admit((await preview()).options[0]));
+  expect(await list()).toMatchObject({
+    paid: 24600,
+    verified: 24600,
+    applied: 24600,
+    unmatched: 0,
+    due: 0,
+  });
+  await expect(
+    db.$executeRaw`update folio_entries set amount=1 where booking=${booking}`,
+  ).rejects.toThrow();
+  await expect(
+    db.$executeRaw`delete from folio_entries where booking=${booking}`,
+  ).rejects.toThrow();
+  expect(await db.$queryRaw`select event from store_postings where property_id=${p}`).toEqual([]);
+  expect(await db.$transaction(async (tx) => entries(await context(tx, p, owner), uuid()))).toEqual(
+    [],
+  );
+});
+it('reconciles split amounts and selected service lines and refuses a stale bill', async () => {
+  const { booking, call, list, propose, member, register, run, admit, preview } =
+    await ledgerFixture();
+  const second = await member('group_admin');
+  await call(await propose('246', 'QA-PAID'), second);
+  await register();
+  await run(admit((await preview()).options[0]));
+  const extras = async (n: number) =>
+    db.roomStay.update({
+      where: { id: booking },
+      data: {
+        stayCharges: { currency: 'NGN', paid: 24600, accommodation: 24600, revision: 2, other: n },
+      },
+    });
+  await extras(20000);
+  const token = (await list()).token;
+  const x = { op: 'amount', id: uuid(), token, total: '100.01' };
+  await call(x);
+  await call(x);
+  expect((await list()).bill).toMatchObject({ first: 10001, second: 9999, source: 20000 });
+  await expect(call({ ...x, total: '120' })).rejects.toThrow();
+  await expect(call({ ...x, id: uuid() })).rejects.toThrow();
+  const y = { op: 'line', id: uuid(), token: (await list()).token, lines: [0] };
+  await expect(call({ ...y, lines: [0, 0] })).rejects.toThrow();
+  await call(y);
+  expect((await list()).bill).toMatchObject({ first: 12300, second: 7700, lines: [0] });
+  await extras(25000);
+  await expect(call({ ...y, id: uuid() })).rejects.toThrow();
+  expect((await list()).bill).toBeUndefined();
+  expect(() =>
+    splitBalance(
+      [{ label: 'A', value: 10 }],
+      0,
+      folioInput.parse({ ...y, lines: [0] }) as Extract<
+        ReturnType<typeof folioInput.parse>,
+        { op: 'line' }
+      >,
+    ),
+  ).toThrow();
+});
+it('resumes nightly posting and reverses only the changed service day', async () => {
+  const { p, booking, owner, register, run, admit, preview } = await admissionFixture();
+  await register();
+  await run(admit((await preview()).options[0]));
+  await db.$transaction(async (tx) => {
+    const c = await context(tx, p, owner),
+      b = (await ledgerBookings(c)).find((v) => v.id === booking)!;
+    await lodging(c, b, 'run');
+    expect(await entries(c, booking)).toHaveLength(0);
+    c.today = b.departure;
+    await lodging(c, b, 'run', b.arrival);
+    await lodging(c, b, 'run', b.arrival);
+    expect(await entries(c, booking)).toHaveLength(1);
+    await lodging(c, b, 'run');
+    await lodging(c, b, 'settle');
+    expect(await entries(c, booking)).toHaveLength(2);
+    const revised = {
+      ...b,
+      revision: b.revision + 1,
+      total: 25300,
+      price: {
+        plan: b.plan,
+        revision: 2,
+        managed: true,
+        inclusive: true,
+        taxBps: 0,
+        total: 25300,
+        requiresApproval: false,
+        lines: [12300, 13000].map((total, i) => ({
+          total,
+          base: total,
+          date: i
+            ? new Date(Date.parse(b.arrival) + 86400000).toISOString().slice(0, 10)
+            : b.arrival,
+          name: 'Rate',
+          category: 'Standard',
+          terms: 'Accepted',
+          supplement: 0,
+          discount: 0,
+          tax: 0,
+          fee: 0,
+        })),
+      },
+    };
+    await lodging(c, revised, 'revise');
+    await lodging(c, revised, 'revise');
+    const rows = await entries(c, booking);
+    expect(rows.filter((e) => e.kind === 'reverse' && e.parent)).toHaveLength(1);
+    expect(rows.reduce((n, e) => n + e.amount, 0)).toBe(25300);
+  });
+});

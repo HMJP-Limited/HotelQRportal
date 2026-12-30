@@ -1,3 +1,6 @@
+import { allocate, lodging, append } from './folio-ledger.js';
+import { bookings } from './booking-lifecycle.js';
+import { rule } from './registration-gate.js';
 import { createHash } from 'node:crypto';
 import { type Ctx, type Data, amount, save, requireThat, lookup } from './model.js';
 import { stayStatement } from '../pms/folio-pdf.js';
@@ -84,6 +87,15 @@ export async function depart(c: Ctx, v: Data, deposit: number, room: string) {
       f.due === amount(v.total),
     'Check the current folio, posting status, verified payment and exact balance.',
   );
+  const b = (await bookings(c)).find((x) => x.id === v.booking);
+  requireThat(
+    b && !b.financePending && b.total === f.base.accommodation,
+    'Resolve pending advances and verify the agreed price.',
+  );
+  await allocate(c, b.id, deposit);
+  await lodging(c, b, 'settle');
+  if (f.base.other) await append(c, b.id, 'extra', f.base.other, 'extra/' + b.id);
+  if (f.due) await append(c, b.id, 'settle', f.due, 'settle/' + v.reference.toLowerCase());
   const event = 'departure/' + v.reference.toLowerCase();
   const ref = f.reference + ' · ' + v.reference;
   // POS has already debited Room receivables and recognised the sale.
@@ -158,5 +170,10 @@ export async function signNight(c: Ctx, v: Data, id: string) {
       n.pos === amount(v.posted, true),
     'Check the closed day, arrivals, departures and independent tender and charge totals.',
   );
+  const policy = rule(c, 'folios');
+  if (policy.enabled && policy.nightRun)
+    for (const b of await bookings(c)) {
+      if (b.state === 'In house' && b.arrival <= v.day) await lodging(c, b, 'run', v.day);
+    }
   return save(c, 'Night', v.day, { ...v, key: n.key }, id);
 }

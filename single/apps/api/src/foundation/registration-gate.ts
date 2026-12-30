@@ -3,6 +3,8 @@ import { extras } from '@hotelqr/contracts';
 import { lookup, requireThat, type Ctx } from './model.js';
 const code = z.string().trim().min(1).max(60);
 export const defaults = {
+  advances: { enabled: false, importMatch: false },
+  folios: { enabled: false, nightRun: false, byAmount: false, byLine: false },
   residence: {
     enabled: false,
     dates: false,
@@ -38,6 +40,13 @@ export const defaults = {
   'authority-requests': { copies: false, recipients: [] as string[] },
 };
 export const policies = {
+  advances: z.strictObject({ enabled: z.boolean(), importMatch: z.boolean() }),
+  folios: z.strictObject({
+    enabled: z.boolean(),
+    nightRun: z.boolean(),
+    byAmount: z.boolean(),
+    byLine: z.boolean(),
+  }),
   residence: z.strictObject({
     enabled: z.boolean(),
     dates: z.boolean(),

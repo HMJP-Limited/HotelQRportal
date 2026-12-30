@@ -491,6 +491,47 @@ test('issues a minimal stay document and requests a controlled duplicate', async
     return r.fulfill({ json: { state: 'Pending' } });
   });
   await page.goto('/reception');
+  let split = false;
+  await page.route('**/staff/reception/folio/*', (r) => {
+    const x = r.request().postDataJSON();
+    expect(x.booking).toBe(booking);
+    if (x.op === 'list')
+      return r.fulfill({
+        json: {
+          token: 'VERSION',
+          currency: 'NGN',
+          verified: 500000,
+          applied: 500000,
+          settled: 0,
+          paid: 500000,
+          due: 1500000,
+          history: [],
+          lines: [
+            { label: 'Room · 2026-12-30', value: 1200000 },
+            { label: 'Outlet · 012', value: 800000 },
+          ],
+          proposals: [],
+          byLine: true,
+          byAmount: true,
+          bill: split ? { first: 800000, second: 700000, source: 1500000, lines: [1] } : undefined,
+        },
+      });
+    expect(x.op).toBe('line');
+    expect(x.lines).toEqual([1]);
+    expect(x.token).toBe('VERSION');
+    split = true;
+    return r.fulfill({ json: { message: 'Split saved.' } });
+  });
+  const ledger = page.getByRole('region', { name: 'Guest folio' });
+  await ledger.getByText('Guest folio · CASE-1').click();
+  await ledger.getByText('Select Outlet · 012', { exact: false }).click();
+  await ledger.getByText('Split selected lines').click();
+  await expect(ledger.getByText('A NGN 8000.00 + B NGN 7000.00', { exact: false })).toBeVisible();
+  if (process.env.RECEPTION_SHOTS)
+    await ledger.screenshot({
+      path: process.env.RECEPTION_SHOTS + '/folio-' + test.info().project.name + '.png',
+    });
+  await ledger.getByText('Close folio').click();
   const change = page.getByRole('region', { name: 'Changes in residence' });
   await change.getByText('Change stay · CASE-1').click();
   await change.getByLabel('Destination room number').fill('204');
