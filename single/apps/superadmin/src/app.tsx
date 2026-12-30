@@ -47,6 +47,7 @@ import { Suspense, lazy, useEffect, useState, type FormEvent, type ReactNode } f
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SalesArchive } from '@hotelqr/report-ui/sales-archive';
 import { OutletStock, ProjectVault } from '@hotelqr/report-ui/operations';
+import {BookingPricing} from './administration/booking-pricing.js';
 import {BookingInventory} from './administration/booking-inventory.js';
 import { ownerApi } from './api.js';
 import { loadOwnerSetupStatus } from './owner-setup-status.js';
@@ -1182,7 +1183,7 @@ function HotelCommandCenter({
                 navigate={navigate}
               />
             ) : null}
-            {section.startsWith('settings/booking-room-management/') && propertyId && <BookingInventory key={section+propertyId} property={propertyId} page={section.split('/').pop()!}/>}
+            {section.startsWith('settings/booking-room-management/') && propertyId && (section.endsWith('/rates')||section.endsWith('/discounts')?<BookingPricing key={section+propertyId} property={propertyId} discounts={section.endsWith('/discounts')}/>:<BookingInventory key={section+propertyId} property={propertyId} page={section.split('/').pop()!}/>)}
             {section === 'access/guides' && propertyId && <GuideLibrary key={propertyId} property={propertyId} api={ownerApi} />}
             {section === 'access/people' && propertyId && (
               <People key={propertyId} property={propertyId} api={ownerApi} admin />

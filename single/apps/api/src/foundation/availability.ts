@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { amount, days, lookup, permit, requireThat, type Ctx, type Tx } from './model.js';
+import { calculate } from './pricing.js';
+import { days, lookup, permit, requireThat, type Ctx, type Tx } from './model.js';
 
 const date = z.iso.date();
 export const quoteQuery = z.object({
@@ -96,9 +97,7 @@ export function pricedRooms(
   end: string,
   guests: number,
 ) {
-  const rates = c.controls.filter(
-    (x) => x.kind === 'Rate' && x.data.start <= start && days(x.data.end, end) <= 1,
-  );
+  const rates = c.controls.filter((x) => x.kind === 'Rate');
   const nights = days(start, end);
   requireThat(
     start >= c.today && nights > 0 && nights <= 365,
@@ -111,8 +110,9 @@ export function pricedRooms(
     return rates
       .filter((plan) => plan.data.type === type.data.type)
       .flatMap((plan) => {
-        const nightly = amount(plan.data.nightly);
-        if (nightly * nights > 2147483647) return [];
+        const price = calculate(plan, start, end, guests);
+        if (!price) return [];
+        const nightly = price.lines[0].total;
         const quoteVersion = createHash('sha256')
           .update(
             JSON.stringify([
@@ -136,6 +136,8 @@ export function pricedRooms(
             type: type.data.type,
             plan: plan.code,
             nightly,
+            price,
+            managed: !!plan.data.tariff,
             quoteVersion,
           },
         ];

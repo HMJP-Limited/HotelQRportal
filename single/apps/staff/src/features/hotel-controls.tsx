@@ -22,6 +22,7 @@ import {
   bookingOptions,
   bookingFields,
   type Data,
+  type NightPrice,
   type State,
   options,
   label,
@@ -286,6 +287,7 @@ export function HotelControls({
   const [filter, search] = useState('');
   const [nonce, reset] = useState(0);
   const [refundBooking, setRefundBooking] = useState('');
+  const [amendQuote, review] = useState<{ price: NightPrice; quoteVersion: string }>();
   const [quote, setQuote] = useState<Data>({});
   const [arrival, arrive] = useState('');
   const [departure, depart] = useState('');
@@ -325,6 +327,7 @@ export function HotelControls({
           type: string;
           plan: string;
           nightly: number;
+          price?: NightPrice;
           quoteVersion: string;
         }[]
       >(url + '/availability?' + new URLSearchParams({ start, end, guests }), { signal }),
@@ -343,6 +346,7 @@ export function HotelControls({
     onSuccess: async (r) => {
       key.current = { data: '', id: '' };
       setQuote({});
+      review(undefined);
       setRefundBooking('');
       say(r.message);
       reset((x) => x + 1);
@@ -381,6 +385,31 @@ export function HotelControls({
     new Intl.NumberFormat('en-NG', { style: 'currency', currency: d.currency }).format(
       Number(n) / 100,
     );
+  const breakdown = (price: NightPrice) => (
+    <details>
+      <summary>
+        Review {price.lines.length} nights · v{price.revision}
+      </summary>
+      {price.requiresApproval && (
+        <p>
+          {price.approval ? 'Eligibility approved' : 'Enquiry and independent approval required'}
+        </p>
+      )}
+      {price.lines.map((l) => (
+        <p key={l.date}>
+          <strong>
+            {l.date} · {l.category} · {l.name}
+          </strong>
+          <br />
+          {l.terms}
+          <br />
+          Room {format(l.base)} · Extra guests {format(l.supplement)} · Discount{' '}
+          {format(l.discount)} · Fee {format(l.fee)} · Tax {price.taxBps / 100}%{' '}
+          {price.inclusive ? 'included' : 'added'} {format(l.tax)} · Due {format(l.total)}
+        </p>
+      ))}
+    </details>
+  );
   const roomName = (s: string) => opts.room.get(s) || s;
   const person = (s: string) => opts.employee.get(s) || s;
   const waiting = d.queue.filter((t) => t.canDecide);
@@ -467,7 +496,7 @@ export function HotelControls({
           <select
             name={name}
             required
-            defaultValue={op === 'Hold' ? (quote[name] ?? '') : ''}
+            defaultValue={['Hold', 'Enquiry'].includes(op) ? (quote[name] ?? '') : ''}
             onChange={(e) => {
               if (name === 'room') choose(e.target.value);
             }}
@@ -486,7 +515,7 @@ export function HotelControls({
             name={name}
             required
             type={type}
-            defaultValue={op === 'Hold' ? quote[name] : undefined}
+            defaultValue={['Hold', 'Enquiry'].includes(op) ? quote[name] : undefined}
             maxLength={160}
             inputMode={money ? 'decimal' : undefined}
             placeholder={
@@ -699,7 +728,7 @@ export function HotelControls({
                       'Available',
                       'Type',
                       'Rate plan',
-                      'Nightly',
+                      'Nightly breakdown',
                       nights + ' nights',
                       'Reservation',
                     ],
@@ -707,8 +736,8 @@ export function HotelControls({
                       r.number,
                       r.type,
                       r.plan,
-                      format(r.nightly),
-                      format(r.nightly * nights),
+                      r.price ? breakdown(r.price) : format(r.nightly),
+                      format(r.price?.total ?? r.nightly * nights),
                       <button
                         type="button"
                         onClick={() => {
@@ -721,7 +750,7 @@ export function HotelControls({
                             guests,
                             minutes: '15',
                           });
-                          pick('Hold');
+                          pick(r.price?.requiresApproval ? 'Enquiry' : 'Hold');
                           choose(r.room);
                           reset((x) => x + 1);
                           requestAnimationFrame(() =>
@@ -731,7 +760,7 @@ export function HotelControls({
                           );
                         }}
                       >
-                        Prepare hold
+                        {r.price?.requiresApproval ? 'Prepare enquiry' : 'Prepare hold'}
                       </button>,
                     ]),
                     'No matching rooms and rates. Check dates, capacity and room setup.',
@@ -807,10 +836,11 @@ export function HotelControls({
                     : b.state +
                       (b.state === 'Held' ? ' until ' + new Date(b.expires).toLocaleString() : ''),
                   <>
-                    {format(b.nightly)}
+                    {b.price ? breakdown(b.price) : format(b.nightly)}
                     <br />
                     {format(
-                      b.nightly * ((Date.parse(b.departure) - Date.parse(b.arrival)) / 86400000),
+                      b.total ??
+                        b.nightly * ((Date.parse(b.departure) - Date.parse(b.arrival)) / 86400000),
                     )}{' '}
                     total
                   </>,
@@ -960,12 +990,17 @@ export function HotelControls({
           </p>
           <form
             key={op + d.day + nonce}
+            onChange={(e) => {
+              if (['room', 'plan', 'start', 'end', 'guests', 'booking'].includes(e.target.name))
+                review(undefined);
+            }}
             onSubmit={(e) => {
               e.preventDefault();
               const data = new FormData(e.currentTarget);
               const values = Object.fromEntries(
                 form.fields.split(' ').map((k) => [k, String(data.get(k) ?? '')]),
               );
+              if (op === 'Amend' && amendQuote) values.quoteVersion = amendQuote.quoteVersion;
               if (op === 'Hold' && quote.quoteVersion) values.quoteVersion = quote.quoteVersion;
               if (op === 'Daily')
                 values.counts = JSON.stringify(
@@ -989,6 +1024,38 @@ export function HotelControls({
                 placeholder="Explain this decision without including private credentials"
               />
             </label>
+            {op === 'Amend' && (
+              <div>
+                <button
+                  type="button"
+                  onClick={async (e) => {
+                    const data = new FormData(e.currentTarget.form!);
+                    const query = new URLSearchParams();
+                    for (const k of ['room', 'plan', 'start', 'end', 'guests'])
+                      query.set(k, String(data.get(k) ?? ''));
+                    review(undefined);
+                    try {
+                      review(
+                        await api<{ price: NightPrice; quoteVersion: string }>(
+                          url + '/quotation?' + query,
+                        ),
+                      );
+                    } catch (error) {
+                      say(String(error));
+                    }
+                  }}
+                >
+                  Review replacement price
+                </button>
+                {amendQuote && (
+                  <>
+                    <strong>{format(amendQuote.price.total)} total</strong>
+                    {breakdown(amendQuote.price)}
+                    <p>Price only. Availability is checked again on submission.</p>
+                  </>
+                )}
+              </div>
+            )}
             {op === 'Enforce' && (
               <label className="hc-full">
                 <span>

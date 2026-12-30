@@ -378,7 +378,22 @@ export async function read(c: Ctx, date?: string) {
     folios: access.front || access.finance ? await deskFolios(c) : [],
     night: financial ? await night(c, day) : null,
     bookings: access.front || access.finance ? await bookings(c) : [],
-    controls: c.controls.filter((x) => canSee(c, x.kind)),
+    controls: c.controls
+      .filter((x) => canSee(c, x.kind))
+      .map((x) =>
+        x.kind === 'Rate' && x.data.tariff
+          ? {
+              ...x,
+              data: {
+                code: x.code,
+                type: x.data.type,
+                start: x.data.start,
+                end: x.data.end,
+                nightly: 'Variable · review quote',
+              },
+            }
+          : x,
+      ),
     queue,
     evidence: evidence.filter((e) => canSee(c, e.result.source ?? e.operation)),
     retention:

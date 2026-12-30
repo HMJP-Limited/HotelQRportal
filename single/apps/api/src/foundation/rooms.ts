@@ -17,7 +17,6 @@ import {
   amount,
   lookup,
   save,
-  days,
   current,
 } from './model.js';
 
@@ -73,7 +72,11 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
           !(await tx.roomStay.findFirst({ where: { roomId: booking.room, checkedOutAt: null } })),
         'Check occupancy and guest capacity.',
       );
-      const accommodation = booking.nightly * days(booking.arrival, booking.departure);
+      requireThat(
+        !booking.price?.managed || booking.partySize === +v.guests,
+        'Amend the booking to price the actual guest count before arrival.',
+      );
+      const accommodation = booking.total;
       requireThat(
         accommodation <= 2147483647 && v.registration.trim().length >= 3,
         'Verify the registration and booking value.',
@@ -108,7 +111,7 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
         refund = v.direction === 'Refund';
       const next = Number(booking.deposit) + (refund ? -n : n);
       requireThat(
-        n > 0 && next >= 0 && next <= booking.nightly * days(booking.arrival, booking.departure),
+        n > 0 && next >= 0 && next <= booking.total,
         'Deposit exceeds the booking value or available balance',
       );
       const event = 'reservation/' + v.reference.toLowerCase();

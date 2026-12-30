@@ -95,7 +95,13 @@ export type Ctx = Awaited<ReturnType<typeof context>>;
 export function lookup(c: Pick<Ctx, 'controls'>, kind: string, code: string) {
   return c.controls.find((x) => x.kind === kind && x.code === code);
 }
-export async function save(c: Ctx, kind: string, code: string, data: Data, id: string) {
+export async function save(
+  c: Pick<Ctx, 'tx' | 'p' | 'who' | 'controls'>,
+  kind: string,
+  code: string,
+  data: Data,
+  id: string,
+) {
   const old = lookup(c, kind, code);
   await c.tx
     .$executeRaw`insert into hotel_controls(property_id,id,kind,code,data,author) values(${c.p},${id},${kind},${code},${JSON.stringify(data)}::jsonb,${c.who})

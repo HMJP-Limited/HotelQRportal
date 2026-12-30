@@ -1,3 +1,4 @@
+import { BookingPricingController } from './booking-pricing.js';
 import { BookingInventoryController } from './booking-inventory.js';
 import { StaffPromotionsController } from '../promotion/staff.controller.js';
 import { PromotionAdminController } from '../promotion/admin.controller.js';
@@ -37,6 +38,7 @@ import { ProductWorkspaceService } from '../catalog/product-workspace.service.js
   imports: [AuthModule, AuditModule],
   controllers: [
     BookingInventoryController,
+    BookingPricingController,
     PromotionAdminController,
     StaffPromotionsController,
     BarcodeController,

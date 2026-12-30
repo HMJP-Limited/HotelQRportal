@@ -1,3 +1,4 @@
+import type { Price } from './pricing.js';
 import { expireHolds, lockRooms, pricedRooms, quotes } from './availability.js';
 import { amount, current, days, requireThat, type Ctx, type Data } from './model.js';
 
@@ -10,6 +11,8 @@ export type Booking = {
   departure: string;
   state: string;
   nightly: number;
+  price: Price | null;
+  total: number;
   expires: string | null;
   deposit: string;
   revision: number;
@@ -25,7 +28,8 @@ export async function bookings(c: Ctx) {
   // Historical bookings keep their original price and state. Read old party and
   // owner evidence without rewriting rows or firing reservation webhooks.
   return c.tx.$queryRaw<Booking[]>`
-    select b.id,b.room,b.reference,b.arrival::text,b.departure::text,b.plan,b.nightly,
+    select b.id,b.room,b.reference,b.arrival::text,b.departure::text,b.plan,b.nightly,b.price_snapshot as price,
+      coalesce((b.price_snapshot->>'total')::int,b.nightly*(b.departure-b.arrival)) as total,
       b.expires::text,b.deposit::text,b.source,b.revision,b.terms_ref as "termsRef",
       case when ${c.access.front} then b.contact_ref end as "contactRef",
       coalesce(b.party_size,case when e.request#>>'{fields,guests}' ~ '^[0-9]{1,3}$'
@@ -64,20 +68,30 @@ export async function newBooking(c: Ctx, k: string, v: Data, id: string) {
     offer,
     'Check room, dates, rate and capacity. Refresh availability before holding a room.',
   );
-  if (v.quoteVersion) current(v.quoteVersion === offer.quoteVersion);
+  requireThat(
+    enquiry || !offer.price.requiresApproval,
+    'Create an enquiry for independent eligibility review.',
+  );
+  if (!enquiry && (v.quoteVersion || offer.managed)) current(v.quoteVersion === offer.quoteVersion);
   const state = enquiry ? 'Enquiry' : 'Held';
   requireThat(
     await tx.$executeRaw`
     insert into hotel_bookings(property_id,id,room,reference,arrival,departure,plan,nightly,state,expires,
-       source,contact_ref,party_size,terms_ref,responsible)
+       source,contact_ref,party_size,terms_ref,responsible,price_snapshot)
     values(${p},${id},${v.room},${v.reference},${v.start}::date,${v.end}::date,${v.plan},${offer.nightly},${state},
        case when ${enquiry} then null else statement_timestamp()+${Number(v.minutes || 0)}*interval '1 minute' end,
-       ${v.bookingSource ?? 'Legacy'},${v.contactRef ?? null},${+v.guests},${v.termsRef ?? null},${who})
+       ${v.bookingSource ?? 'Legacy'},${v.contactRef ?? null},${+v.guests},${v.termsRef ?? null},${who},${JSON.stringify(offer.price)}::jsonb)
     on conflict do nothing`,
     'Booking reference already used',
   );
   if (!enquiry) await claim(c, id, v.room, v.start, v.end);
-  return { booking: id, after: state, nightly: offer.nightly, nights: days(v.start, v.end) };
+  return {
+    booking: id,
+    after: state,
+    price: offer.price,
+    nightly: offer.nightly,
+    nights: days(v.start, v.end),
+  };
 }
 
 export function checkRevision(b: Booking, v: Data) {
@@ -111,9 +125,29 @@ export async function changeBooking(c: Ctx, k: string, v: Data, b: Booking) {
     : pricedRooms(c, [{ id: room, number: '' }], start, end, guests);
   const offer = offers.find((x) => x.plan === plan);
   requireThat(offer, 'Room or rate unavailable. The original reservation is unchanged.');
-  const total = offer.nightly * days(start, end);
-  if (convert) current(offer.nightly === b.nightly);
-  else
+  if (!convert && (offer.managed || v.quoteVersion)) {
+    const displayed = pricedRooms(c, [{ id: room, number: '' }], start, end, guests).find(
+      (x) => x.plan === plan,
+    );
+    current(v.quoteVersion && v.quoteVersion === displayed?.quoteVersion);
+  }
+  const price = convert && b.price ? b.price : offer.price;
+  const total = price.total;
+  if (convert) {
+    current(
+      b.price
+        ? b.price.revision === offer.price.revision
+        : !offer.managed && offer.nightly === b.nightly,
+    );
+    requireThat(
+      !price.requiresApproval || price.approval,
+      'Independent eligibility approval required.',
+    );
+    const pending = await tx.$queryRaw<
+      unknown[]
+    >`select id from booking_concessions where property_id=${p} and booking=${b.id} and revision=${b.revision} and decision is null`;
+    requireThat(!pending.length, 'Resolve the pending price review first.');
+  } else
     requireThat(
       total === amount(v.agreedTotal),
       'Verify the agreed accommodation total before changing the booking.',
@@ -122,12 +156,16 @@ export async function changeBooking(c: Ctx, k: string, v: Data, b: Booking) {
     Number(b.deposit) <= total,
     'Review and refund the excess advance with finance first.',
   );
+  requireThat(
+    !allocate || !price.requiresApproval || price.approval,
+    'Request a reviewed enquiry for a restricted rate.',
+  );
   const state = convert ? 'Held' : b.state;
   // All three writes share the command transaction. Any failed replacement,
   // including a partial claim, rolls back to the prior room, dates and balance.
   current(
     await tx.$executeRaw`update hotel_bookings set room=${room},plan=${plan},arrival=${start}::date,
-      departure=${end}::date,party_size=${guests},nightly=${offer.nightly},state=${state},responsible=${who},
+      departure=${end}::date,party_size=${guests},nightly=${price.lines[0].total},price_snapshot=${JSON.stringify(price)}::jsonb,state=${state},responsible=${who},
       revision=revision+1,expires=case when ${convert} then statement_timestamp()+${Number(v.minutes || 0)}*interval '1 minute' else expires end
       where property_id=${p} and id=${b.id} and revision=${b.revision} and state=${b.state}
       and (state<>'Held' or expires>statement_timestamp())`,
@@ -146,7 +184,9 @@ export async function changeBooking(c: Ctx, k: string, v: Data, b: Booking) {
     previousPlan: b.plan,
     previousNightly: b.nightly,
     previousGuests: b.partySize,
-    nightly: offer.nightly,
+    nightly: price.lines[0].total,
+    previousPrice: b.price,
+    price,
     total,
     revision: b.revision + 1,
   };

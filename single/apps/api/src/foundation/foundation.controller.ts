@@ -27,12 +27,13 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { inventoryPlan } from './inventory-onboarding.js';
-import { context, input, type Input } from './model.js';
+import { context, permit, input, type Input } from './model.js';
 import { rollout, rolloutAccess, rolloutRequest, type RolloutInput } from './rollout.js';
 import { lock } from './finance.js';
-import { quotes, quoteQuery } from './availability.js';
+import { pricedRooms, quotes, quoteQuery } from './availability.js';
 import { command, read } from './controls.js';
 
+const priceQuery = quoteQuery.extend({ room: z.string().uuid(), plan: z.string().min(1).max(20) });
 @Controller('api/v1/staff/hotel-controls')
 @UseGuards(JwtAuthGuard)
 export class FoundationController {
@@ -306,6 +307,26 @@ export class FoundationController {
         return rollout(tx, p, user, input.through, input);
       },
       { isolationLevel: 'Serializable', timeout: 20000 },
+    );
+  }
+  @Get(':propertyId/quotation')
+  @Header('Cache-Control', 'no-store')
+  quotation(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Query(new ZodValidationPipe(priceQuery)) q: z.infer<typeof priceQuery>,
+  ) {
+    return this.db.$transaction(
+      async (tx) => {
+        const c = await context(tx, p, actor);
+        permit(c.access.front);
+        const offer = pricedRooms(c, [{ id: q.room, number: '' }], q.start, q.end, q.guests).find(
+          (x) => x.plan === q.plan,
+        );
+        if (!offer) throw new BadRequestException('No matching price for these dates and guests.');
+        return offer;
+      },
+      { isolationLevel: 'RepeatableRead' },
     );
   }
   @Get(':propertyId/availability')

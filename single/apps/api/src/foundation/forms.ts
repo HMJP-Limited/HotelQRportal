@@ -477,7 +477,7 @@ export function validate(c: Ctx, k: string, v: Data) {
   if (['Cancel', 'Confirm', 'Arrival'].includes(k) && Object.hasOwn(v, 'bookingRevision'))
     keys.push('bookingRevision');
   // Older clients can create a hold without first requesting a quote.
-  if (k === 'Hold' && Object.hasOwn(v, 'quoteVersion')) keys.push('quoteVersion');
+  if (['Hold', 'Amend'].includes(k) && Object.hasOwn(v, 'quoteVersion')) keys.push('quoteVersion');
   requireThat(Object.keys(v).length === keys.length, 'Check the supplied fields');
   for (const field of keys) {
     const x = v[field];

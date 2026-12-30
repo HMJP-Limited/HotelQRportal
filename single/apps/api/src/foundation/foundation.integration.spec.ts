@@ -1,7 +1,8 @@
+import { pricingInput, pricingAction, pricingSnapshot } from '../admin/booking-pricing.js';
 import { AdminLocationService } from '../admin/admin.services.js';
 import { inventoryAction, inventoryInput, inventorySnapshot } from '../admin/booking-inventory.js';
 import { managementBook, manage, invoices, accrue, monthEnds } from './management-accounts.js';
-import { quotes, quoteQuery } from './availability.js';
+import { pricedRooms, quotes, quoteQuery } from './availability.js';
 import { HoldExpiry } from './hold-expiry.js';
 import { activation } from './activation.js';
 import { inventoryPlan as reviewPlan } from './inventory-onboarding.js';
@@ -2219,4 +2220,253 @@ it('inventory enforces sale periods, horizon, turnaround, capacity and reapprova
   expect(await search(3, 4)).toHaveLength(0);
   expect(await search(5, 6)).toHaveLength(0);
   expect(await search(6, 7)).toHaveLength(1);
+});
+
+async function priceFixture() {
+  const f = await lifecycleFixture();
+  const { p, owner, today } = f;
+  const reason = 'Tariff QA';
+  const run = (data: object, user = owner) =>
+    db.$transaction((tx) => pricingAction(tx, p, user, pricingInput.parse(data)));
+  const read = () => db.$transaction((tx) => pricingSnapshot(tx, p, owner));
+  const band = {
+    category: 'Standard',
+    name: 'Rack',
+    priority: 1,
+    start: today,
+    end: dayOffset(today, 30),
+    weekdays: [0, 1, 2, 3, 4, 5, 6],
+    nightly: '40000',
+    minStay: 1,
+    included: 1,
+    extra: '0',
+    terms: 'Flexible',
+  };
+  const tariff = {
+    bands: [band],
+    floor: '30000',
+    maxDiscount: 500,
+    tax: 0,
+    inclusive: false,
+    fee: '0',
+  };
+  const publish = (changes: object = {}, revision = 1) =>
+    run({
+      action: 'publish',
+      code: 'DESK',
+      type: 'DBL',
+      tariff: { ...tariff, ...changes },
+      revision,
+      reason,
+    });
+  return { ...f, reason, run, read, band, tariff, publish };
+}
+it('pricing freezes dated service nights, checks stale quotes and uses accepted total on arrival', async () => {
+  const { room, desk, admin, post, search, fields, worker, today, publish, band, readBooking } =
+    await priceFixture();
+  const tomorrow = dayOffset(today, 1);
+  await publish({
+    bands: [
+      band,
+      { ...band, priority: 2, start: tomorrow, nightly: '45000', category: 'Seasonal' },
+    ],
+  });
+  const [q] = await search(0, 2);
+  expect(q.price.total).toBe(8500000);
+  await expect(post(desk, 'Hold', fields(0, 2))).rejects.toMatchObject({ status: 409 });
+  const booking = await post(desk, 'Hold', { ...fields(0, 2), quoteVersion: q.quoteVersion });
+  await post(desk, 'Confirm', { booking });
+  await publish({ bands: [{ ...band, nightly: '65000' }] }, 2);
+  expect((await search(2, 3))[0].price.total).toBe(6500000);
+  expect((await readBooking(booking)).price).toEqual(q.price);
+  await post(admin, 'Assign', { room, worker: worker.id, version: '0' });
+  await post(worker, 'Clean', { room, version: '1' });
+  await post(admin, 'Inspect', { room, version: '2', outcome: 'Released' });
+  await expect(
+    post(desk, 'Arrival', { booking, registration: 'REF001', guest: 'qa-index', guests: '2' }),
+  ).rejects.toThrow('Amend the booking');
+  await post(desk, 'Arrival', { booking, registration: 'REF001', guest: 'qa-index', guests: '1' });
+  const stay = await db.roomStay.findUniqueOrThrow({ where: { id: booking } });
+  expect(stay.stayCharges).toMatchObject({ accommodation: 8500000 });
+  await expect(publish({}, 2)).rejects.toMatchObject({ status: 409 });
+});
+it('pricing resolves promotions, weekdays, min stay, exclusive departure, uncovered dates and invalid prices', async () => {
+  const { publish, band, today, search, run, tariff, reason, desk } = await priceFixture();
+  const promo = {
+    ...band,
+    category: 'Promotional',
+    priority: 3,
+    minStay: 2,
+    nightly: '35000',
+    weekdays: [new Date(today).getUTCDay()],
+  };
+  await publish({ bands: [promo, { ...promo, priority: 2, nightly: '36000' }, band] });
+  expect((await search(0, 2))[0].price.lines.map((l) => l.total)).toEqual([3500000, 4000000]);
+  expect((await search(0, 1))[0].price.total).toBe(4000000);
+  expect(await search(30, 31)).toHaveLength(1);
+  expect(await search(30, 32)).toHaveLength(0);
+  for (const nightly of ['0', '-1', '1.234', '29999', 'Infinity'])
+    await expect(publish({ bands: [{ ...band, nightly }] }, 2)).rejects.toThrow();
+  await expect(publish({ bands: [band, band] }, 2)).rejects.toThrow();
+  await expect(
+    run({ action: 'publish', code: 'NEW', type: 'DBL', revision: 0, tariff, reason }, desk),
+  ).rejects.toMatchObject({ status: 403 });
+});
+it('pricing rounds each service night to kobo and distinguishes inclusive tax and approved fees', async () => {
+  const { run, band, today, tariff } = await priceFixture();
+  for (const inclusive of [false, true]) {
+    const result = await run({
+      action: 'preview',
+      start: today,
+      end: dayOffset(today, 2),
+      guests: 2,
+      tariff: {
+        ...tariff,
+        floor: '0',
+        tax: 1000,
+        fee: '0.03',
+        inclusive,
+        bands: [{ ...band, category: 'Weekend', nightly: '1', extra: '0.05' }],
+      },
+    });
+    expect(result).toMatchObject({
+      price: {
+        total: inclusive ? 216 : 238,
+        lines: [0, 1].map(() =>
+          expect.objectContaining({ tax: inclusive ? 10 : 11, supplement: 5, fee: 3 }),
+        ),
+      },
+    });
+  }
+});
+it('pricing requires independent eligibility and exceptional discount rights, blocks reuse and records both actors', async () => {
+  const {
+    p,
+    desk,
+    post,
+    run,
+    read,
+    band,
+    reason,
+    owner,
+    search,
+    fields,
+    publish,
+    enquiry,
+    readBooking,
+  } = await priceFixture();
+  await publish({ bands: [{ ...band, category: 'Negotiated' }] });
+  const [q] = await search(0, 2);
+  await expect(
+    post(desk, 'Hold', { ...fields(0, 2), quoteVersion: q.quoteVersion }),
+  ).rejects.toThrow();
+  const booking = await enquiry();
+  const request = {
+    action: 'request',
+    booking,
+    revision: 1,
+    discount: 1000,
+    evidence: 'CORP-21',
+    reason,
+  };
+  await expect(run({ ...request, discount: 3000 })).rejects.toThrow();
+  await run(request);
+  const [review] = (await read()).pending;
+  const decision = { action: 'Approve', id: review.id, reason };
+  const convert = (revision: string) =>
+    post(desk, 'Convert', { booking, bookingRevision: revision, minutes: '15' });
+  await expect(convert('1')).rejects.toThrow();
+  await expect(run(decision)).rejects.toMatchObject({ status: 403 });
+  await db.$executeRaw`insert into staff_page_grants(assignment_id,property_id,user_id,role,tasks) values(${desk.assignment},${p},${desk.id},'front_desk',array['pricing.view','pricing.approve'])`;
+  await expect(run(decision, desk)).rejects.toMatchObject({ status: 403 });
+  await db.$executeRaw`update staff_page_grants set tasks=array_append(tasks,'pricing.exception') where assignment_id=${desk.assignment}`;
+  await run(decision, desk);
+  await expect(run(decision, desk)).rejects.toThrow();
+  await convert('2');
+  expect(await readBooking(booking)).toMatchObject({
+    total: 7200000,
+    state: 'Held',
+    price: { approval: review.id },
+  });
+  expect((await read()).history.map((h) => h.actorId)).toEqual(
+    expect.arrayContaining([owner.id, desk.id]),
+  );
+});
+it('pricing preserves historic flat bookings and requires a current amendment review even at the same price', async () => {
+  const { p, room, desk, post, publish, band, amend, readBooking, reserve } = await priceFixture();
+  const booking = await reserve();
+  await db.$executeRaw`update hotel_bookings set price_snapshot=null where id=${booking}`;
+  await publish();
+  expect(await readBooking(booking)).toMatchObject({ total: 4000000, price: null });
+  const change = { ...amend(booking, 1, 3), agreedTotal: '80000' };
+  const preview = () =>
+    db.$transaction(
+      async (tx) =>
+        pricedRooms(
+          await context(tx, p, desk),
+          [{ id: room, number: '' }],
+          change.start,
+          change.end,
+          2,
+        )[0].quoteVersion,
+    );
+  const version = await preview();
+  await publish({ bands: [{ ...band, terms: 'Non-refundable' }] }, 2);
+  await expect(post(desk, 'Amend', { ...change, quoteVersion: version })).rejects.toMatchObject({
+    status: 409,
+  });
+  expect((await readBooking(booking)).total).toBe(4000000);
+  await post(desk, 'Amend', { ...change, quoteVersion: await preview() });
+  expect((await readBooking(booking)).price?.lines[0].terms).toBe('Non-refundable');
+});
+it('pricing binds corporate requests to the approved reason list, property and current tariff', async () => {
+  const { publish, band, read, run, enquiry, reason, member, post, desk } = await priceFixture();
+  const other = await priceFixture();
+  const reviewer = await member('group_admin');
+  await publish({ reasons: 'CORP,VIP', bands: [{ ...band, category: 'Corporate' }] });
+  const booking = await enquiry();
+  const req = {
+    action: 'request',
+    booking,
+    revision: 1,
+    evidence: 'COMPANY-21',
+    discount: 0,
+    reason,
+  };
+  await expect(run({ ...req, reasonCode: 'INVALID' })).rejects.toThrow();
+  await run({ ...req, reasonCode: 'CORP' });
+  const [r] = (await read()).pending;
+  await expect(other.run({ action: 'Approve', id: r.id, reason })).rejects.toThrow();
+  await publish({}, 2);
+  await expect(run({ action: 'Approve', id: r.id, reason }, reviewer)).rejects.toMatchObject({
+    status: 409,
+  });
+  await run({ action: 'Reject', id: r.id, reason }, reviewer);
+  await expect(
+    post(desk, 'Convert', { booking, bookingRevision: '1', minutes: '15' }),
+  ).rejects.toMatchObject({ status: 409 });
+  expect((await read()).pending).toHaveLength(0);
+});
+it('pricing serialises competing publications and prevents deposits above the frozen total', async () => {
+  const { publish, band, run, tariff, reason, search, fields, desk, post, payment, readBooking } =
+    await priceFixture();
+  const results = await Promise.allSettled([publish(), publish()]);
+  expect(results.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+  await run({
+    action: 'publish',
+    code: 'EXTRA',
+    revision: 0,
+    type: 'DBL',
+    tariff: { ...tariff, bands: [{ ...band, extra: '1000' }] },
+    reason,
+  });
+  const [q] = (await search(0, 2)).filter((x) => x.plan === 'EXTRA');
+  const booking = await post(desk, 'Hold', {
+    ...fields(0, 2),
+    plan: 'EXTRA',
+    quoteVersion: q.quoteVersion,
+  });
+  await post(desk, 'Confirm', { booking });
+  await expect(payment(booking, 'Receipt', '80000.01')).rejects.toThrow();
+  expect((await readBooking(booking)).deposit).toBe('0');
 });

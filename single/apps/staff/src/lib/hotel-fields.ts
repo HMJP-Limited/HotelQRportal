@@ -85,6 +85,8 @@ type State = {
     departure: string;
     state: string;
     nightly: number;
+    price?: NightPrice;
+    total?: number;
     revision?: number;
     source?: string;
     partySize?: number | null;
@@ -289,3 +291,24 @@ export function bookingFields(data: Data): Data {
     bookingRevision = data.booking.slice(separator + 1);
   return { ...data, booking, bookingRevision };
 }
+
+export type NightPrice = {
+  revision: number;
+  total: number;
+  inclusive: boolean;
+  taxBps: number;
+  requiresApproval: boolean;
+  approval?: string;
+  lines: {
+    date: string;
+    terms: string;
+    category: string;
+    name: string;
+    base: number;
+    supplement: number;
+    discount: number;
+    tax: number;
+    fee: number;
+    total: number;
+  }[];
+};
