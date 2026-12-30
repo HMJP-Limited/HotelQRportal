@@ -1,4 +1,4 @@
-import { BillDetails } from './shared-bill.js';
+import { BillDetails, OutletAmounts } from './shared-bill.js';
 import { ReasonField } from '@hotelqr/report-ui';
 import { OrderNotes } from './assisted-orders/order-notes.js';
 import { EditUnpaid } from './assisted-orders/edit-unpaid.js';
@@ -411,39 +411,49 @@ export function SalesPanel({
       <section className="sale-browser">
         {!q.isError && chosen && (
           <nav aria-label="Choose a portion">
-            {rows.map((r) => (
-              <button
-                type="button"
-                key={r.id}
-                disabled={busy || !!selected}
-                aria-pressed={chosen.id === r.id}
-                onClick={() => {
-                  focus(r.id);
-                  pick('');
-                  say('');
-                }}
-              >
-                <span>
-                  <strong>
-                    {r.location} · {r.code}
-                  </strong>
-                  <small>
-                    {r.sourceName} → {r.outlet}
-                  </small>
-                </span>
-                <span>
-                  <strong>
-                    {new Intl.NumberFormat('en-NG', {
-                      style: 'currency',
-                      currency: r.currency,
-                    }).format((r.active && r.due ? r.due : r.net) / 100)}
-                  </strong>
-                  <small>
-                    {!r.active ? r.status : r.due ? 'Due' : r.net ? 'Paid' : 'No charge'}
-                  </small>
-                </span>
-              </button>
-            ))}
+            {rows.map((r) => {
+              const format = new Intl.NumberFormat('en-NG', {
+                style: 'currency',
+                currency: r.currency,
+              });
+              const money = (value: number) => format.format(value / 100);
+              return (
+                <button
+                  type="button"
+                  key={r.id}
+                  disabled={busy || !!selected}
+                  aria-pressed={chosen.id === r.id}
+                  onClick={() => {
+                    focus(r.id);
+                    pick('');
+                    say('');
+                  }}
+                >
+                  <span>
+                    <strong>
+                      {r.location} · {r.code}
+                    </strong>
+                    <small>
+                      {r.sourceName} → {r.outlet}
+                    </small>
+                  </span>
+                  <span>
+                    <small>Order total</small>
+                    <strong>{money(r.bill?.total ?? r.total)}</strong>
+                    <small>
+                      {!r.active
+                        ? r.status
+                        : r.due
+                          ? 'Portion due · ' + money(r.due)
+                          : r.net
+                            ? 'Paid'
+                            : 'No charge'}
+                    </small>
+                  </span>
+                  <OutletAmounts bill={r.bill} money={money} />
+                </button>
+              );
+            })}
           </nav>
         )}
         {!q.isError &&

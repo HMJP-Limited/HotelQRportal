@@ -225,7 +225,9 @@
   overflow: auto;
 }
 .sales-dialog .sale-browser nav button {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  overflow-wrap: anywhere;
   justify-content: space-between;
   align-items: start;
   gap: 6px;
@@ -239,7 +241,12 @@
   border-radius: 10px;
   border: 1px solid var(--staff-line, #dce5df);
 }
-.sale-browser nav button span + span {
+.sale-browser nav button > .bill-amount-labels {
+  grid-column: 1 / -1;
+  margin-top: 0;
+}
+.sale-browser nav button > span:nth-child(2) {
+  max-width: 14ch;
   text-align: right;
 }
 .sale-browser nav small {

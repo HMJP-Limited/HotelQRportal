@@ -75,3 +75,24 @@ export function elapsed(seconds: number) {
   const minutes = Math.max(0, Math.floor(seconds / 60));
   return minutes < 60 ? minutes + ' min' : Math.floor(minutes / 60) + 'h ' + (minutes % 60) + 'm';
 }
+
+export function OutletAmounts({
+  bill,
+  money,
+}: {
+  bill?: SharedBill;
+  money: (value: number) => string;
+}) {
+  if (!bill?.portions.length) return null;
+  const totals = new Map<string, number>();
+  for (const { outlet, net } of bill.portions) totals.set(outlet, (totals.get(outlet) ?? 0) + net);
+  return (
+    <span className="bill-amount-labels">
+      {Array.from(totals, ([outlet, amount]) => (
+        <span key={outlet}>
+          {outlet} <b>{money(amount)}</b>
+        </span>
+      ))}
+    </span>
+  );
+}

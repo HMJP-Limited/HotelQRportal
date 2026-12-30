@@ -37,3 +37,23 @@
   border-top: 1px dashed #789a914f;
   padding-top: 6px;
 }
+
+.bill-amount-labels {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.bill-amount-labels > span {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  padding: 4px 7px;
+  border-radius: 6px;
+}
+.bill-amount-labels b {
+  display: inline-block;
+}

@@ -13,7 +13,7 @@ import { SupportOrderActions } from '../features/staff-support.js';
 import { OrderTransactionButton } from '../features/transactions.js';
 import { BulkOutletMove } from '../features/assisted-orders/bulk-outlet-move.js';
 import { MoveOutlet } from '../features/assisted-orders/move-outlet.js';
-import { BillDetails, type SharedBill } from '../features/shared-bill.js';
+import { BillDetails, OutletAmounts, type SharedBill } from '../features/shared-bill.js';
 import { SplitSales } from '../features/split-sales.js';
 import { OrderBatch } from '../features/till/order-batch.js';
 import { createPortal } from 'react-dom';
@@ -419,9 +419,11 @@ export function MyOrders({
                       {paymentLabels[o.paymentMethod as Method] ?? label(o.paymentMethod)}
                     </small>
                     <small>{format.format(new Date(o.placedAt))}</small>
+                    <OutletAmounts bill={o.bill} money={(value) => price(o, value)} />
                   </span>
                   <span>
-                    <b>{price(o)}</b>
+                    {(o.bill || o.masterTotal != null) && <small>Order total</small>}
+                    <b>{price(o, o.bill?.total ?? o.masterTotal)}</b>
                     <small className="history-badge">{label(o.status)}</small>
                   </span>
                 </button>
