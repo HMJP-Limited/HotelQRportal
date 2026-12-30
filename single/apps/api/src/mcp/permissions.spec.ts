@@ -115,6 +115,7 @@ describe('MCP permission boundaries', () => {
       k === 'workspace.configure' ||
       k.startsWith('correction.') ||
       k.startsWith('night.') ||
+      k.startsWith('pilot.') ||
       k.startsWith('report.') ||
       k.startsWith('drawer.') ||
       k.startsWith('repair.') ||

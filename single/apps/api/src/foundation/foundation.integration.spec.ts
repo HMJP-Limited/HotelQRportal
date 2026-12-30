@@ -3739,3 +3739,123 @@ it('lodging reports: flag unposted nights and calculate net of fees and tax unde
   expect((await report(owner)).summary[2].note).toContain('50,000.00');
   await expect(report((await fixture()).owner)).rejects.toThrow();
 });
+
+import { exportContinuity } from './pilot-continuity.js';
+async function cutoverFixture() {
+  const f = await fixture();
+  const { registerConfig } = await import('../admin/guest-register.js');
+  const { owner, p } = f;
+  const run = <T>(user: typeof owner, fn: (c: Awaited<ReturnType<typeof context>>) => Promise<T>) =>
+    db.$transaction(async (tx) => {
+      await lock(tx, p);
+      return fn(await context(tx, p, user));
+    });
+  const change = (revision: number, writer: string, user = owner) =>
+    run(user, (c) =>
+      registerConfig(c, 'continuity', {
+        revision,
+        reason: 'Approval-QA',
+        value: { writer, reconciliation: 'BAL-01', fallbackOwner: owner.id },
+      }),
+    );
+  const download = (revision: number, user = owner) =>
+    run(user, (c) => exportContinuity(c, revision));
+  return { ...f, change, download };
+}
+it('pilot continuity: requires pause, restricted export, reconciliation and prevents overlapping writers', async () => {
+  const { change, download, room, p, admin, owner, today } = await cutoverFixture();
+  const legacy = () =>
+    db.roomStay.create({
+      data: {
+        roomId: room,
+        source: 'local_ledger',
+        guestNameDigest: 'PRIVATE',
+        folioRef: 'CONFIDENTIAL',
+      },
+    });
+  const book = () =>
+    db.$executeRaw`insert into hotel_bookings(property_id,id,room,reference,arrival,departure,plan,nightly,state) values(${p},${uuid()},${room},'BOOK',${today}::date,${today}::date+1,'QA',120000,'Confirmed')`;
+  await expect(change(0, 'reception')).rejects.toThrow();
+  await expect(change(0, 'paused', admin)).rejects.toThrow();
+  await change(0, 'paused');
+  await expect(legacy()).rejects.toThrow();
+  await expect(book()).rejects.toThrow();
+  await expect(change(1, 'reception')).rejects.toThrow();
+  await expect(download(1, admin)).rejects.toThrow();
+  expect((await download(1)).mapping).toHaveLength(1);
+  await change(1, 'reception');
+  await expect(legacy()).rejects.toThrow();
+  await book();
+  await expect(download(1)).rejects.toThrow();
+  await change(2, 'paused');
+  const report = await download(3);
+  expect(report.changes).toMatchObject([
+    { revision: 2, entity: 'hotel_bookings', operation: 'INSERT' },
+  ]);
+  expect(JSON.stringify(report)).not.toContain('BOOK');
+  await expect(change(2, 'fallback')).rejects.toThrow();
+  await change(3, 'fallback');
+  await expect(
+    db.$executeRaw`update hotel_bookings set nightly=10 where property_id=${p}`,
+  ).rejects.toThrow();
+  await legacy();
+  await change(4, 'paused');
+  const end = await download(5);
+  expect(JSON.stringify(end)).toContain('Unknown departure');
+  expect(JSON.stringify(end)).toContain('Verify identity');
+  expect(JSON.stringify(end)).not.toMatch(/PRIVATE|CONFIDENTIAL/);
+  await expect(change(5, 'reception')).rejects.toThrow();
+  expect(
+    await db.auditLog.count({
+      where: { propertyId: p, actorId: owner.id, action: 'pilot.export' },
+    }),
+  ).toBe(3);
+  await expect(db.$executeRaw`delete from pilot_changes where property_id=${p}`).rejects.toThrow();
+});
+it('pilot continuity: preserves scoped registration links and approved versions only, detects kobo drift and duplicate backfills', async () => {
+  const { p, owner, room, today, download, change } = await cutoverFixture();
+  const booking = uuid(),
+    entry = uuid();
+  await db.$executeRaw`insert into hotel_bookings(property_id,id,room,reference,arrival,departure,plan,nightly,state,deposit) values(${p},${booking},${room},'QA',${today}::date,${today}::date+1,'QA',500000,'Confirmed',123456)`;
+  await db.$executeRaw`insert into guest_register(property_id,id,booking,guest_id,room,role,registration_version,sealed,name_key,charge_digest,creator,retain_until) values(${p},${entry},${booking},${uuid()},${room},'Lead',1,'SECRET','SECRET','SECRET',${owner.id},now()+interval '2 days')`;
+  for (const v of [1, 2])
+    await db.$executeRaw`insert into guest_papers(property_id,entry,version,entry_version,sealed,digest,author,reviewer,reviewed,accepted,retain_until) values(${p},${entry},${v},1,'SECRET',${'PRIVATE' + v},${owner.id},${owner.id},now(),${v === 1},now()+interval '2 days')`;
+  await change(0, 'paused');
+  const first = await download(1);
+  expect(first.totals).toContainEqual({
+    kind: 'advance',
+    records: 1,
+    kobo: '123456',
+    exceptions: 1,
+  });
+  expect(first.mapping.filter((x) => (x as Data).kind === 'approved form')).toMatchObject([
+    { parent_id: entry },
+  ]);
+  expect(JSON.stringify(first)).not.toMatch(/SECRET|PRIVATE/);
+  expect(await db.$queryRaw`select pilot_backfill(${p},1)::int n`).toEqual([{ n: 0 }]);
+  expect(await download(1)).toEqual(first);
+  const other = await cutoverFixture();
+  await other.change(0, 'paused');
+  expect(JSON.stringify(await other.download(1))).not.toContain(booking);
+  await expect(change(1, 'reception')).rejects.toThrow();
+});
+
+it('pilot continuity: serialises competing switches and rolls back capture with its source write', async () => {
+  const { p, change, download, room, today } = await cutoverFixture();
+  await change(0, 'paused');
+  await download(1);
+  const outcomes = await Promise.allSettled([change(1, 'reception'), change(1, 'reception')]);
+  expect(outcomes.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+  await expect(
+    db.$transaction(async (tx) => {
+      await tx.$executeRaw`insert into hotel_bookings(property_id,id,room,reference,arrival,departure,plan,nightly,state) values(${p},${uuid()},${room},'Rollback',${today}::date,${today}::date+1,'TEST',500000,'Confirmed')`;
+      throw new Error('cancelled after writing');
+    }),
+  ).rejects.toThrow('cancelled after writing');
+  await change(2, 'paused');
+  expect((await download(3)).changes).toEqual([]);
+  await change(3, 'paused');
+  await expect(change(4, 'fallback')).rejects.toThrow();
+  await download(4);
+  await change(4, 'fallback');
+});
