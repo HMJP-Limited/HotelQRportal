@@ -6,6 +6,7 @@ mkdir -p "$out"
 out=$(realpath "$out")
 cache="${POS_CACHE:-$HOME/.cache/hotelqr}"
 mkdir -p "$cache"
+bash ../../config/resources/build-reserve.sh "$out" "$cache" "${TMPDIR:-/tmp}"
 defines=()
 if [[ "${HQR_LEGACY:-0}" == 1 ]]; then
   defines+=(-define:LEGACY)

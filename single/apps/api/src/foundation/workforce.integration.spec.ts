@@ -387,6 +387,7 @@ it('separates employee records, approvals, previews, provider totals and self-se
     ['publishing', 3],
     [handbook, 13],
     ['staff-self-service', 3],
+    ['operations-182', 13],
     ['operations-172', 16],
     ['operations-162', 5],
     ['guide-library', 2],
@@ -590,7 +591,70 @@ it('separates employee records, approvals, previews, provider totals and self-se
     deadline: '2026-01-27',
     reference,
   };
-  await submit(admin, manager, 'Cycle', cycle);
+  const cycleId = await submit(admin, manager, 'Cycle', cycle);
+  const cyclePay = {
+    employee,
+    cycleId,
+    payBasis: 'Fixed period',
+    hourlyRate: '10000',
+    amount: '2500',
+    otherDeductions: '500',
+    reference: 'pay123',
+  };
+  await submit(pay, reviewer, 'CyclePay', cyclePay);
+  await expect(create(pay, 'CyclePay', { ...cyclePay, reference: 'overlap' })).rejects.toThrow();
+  const signedLetter = await submit(a, b, 'StaffLetter', {
+    employee,
+    letterType: 'Confirmation',
+    day: start,
+    instructions: 'Test letter',
+    reference: 'HR1',
+  });
+  await expect(fetchFile(worker, 'StaffLetterPDF', { id: signedLetter })).rejects.toThrow();
+  expect(
+    (
+      await PDFDocument.load(await fetchFile(a, 'StaffLetterPDF', { id: signedLetter }))
+    ).getPageCount(),
+  ).toBe(1);
+  await submit(a, b, 'CandidateStage', {
+    candidateCode: 'R1',
+    position: 'Bar',
+    hiringStage: 'Applied',
+    day: start,
+    reference: 'application1',
+  });
+  await submit(a, b, 'WelfareAward', {
+    employee,
+    welfareType: 'Uniform',
+    start,
+    end: '2026-12-31',
+    units: '2',
+    reference: 'uniform1',
+  });
+  await submit(a, b, 'StaffAppraisal', {
+    employee,
+    period,
+    appraisalResult: 'Meets expectations',
+    goal: 'Attendance',
+    deadline: '2027-01-01',
+    reference: 'goals1',
+  });
+  await submit(admin, manager, 'RouteQuote', {
+    gateway: 'Paystack',
+    fee: '10',
+    percent: '1',
+    budget: '100000',
+    verifiedThrough: '2028-12-31',
+    reference: 'pricing1',
+  });
+  await submit(pay, reviewer, 'SalesBonus', {
+    employee,
+    period: '2026-03',
+    budget: '0',
+    percent: '5',
+    reference: 'direct01',
+  });
+
   await expect(create(admin, 'Cycle', cycle)).rejects.toThrow();
   const unavailable = {
     employee,

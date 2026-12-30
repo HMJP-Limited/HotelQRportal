@@ -1,3 +1,4 @@
+import { Kiosk } from './kiosk';
 import { zipSync, strToU8 } from 'fflate';
 import { Calendar } from './calendar';
 import { sheetDownload } from './spreadsheet';
@@ -77,6 +78,7 @@ type State = {
   supplements?: Fields[];
   reminders?: { date: string; department: string; number: string; task: string }[];
   clock?: Fields;
+  kiosk?: string;
   canReadScan?: boolean;
   canExport?: boolean;
   audit?: Fields[];
@@ -170,6 +172,20 @@ function Input({ f, caption }: { f: Field; caption?: string }) {
 function Breakdown({ item }: { item: Item }) {
   const lines = item.lines;
   if (!lines) return null;
+  if (item.kind === 'CyclePay' || item.kind === 'SalesBonus')
+    return (
+      <table>
+        <caption>{item.title} · NGN</caption>
+        <tbody>
+          {Object.entries(lines[0]!.details).map(([k, v]) => (
+            <tr key={k}>
+              <th>{k}</th>
+              <td>{v}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
   const sum = (...names: string[]) =>
     lines.reduce(
       (n, line) => n + names.reduce((a, k) => a + Math.round(Number(line.details[k]) * 100), 0),
@@ -502,7 +518,8 @@ export function People({
       const [type, extension] =
         kind === 'PensionDraft'
           ? ['application/json', 'json']
-          : kind === 'CardSheet' ||
+          : kind === 'StaffLetterPDF' ||
+              kind === 'CardSheet' ||
               kind === 'PersonnelPDF' ||
               kind === 'StaffCard' ||
               kind === 'FilingPack' ||
@@ -868,6 +885,23 @@ export function People({
           )}
           {area === 'Roster' && (
             <Calendar
+              swap={
+                forms.some((f) => f.kind === 'Swap')
+                  ? async (dutyRef, secondDuty, reference) => {
+                      await api(url, {
+                        method: 'POST',
+                        headers: { 'content-type': 'application/json' },
+                        body: JSON.stringify({
+                          id: crypto.randomUUID(),
+                          kind: 'Swap',
+                          fields: { dutyRef, secondDuty, reference },
+                          reason: 'Exchange with documented consent',
+                        }),
+                      });
+                      reload((n) => n + 1);
+                    }
+                  : undefined
+              }
               today={state.today}
               rows={state.sheets?.find((s) => s.title === 'Duty calendar')?.rows ?? []}
             />
@@ -940,6 +974,23 @@ export function People({
           )}
           {(area === 'Overview' || area === 'Self service') && state.clock && (
             <section className="pp-clock">
+              {state.kiosk && (
+                <Kiosk
+                  employee={state.kiosk}
+                  send={async (id, fields) => {
+                    await api(url, {
+                      method: 'POST',
+                      headers: { 'content-type': 'application/json' },
+                      body: JSON.stringify({
+                        id,
+                        fields,
+                        kind: 'KioskEvent',
+                        reason: 'Review signed offline punch',
+                      }),
+                    });
+                  }}
+                />
+              )}
               <h2>{state.clock.arrival ? 'On shift · ' + state.clock.outlet : 'My attendance'}</h2>
               {state.clock.arrival ? (
                 <>
@@ -1415,6 +1466,14 @@ export function People({
                               onClick={() => download('LetterPDF', { id: r.id })}
                             >
                               Employment letter PDF
+                            </button>
+                          )}
+                          {r.kind === 'StaffLetter' && r.decision === 'Approved' && (
+                            <button
+                              disabled={busy}
+                              onClick={() => download('StaffLetterPDF', { id: r.id })}
+                            >
+                              StaffLetter PDF
                             </button>
                           )}
                           {state.canReadScan &&

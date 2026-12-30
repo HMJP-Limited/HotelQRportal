@@ -209,6 +209,13 @@ export function payslip(rows: Entry[], employee: string, period: string) {
     overtime +
     serviceShare +
     additional +
+    person
+      .filter((x) => x.kind === 'SalesBonus' && x.fields.period === period)
+      .reduce(
+        (n, x) =>
+          n + amount((x as Entry & { lines: { details: Data }[] }).lines[0].details.commission),
+        0,
+      ) +
     [
       'Transport allowance',
       'Performance bonus',

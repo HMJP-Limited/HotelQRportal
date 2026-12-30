@@ -77,7 +77,26 @@ export async function personnelPDF(e: Entry, rows: Entry[], card: boolean, photo
     });
     y -= size + 7;
   }
-  line('LadyLynx POS   /   ' + (card ? 'Staff identification' : 'Confidential personnel file'), 13);
+  const style = rows.find((x) => x.kind === 'BadgeStyle')?.fields;
+  if (card)
+    page.drawRectangle({
+      x: 0,
+      y: 198,
+      width: 340,
+      height: 12,
+      color:
+        style?.accent === 'Burgundy'
+          ? rgb(0.51, 0.05, 0.19)
+          : style?.accent === 'Navy'
+            ? rgb(0.04, 0.15, 0.32)
+            : rgb(0.02, 0.39, 0.3),
+    });
+  line(
+    card
+      ? style?.heading || 'LadyLynx POS   /   Staff identification'
+      : 'LadyLynx POS   /   Confidential personnel file',
+    13,
+  );
   if (card) {
     if (photo) {
       const img = await pdf.embedJpg(photo);
@@ -86,8 +105,9 @@ export async function personnelPDF(e: Entry, rows: Entry[], card: boolean, photo
     for (const val of [
       e.fields.legalName,
       e.fields.number,
-      profile.position,
-      profile.department,
+      ...(style?.layout === 'Department first'
+        ? [profile.department, profile.position]
+        : [profile.position, profile.department]),
       'Review by ' + profile.verifiedThrough,
     ])
       line(val.slice(0, 30), 11);
@@ -111,7 +131,7 @@ export async function cardSheet(
   for (let i = 0; i < employees.length; i += 8) {
     const page = pdf.addPage([595, 842]);
     for (const [j, e] of employees.slice(i, i + 8).entries()) {
-      const own = rows.filter((r) => r.fields.employee === e.id);
+      const own = rows.filter((r) => r.fields.employee === e.id || r.kind === 'BadgeStyle');
       const image = own.find(
         (r) => r.kind === 'Document' && r.fields.documentType === 'Staff photograph',
       );
@@ -125,5 +145,43 @@ export async function cardSheet(
       });
     }
   }
+  return Buffer.from(await pdf.save()).toString('base64');
+}
+
+export async function letterPDF(person: Entry, letter: Entry) {
+  const pdf = await PDFDocument.create(),
+    font = await pdf.embedFont(StandardFonts.Helvetica);
+  let page = pdf.addPage([595, 842]),
+    y = 780;
+  const line = (s: string, size = 12) => {
+    if (y < 60) {
+      page = pdf.addPage([595, 842]);
+      y = 780;
+    }
+    page.drawText(s.replace(/[^ -~]/g, '?'), {
+      x: 52,
+      y,
+      font,
+      size,
+      color: rgb(0.04, 0.19, 0.27),
+    });
+    y -= size + 8;
+  };
+  const f = letter.fields;
+  line('LadyLynx POS   /   Human Resources', 14);
+  line(f.day + '   /   ' + f.reference.slice(0, 40));
+  y -= 30;
+  line(f.letterType, 22);
+  line(person.fields.legalName.slice(0, 45) + '   /   ' + person.fields.number.slice(0, 15));
+  y -= 20;
+  for (const paragraph of f.instructions.split('\n'))
+    for (const part of paragraph.match(/.{1,60}(?:\s|$)|.{60}/g) ?? ['']) line(part);
+  if (y < 160) {
+    page = pdf.addPage([595, 842]);
+    y = 780;
+  }
+  y -= 50;
+  line('Authorised signature ____________________     Date ______________');
+  line('Acknowledged by ______________________     Date ______________');
   return Buffer.from(await pdf.save()).toString('base64');
 }

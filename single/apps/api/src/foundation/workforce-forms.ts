@@ -1339,3 +1339,118 @@ form(
   'gateway activation arrival reference',
   'Pause a gateway or schedule the earliest new dispatch in hotel time. Requires second approval. Already leased instructions and status enquiries continue. Existing merchant and payout restrictions remain in force.',
 );
+
+Object.assign(choices, {
+  hiringStage: [
+    'Applied',
+    'Shortlisted',
+    'Interviewed',
+    'Offered',
+    'Hired',
+    'Rejected',
+    'Withdrawn',
+  ],
+  letterType: ['Appointment', 'Confirmation', 'Promotion', 'Transfer', 'Employment verification'],
+  accent: ['Forest', 'Navy', 'Burgundy'],
+  layout: ['Role first', 'Department first'],
+});
+form(
+  'CandidateStage',
+  'Applicant pipeline',
+  'People',
+  'hr',
+  'candidateCode position hiringStage day reference',
+  'Use a private applicant code and the file reference. Record each decision separately.',
+);
+form(
+  'StaffLetter',
+  'Employment letters',
+  'People',
+  'hr',
+  'employee letterType day instructions reference',
+  'Enter the approved wording. After review, download the letter for signature.',
+);
+form(
+  'BadgeStyle',
+  'ID card design',
+  'People',
+  'hr',
+  'heading accent layout reference',
+  'Choose the heading, colour and field order for single and batch ID cards.',
+);
+form(
+  'StationKey',
+  'Register attendance kiosk',
+  'QR Admin',
+  'admin',
+  'outlet stationKey latitude longitude radius activation reference',
+  'Paste the public key from the signed-in device. Enter coordinates in decimal degrees and a radius in metres. Pause a key to prevent new submissions.',
+);
+form(
+  'KioskEvent',
+  'Kiosk evidence',
+  'Attendance',
+  'self',
+  'stationKey captured direction latitude longitude accuracy reference proof',
+  'Check identity and location before adding confirmed hours to Worked shifts. This evidence does not release pay.',
+);
+choices.payBasis = ['Approved hours', 'Worked days', 'Fixed period'];
+form(
+  'CyclePay',
+  'Calculate period pay',
+  'Payroll',
+  'pay',
+  'employee cycleId payBasis hourlyRate amount otherDeductions reference',
+  'Use the unit rate or fixed period pay. Amount adds approved arrears or separation earnings. Enter reviewed aggregate deductions. Reconcile to the monthly register before settlement. No automatic transfer.',
+);
+form(
+  'SalesBonus',
+  'POS commission calculation',
+  'Payroll',
+  'pay',
+  'employee period budget percent reference',
+  'Threshold in Budget. Calculates commission above threshold for completed, settled direct orders delivered in this month. Excludes split and executive orders. Approve before monthly calculation.',
+);
+choices.welfareType = [
+  'Uniform',
+  'Staff meal',
+  'Medical benefit',
+  'Accommodation',
+  'Transport',
+  'Training sponsorship',
+  'Hardship assistance',
+];
+choices.appraisalResult = ['Exceeds expectations', 'Meets expectations', 'Development required'];
+form(
+  'WelfareAward',
+  'Welfare entitlements',
+  'People',
+  'hr',
+  'employee welfareType start end units reference',
+  'Describe entitlements with a private reference. Keep medical details out of the register.',
+);
+form(
+  'StaffAppraisal',
+  'Performance review',
+  'People',
+  'hr',
+  'employee period appraisalResult goal deadline reference',
+  'Record the agreed outcome and next goal. Approved reviews are shared with the employee.',
+);
+choices.requestType.push(
+  'Welfare application',
+  'Housing issue',
+  'Uniform replacement',
+  'Promotion review',
+  'Pension discrepancy',
+  'Payslip correction',
+);
+form(
+  'RouteQuote',
+  'Payment route costs',
+  'QR Admin',
+  'admin',
+  'gateway fee percent budget verifiedThrough reference',
+  'Record fixed fee per transfer, percentage charge and available funds for rehearsal. Estimates only. No automatic redirection of uncertain payments.',
+);
+choices.duty.push('workforceInsights', 'recruitmentDesk', 'welfareDesk');
