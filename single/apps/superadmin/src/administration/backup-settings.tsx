@@ -37,9 +37,10 @@ type Config = Record<string, string>;
 type Plan = { frequency: string; day: number; time: string; enabled: boolean };
 type Job = { action: string; provider: string; actor: string; started: string };
 type Entry = { config: Config; tested: string | null };
-type DbPlan = Plan & { retention: number };
+type DbPlan = Plan & { retention: number; weeks?: number; months?:number };
 type Copy = { at: string; name: string; sha256: string; bytes: number; key: string };
 type DbStatus = {
+  rehearsal?: {at:string;passed:boolean}|null;
   plan: DbPlan;
   revision: number;
   next: string | null;
@@ -396,6 +397,8 @@ function DatabasePanel({
     tell('');
   };
   const latest = db.latest;
+  const stale=!latest||Date.now()-Date.parse(latest.at)>({daily:26,weekly:170,monthly:770}[db.plan.frequency]??26)*3600000;
+  const tested=db.rehearsal?.passed && Date.now()-Date.parse(db.rehearsal.at)<8*86400000;
   const failed = db.history.find((event) => event.ok !== undefined);
   return (
     <section className="bk-db" aria-label="Database backups">
@@ -405,6 +408,14 @@ function DatabasePanel({
             <Database size={20} /> Database backups
           </h2>
           <p>Hotel records · PostgreSQL · Hetzner Storage Box</p>
+          <p role={stale||!tested?'alert':'status'}>{stale?'Backup overdue':'Backup within schedule'} · {tested?'Local restore verified':'Local restore needs review'} · {db.rehearsal?.at??'No rehearsal recorded'}</p>
+          <button type="button" onClick={()=>{
+            const a=document.createElement('a')
+            a.href=URL.createObjectURL(new Blob([JSON.stringify({report:'LadyLynx POS database recovery',generated:new Date(),latestOffsite:latest,escrowTest:db.restore,localRehearsal:db.rehearsal,overdue:stale,plan:db.plan},null,2)],{type:'application/json'}))
+            a.download='LadyLynx-recovery-evidence.json'
+            a.click()
+            setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+          }}>Download recovery evidence</button>
         </div>
         <div className="bk-actions">
           <button onClick={refresh} disabled={blocked} aria-label="Refresh database backups">
@@ -480,7 +491,7 @@ function DatabasePanel({
           onSubmit={async (e) => {
             e.preventDefault();
             if (
-              p.retention < db.plan.retention &&
+              (p.retention < db.plan.retention || (p.weeks??0)<(db.plan.weeks??0)||(p.months??0)<(db.plan.months??0)) &&
               !confirm(
                 'Shorten retention? Older copies may be deleted after the next verified upload.',
               )
@@ -560,6 +571,11 @@ function DatabasePanel({
               />
             </label>
           </div>
+          <small>
+            Keep the latest available copy per week or month beyond normal retention. Zero disables that tier.
+          </small>
+          <div className="bk-db-fields">{(['weeks','months'] as const).map(k=><label key={k}>Additional {k}
+          <input type="number" min={0} max={k==='weeks'?104:120} disabled={locked} value={p[k]??0} onChange={e=>update({[k]:Number(e.target.value)})}/></label>)}</div>
           <small>
             Cleanup follows a verified upload and keeps at least three copies. It leaves manual
             recovery archives and signing backups untouched.
