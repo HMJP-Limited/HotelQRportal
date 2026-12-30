@@ -128,6 +128,7 @@ type State = {
       fiscal?: Data[];
       bills: Data[];
       rollForward?: Data[];
+      recipeCoverage?: Data[];
       profit: Data[];
       plan: Data[];
     };

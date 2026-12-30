@@ -139,6 +139,7 @@ function Accounts({
             {(
               [
                 ['Daily trial balance · debit positive, credit negative', f.management.rollForward ?? []],
+                ['Delivered dishes · daily line prices before order adjustments and recipe cost', f.management.recipeCoverage ?? []],
                 ['Month to date by department', f.management.profit],
                 ['Payroll and departmental budgets', f.management.comparison ?? []],
                 ['Payroll ledger · last 12 months by posting location', f.management.payroll ?? []],

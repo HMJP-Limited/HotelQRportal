@@ -57,6 +57,19 @@ select coalesce(account,'Unclassified') account,
  round(coalesce(-sum(n) filter(where d=${day}::date and n<0),0)/100.0,2)::text credit,
  round(sum(n)/100.0,2)::text closing
 from movement group by account order by account`;
+  const recipeCoverage = await tx.$queryRaw<Data[]>`
+select coalesce(l."nameI18n"->>'en',o."outletId") outlet,m."baseNameI18n"->>'en' product,o.currency,
+ sum(i.quantity)::text units,
+ coalesce(sum(i.quantity) filter(where o."paymentMethod"='owner_internal'),0)::text executive,
+ round(coalesce(sum(i."linePriceMinor") filter(where o."paymentMethod" is distinct from 'owner_internal'),0)/100.0,2)::text commercial,
+ coalesce(sum(i.quantity) filter(where r.unit_cost is null),0)::text "unitsWithoutRecipe",
+ case when count(r.unit_cost)=count(*) then round(sum(r.unit_cost*i.quantity)::numeric/100,2)::text else 'Incomplete' end "recipeCost"
+ from active_orders o join order_items i on i."orderId"=o.id join outlet_menu_items b on b.id=i."outletMenuItemId"
+ join menu_items m on m.id=b."menuItemId" join outlets l on l.id=o."outletId"
+ left join store_recipe25 r on r.line_id=i.id and r.property_id=o."propertyId"
+ where o."propertyId"=${p} and not o."isSynthetic" and o.status in ('delivered','completed','completed_with_comp')
+ and (o."deliveredAt" at time zone ${zone})::date=${day}::date and i.status not in ('voided','cancelled')
+ group by o."outletId",l."nameI18n"->>'en',m.id,m."baseNameI18n"->>'en',o.currency order by 1,2`;
   const bills = invoices(c.controls, day);
   const data = await tx.$queryRaw<
     { location: string; debit: string; credit: string; n: string }[]
@@ -225,6 +238,7 @@ from store_effective24 where property_id=${p} and (created at time zone ${zone})
   });
   return {
     rollForward,
+    recipeCoverage,
     payroll,
     comparison,
     cashflow,
