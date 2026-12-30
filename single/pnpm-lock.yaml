@@ -39,7 +39,7 @@ overrides:
   glob@14: 14.0.6
   '@expo/config@57': 57.0.10
   '@expo/config>deepmerge': npm:@fastify/deepmerge@3.2.4
-  brace-expansion@5: 5.0.12
+  brace-expansion@5: 5.1.6
   minimatch@10: 11.0.25
   '@expo/cli@57': 57.0.32
   '@expo/cli>zod': 4.6.7
@@ -4469,8 +4469,8 @@ packages:
     resolution: {integrity: sha512-apC2+fspHGI3mMKj+dGevkGo/tCqVB8jMb6i+OX+E29p0Iposz07fABkRIfVUPNd5A5VbuOz1bZbnmkKLYF+wQ==}
     engines: {node: '>= 5.10.0'}
 
-  brace-expansion@5.0.12:
-    resolution: {integrity: sha512-YovQ3rzhaLMIrDjNDMkNS01tea93qhEhG5xy8f6+R0l+dw3Ki+5sCoIoI942iuLZTHWogWktgwVDhU09iNEimQ==}
+  brace-expansion@5.1.6:
+    resolution: {integrity: sha512-5lEFQ+l0ycwynRkc7f9Cny32Pe2tmBvE2G7qtlXR+bFo270j9N0v5pUDuJQDzbzFPwVjEEijs70FMeAnv4bsSw==}
     engines: {node: 20 || >=22}
 
   braces@3.0.3:
@@ -12575,7 +12575,7 @@ snapshots:
     dependencies:
       big-integer: 1.6.52
 
-  brace-expansion@5.0.12:
+  brace-expansion@5.1.6:
     dependencies:
       balanced-match: 4.0.4
 
@@ -14820,7 +14820,7 @@ snapshots:
   minimatch@11.0.25:
     dependencies:
       '@isaacs/nonrecursive-glob-match': 1.1.14
-      brace-expansion: 5.0.12
+      brace-expansion: 5.1.6
 
   minimist@1.2.8: {}
 

@@ -127,6 +127,12 @@ it('separates employee records, approvals, previews, provider totals and self-se
   const approvals = await Promise.allSettled([approve(b, employee), approve(b, employee)]);
   expect(approvals.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
   await expect(create(a, 'Employee', profile)).rejects.toThrow();
+  const contacts = { contact: "Test change", emergency: "Test emergency", residence: "Test home", reference };
+  await expect(create(outsider, "MyContacts", contacts)).rejects.toThrow();
+  const correction = await create(worker, "MyContacts", contacts);
+  await expect(create(worker, "MyContacts", contacts)).rejects.toThrow();
+  await expect(approve(worker, correction)).rejects.toThrow();
+  await approve(b, correction);
   await submit(a, b, 'Contract', {
     employee,
     start,
