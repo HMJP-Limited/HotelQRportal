@@ -177,7 +177,18 @@ export async function managementBook(c: Book, day: string, names: Account[]) {
     outflow: normal(+r.outflow),
     net: normal(+r.inflow - +r.outflow),
   }));
-  return { cashflow, prepayments, bills, plan, profit, activity, aging, counterparties, controls };
+const history=await tx.$queryRaw<{month:string;location:string;cost:string;paid:string;liability:string}[]>`
+select to_char(created at time zone ${zone},'YYYY-MM') as month,location,
+round(sum((case when debit='Payroll expense' then amount else 0 end)-(case when credit='Payroll expense' then amount else 0 end)))::text cost,
+round(sum((case when debit='Salary payable' and credit='Bank' then amount else 0 end)-(case when debit='Bank' and credit='Salary payable' then amount else 0 end)))::text paid,
+round(sum((case when credit='Salary payable' then amount else 0 end)-(case when debit='Salary payable' then amount else 0 end)))::text liability
+from store_effective24 where property_id=${p} and (created at time zone ${zone})::date between date_trunc('month',${day}::date)-interval '11 months' and ${day}::date and (debit in ('Payroll expense','Salary payable') or credit in ('Payroll expense','Salary payable')) group by 1,2 order by 1 desc,2`
+const payroll=history.map(h=>({month:h.month,location:(locations.find(l=>l.id===h.location)?.nameI18n as Data)?.en??h.location,expense:normal(+h.cost),bankSettled:normal(+h.paid),salaryLiabilityChange:normal(+h.liability)}))
+const comparison=profit.map(x=>{
+ const cost=history.filter(h=>h.month===day.slice(0,7)&&((locations.find(l=>l.id===h.location)?.nameI18n as Data)?.en??h.location)===x.department).reduce((s,h)=>s+Number(h.cost),0)
+ return {department:x.department,revenue:x.revenue,payroll:normal(cost),payrollShare:+x.revenue>0?(cost/ +x.revenue).toFixed(1)+'%':'—',budget:x.budget,remaining:x.remaining}
+})
+  return { payroll,comparison,cashflow, prepayments, bills, plan, profit, activity, aging, counterparties, controls };
 }
 
 export async function manage(c: Ctx, k: string, v: Data, id: string, names: Account[]) {

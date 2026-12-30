@@ -129,6 +129,13 @@ export function WebhookSettingsPage({
       )}
       <NotificationError error={action.error} />
       {notice && <NotificationNotice>{notice}</NotificationNotice>}
+      {query.isSuccess&&<details><summary>Event routing and integration reference</summary>
+      <p>Check the active destinations for each event before adding another endpoint. Paused subscriptions are excluded.</p>
+      <button type="button" onClick={()=>{
+      const routes=PublicWebhookEventSchema.options.map(event=>({event,label:eventLabel(event),activeDestinations:rows.filter(r=>r.status==='active'&&r.events.includes(event)).map(r=>r.name)}))
+      const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(routes,null,2)],{type:'application/json'}));a.download='LadyLynx-event-routes.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+      }}>Download routing reference</button>
+      <table><thead><tr><th>Event</th><th>Active destinations</th></tr></thead><tbody>{PublicWebhookEventSchema.options.map(event=><tr key={event}><td>{event}</td><td>{rows.filter(r=>r.status==='active'&&r.events.includes(event)).map(r=>r.name).join(', ')||'Unrouted'}</td></tr>)}</tbody></table></details>}
       <NotificationPanel
         title="Outbound webhooks"
         description="Choose events independently for each signed HTTPS destination, including payroll, transfers and ledger entries."
