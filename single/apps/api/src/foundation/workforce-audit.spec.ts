@@ -226,3 +226,21 @@ it('pairs overnight punches independently of capture upload order', () => {
       .map((x) => x.next),
   ).toEqual(['Missing arrival']);
 });
+
+it('does not mask unequal PAYE when net matches', () => {
+  const f = {
+    employee: 'x',
+    period: '2026-01',
+    gross: '10',
+    paye: '1',
+    employeePension: '0',
+    net: '9',
+    employerCost: '10',
+  };
+  expect(
+    audit.parallelProof([
+      row('ParallelLedger', f),
+      { ...row('Run', f), lines: [{ employee: 'x', number: '1', details: { ...f, paye: '2' } }] },
+    ])[0].payeVariance,
+  ).toBe('1.00');
+});

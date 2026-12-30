@@ -592,3 +592,43 @@ export function kioskAudit(rows: Entry[]): Data[] {
   for (const f of open.values()) show(f, 'Awaiting departure');
   return result;
 }
+export function parallelProof(rows: Row[]): Data[] {
+  const result: Data[] = [];
+  for (const r of rows.filter((r) => r.kind === 'Run')) {
+    const period = r.fields.period,
+      refs = rows.filter((x) => x.kind === 'ParallelLedger' && x.fields.period === period),
+      lines = r.lines ?? [];
+    for (const employee of new Set([
+      ...refs.map((x) => x.fields.employee),
+      ...lines.map((l) => l.employee),
+    ])) {
+      const actual = lines.filter((l) => l.employee === employee),
+        expected = refs.filter((x) => x.fields.employee === employee);
+      const data: Data = {
+        period,
+        number: actual[0]?.number || rows.find((x) => x.id === employee)?.fields.number || '—',
+        next: 'Compare payslip',
+      };
+      if (actual.length !== 1 || expected.length !== 1)
+        data.next = !actual.length
+          ? 'Missing payee'
+          : !expected.length
+            ? 'Obtain reference register'
+            : 'Check duplicate entries';
+      else
+        for (const k of ['gross', 'paye', 'employeePension', 'net', 'employerCost']) {
+          const value = actual[0].details[k],
+            target = expected[0].fields[k];
+          if (!value || !target) {
+            data.next = 'Incomplete evidence';
+            continue;
+          }
+          const delta = amount(value) - amount(target);
+          data[k + 'Variance'] = money(delta);
+          if (delta) data.next = 'Investigate before approval';
+        }
+      result.push(data);
+    }
+  }
+  return result;
+}

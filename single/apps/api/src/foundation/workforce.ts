@@ -1,3 +1,4 @@
+import { parallelProof } from './workforce-audit.js';
 import { kioskAudit } from './workforce-audit.js';
 import { gradePlan } from './workforce-audit.js';
 import { trainingPack } from './workforce-audit.js';
@@ -1494,6 +1495,12 @@ export async function workforce(
         area: 'Roster',
         title: 'Clock review · unpaired punches and delayed handovers',
         rows: kioskAudit(rows),
+      });
+    if ((pay || review) && policy?.preview === 'Enabled')
+      sheets.push({
+        area: 'Payroll',
+        title: 'Independent register · payslip variance by employee and component',
+        rows: parallelProof(rows),
       });
     if (hr && enabled('Personnel files'))
       sheets.push({
