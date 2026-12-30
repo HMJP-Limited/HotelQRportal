@@ -703,6 +703,7 @@ export function compensationExposure(rows: Entry[], day: string): Data[] {
       const pay = grade ? fixed(override || grade) : 0;
       return {
         number: e.fields.number,
+        department:own.find(r=>r.kind==="Profile")?.fields.department||e.fields.department||"Unallocated",
         grade: contract?.grade || '—',
         standard: grade ? money(fixed(grade)) : '—',
         monthly: grade ? money(pay) : '—',
@@ -769,4 +770,14 @@ export function trialSettlement(rows: Row[]): Data[] {
         };
       });
     });
+}
+
+export function budgets(rows:Entry[],day:string):Data[]{
+ const rates=compensationExposure(rows,day)
+ return [...new Set(rates.map(r=>r.department))].map(department=>{
+ const team=rates.filter(r=>r.department===department)
+ const valid=team.filter(r=>r.monthly!=='—')
+ const cost=valid.reduce((a,r)=>a+amount(r.monthly),0)
+ return {department,staff:String(team.length),missingRates:String(team.length-valid.length),monthlyFixed:money(cost),annualRunRate:money(cost*12),review:String(team.filter(r=>r.review!=='Grade rate').length)}
+ })
 }

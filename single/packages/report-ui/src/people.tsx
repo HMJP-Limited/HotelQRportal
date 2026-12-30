@@ -1,3 +1,4 @@
+import {SalaryScenario} from './salary-scenario'
 import {Commission} from './commission';
 import { Practice } from './practice';
 import {Lab} from './rehearsal';
@@ -869,6 +870,7 @@ export function People({
             />
           )}
           {((area==='QR Admin' && forms.some(f=>f.kind==='ClockModel'))||(area==='Payroll' && forms.some(f=>f.kind==='Run'))) && <Lab run={fields=>api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),kind:'PayrollLab',fields,reason:'Payroll rehearsal'})}) as Promise<{results:Fields[]}>}/>}
+          {area==='Payroll'&&forms.some(f=>f.kind==='Run')&&<SalaryScenario key={url} rates={state.sheets?.find(s=>s.title.startsWith('Contract cost'))?.rows??[]}/>}
           {area === 'Payroll' && forms.some((f) => f.kind === 'Run') && (
             <Estimate
               staff={

@@ -1,6 +1,6 @@
 import {personnelReview} from './workforce-readiness.js';
 import { trialSettlement } from './workforce-audit.js';
-import { compensationExposure } from './workforce-audit.js';
+import { compensationExposure,budgets } from './workforce-audit.js';
 import { assuranceCalendar } from './workforce-audit.js';
 import { ledgerProof } from './workforce-audit.js';
 import { parallelProof } from './workforce-audit.js';
@@ -42,7 +42,7 @@ import { integrity } from './workforce-commissioning.js';
 import { onboarding } from './workforce-commissioning.js';
 import { commissioning } from './workforce-commissioning.js';
 import { sandbox, attendanceLab } from './rehearsal.js';
-import { journalControl, readiness } from './workforce-readiness.js';
+import { journalControl } from './workforce-readiness.js';
 import { acceptance } from './workforce-launch.js';
 import { controlExceptions } from './workforce-launch.js';
 import { ledgerBridge } from './workforce-launch.js';
@@ -1527,6 +1527,7 @@ export async function workforce(
           'Contract cost · monthly fixed components before proration, premiums and statutory deductions',
         rows: compensationExposure(rows, hotel.today),
       });
+    if((pay||review)&&policy?.preview==='Enabled') sheets.push({area:'Payroll',title:'Departmental fixed pay budget · excludes missing rates and employer charges',rows:budgets(rows,hotel.today)})
     if ((pay || review) && policy?.preview === 'Enabled')
       sheets.push({
         area: 'Payroll',
@@ -2817,6 +2818,8 @@ export async function workforce(
     const linked=employees.find(e=>e.fields.login===(deciding?target!.author:who))
     permit(enabled('Personnel files')&&linked && (!deciding||linked.id===v.employee))
     requireThat(!all.some(t=>t.kind==='MyContacts'&&!t.decision&&t.id!==target?.id&&t.fields.employee===linked.id),'Review the existing contact request first')
+    if(!deciding) validate(k,v)
+    else {const contact={...v};delete contact.employee;validate(k,contact)}
     if(!deciding) v.employee=linked.id
   }
   // Legacy requests are correspondence only. Only a Leave ledger approval debits credits.
@@ -2835,7 +2838,7 @@ export async function workforce(
     delete copy.sampled;
     delete copy.merchant;
     validate(k, copy);
-  } else validate(k, v);
+  } else if(k!=="MyContacts") validate(k, v);
   if (k === 'Rehearsal') {
     permit(desk);
     dryRun(v);
