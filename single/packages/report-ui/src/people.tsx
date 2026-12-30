@@ -1,3 +1,4 @@
+import {Calendar} from './calendar'
 import { sheetDownload } from './spreadsheet';
 import { Batch, Planner, Estimate } from './batch';
 import { GuideLibrary } from './guides';
@@ -700,7 +701,7 @@ export function People({
           {forms
             .filter(
               (f) =>
-                f.area === area && ['Employee', 'Salary', 'Adjustment', 'Duty'].includes(f.kind),
+                f.area === area && ['Employee', 'Salary', 'Adjustment', 'Duty', 'Time'].includes(f.kind),
             )
             .map((f) => (
               <Batch
@@ -782,6 +783,7 @@ export function People({
             </div>
           )}
           {area==='People'&&cards.length>0&&<button type="button" disabled={busy} onClick={()=>download('CardSheet',{id:cards.join(',')})}>Download {cards.length} staff cards</button>}
+          {area==='Roster'&&<Calendar today={state.today} rows={state.sheets?.find(s=>s.title==='Duty calendar')?.rows??[]}/>}
           {state.sheets
             ?.filter((s) => s.area === area && s.rows.length)
             .map((s) => (

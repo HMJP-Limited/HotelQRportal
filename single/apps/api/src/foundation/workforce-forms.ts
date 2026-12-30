@@ -796,6 +796,7 @@ const toggle: Record<string, string[]> = Object.fromEntries(
   features.map((k) => [k, ['Disabled', 'Enabled']]),
 );
 const choices: Record<string, string[]> = {
+  availability:['Available','Unavailable','Rest day'],
   careerEvent:['Confirmation','Promotion','Transfer','Resignation','Termination','Retirement','Clearance'],
   featureName: [
     'Personnel files',
@@ -945,6 +946,7 @@ const choices: Record<string, string[]> = {
   leaveType: ['Annual', 'Sick', 'Maternity', 'Compassionate', 'Unpaid', 'Other'],
   outcome: ['Rejected', 'Unknown', 'Cleared'],
   requestType: [
+    'Roster acknowledgement','Missed shift','Overtime approval','Attendance dispute',
     'Profile correction',
     'Hours correction',
     'Pay dispute',
@@ -1160,3 +1162,6 @@ form(
 form('ContactRecord','Additional contacts and references','People','hr','employee relationship legalName contact residence verifiedThrough reference','Verify consent and use a separate reference per contact.')
 form('LifeEvent','Employment changes and clearance','People','hr','employee careerEvent day department position instructions reference','Record the approved event and supporting evidence. Changes to salary or system access need separate approval.')
 form('Revalidation','Annual personnel verification','People','hr','employee verifiedThrough reference','Verify identity, addresses, emergency contacts and qualifications against supporting evidence.')
+form('ClockRule','Attendance tolerance','QR Admin','admin','outlet minutes activation reference','Minutes allowed for late arrivals and early departures. Live requires a current station PIN for new employee clock-ins at this outlet.')
+form('Availability','Availability and rest days','Roster','hr','employee start end availability reference','Block roster proposals for approved unavailable dates. Review existing duties separately.')
+form('PublishDuty','Publish roster period','Roster','hr','outlet start end reference','Confirm the duty schedule for this period and ask staff to acknowledge its reference.')

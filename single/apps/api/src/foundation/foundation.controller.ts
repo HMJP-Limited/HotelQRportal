@@ -121,7 +121,7 @@ export class FoundationController {
               .find((f) => f.featureName === 'Bulk import')?.activation === 'Paused'
           )
             throw new ForbiddenException();
-          if (!['Employee', 'Salary', 'Adjustment', 'Duty'].includes(kind))
+          if (!['Employee', 'Salary', 'Adjustment', 'Duty', 'Time'].includes(kind))
             throw new ForbiddenException();
           let raw: unknown;
           try {

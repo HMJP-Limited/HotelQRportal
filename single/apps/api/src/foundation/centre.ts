@@ -1,8 +1,9 @@
+import {duties,rosterReport} from './rota.js'
 import {type Data,amount,dayOffset} from './model.js'
 import {type Entry,money} from './pay-engine.js'
 import type {Sheet} from './workforce-board.js'
 export type Run=Entry&{lines?:{number:string;employee:string;details:Data}[]}
-export function centre(rows:Entry[],runs:Run[],today:string,scope:{admin:boolean;hr:boolean;pay:boolean;review:boolean;treasury:boolean;team:string[];me?:string;lead:boolean}){
+export function centre(rows:Entry[],runs:Run[],today:string,scope:{admin:boolean;hr:boolean;pay:boolean;review:boolean;treasury:boolean;team:string[];me?:string;now:string;lead:boolean}){
 const {admin,hr,pay,review,treasury,team,me,lead}=scope
 const sheets:Sheet[]=[]
 const add=(area:string,title:string,data:Data[])=>{if(data.length)sheets.push({area,title,rows:data})}
@@ -34,6 +35,23 @@ add('People','Possible duplicate files · verify before merging',people.flatMap(
  const other=people.filter(t=>t.id!==e.id&&['legalName','contact'].some(k=>norm(t.fields[k]||'')&&norm(t.fields[k])===norm(e.fields[k]||'')))
  return other.length?[{staff:e.fields.number,check:other.map(t=>t.fields.number).join(', ')}]:[]
 }))
+}
+
+if(hr||team.length||me){
+ const shifts=duties(rows)
+ const permitted=shifts.filter(d=>hr||team.includes(d.employee)||d.employee===me)
+ const roster=permitted.filter(d=>d.arrival>=dayOffset(today,-31)&&d.arrival<dayOffset(today,93)).sort((a,b)=>a.arrival.localeCompare(b.arrival))
+ add('Roster','Duty calendar',roster.map(d=>({day:d.arrival.slice(0,10),staff:number(d.employee),outlet:d.outlet,start:d.arrival.slice(11),end:d.departure.slice(11)+(d.arrival.slice(0,10)!==d.departure.slice(0,10)?' +1':''),
+ publication:of('PublishDuty').find(r=>r.fields.outlet===d.outlet&&r.fields.start<=d.arrival.slice(0,10)&&r.fields.end>=d.arrival.slice(0,10))?.fields.reference??'Unpublished',reference:d.reference})))
+ if(hr)add('Roster','Coverage including unfilled dates',of('Staffing').map(({fields:f})=>{
+ const planned=new Set(shifts.filter(d=>d.outlet===f.outlet&&d.arrival.startsWith(f.day)).map(d=>d.employee)).size
+ return {day:f.day,outlet:f.outlet,required:f.units,planned:String(planned),shortfall:String(Math.max(0,+f.units-planned))}
+ }))
+ if(hr||team.length)add('Attendance','Shift exceptions · verify before correction',rosterReport(rows,scope.now).flatMap(d=>{
+ if(!hr&&!team.includes(d.employee))return []
+ const tolerance=Number(of('ClockRule').find(x=>x.fields.outlet===d.outlet)?.fields.minutes||0)
+ return d.attendance==='Absent'||+d.lateMinutes>tolerance||+d.earlyMinutes>tolerance?[{staff:number(d.employee),duty:d.duty,arrival:d.arrival,status:d.attendance,late:d.lateMinutes,early:d.earlyMinutes,tolerance:String(tolerance)}]:[]
+ }))
 }
 
 return sheets

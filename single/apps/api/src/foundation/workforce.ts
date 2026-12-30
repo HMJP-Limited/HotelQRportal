@@ -52,6 +52,7 @@ type RecordRow = Entry & {
 };
 type Stored = Omit<RecordRow, 'fields' | 'reason'> & { sealed: string; reason: string | null };
 const gates: Data = {
+  Availability:'timekeeping',PublishDuty:'timekeeping',ClockRule:'timekeeping',
   ...Object.fromEntries(rosterKinds.map((k) => [k, 'timekeeping'])),
   Vacancy: 'recruitment',
   Selection: 'recruitment',
@@ -910,6 +911,7 @@ export async function workforce(
         }),
       );
       await tx.$executeRaw`insert into workforce_clock(property_id,employee,sealed) values(${p},${me.id},${sealed})`;
+      const rule=rows.find(r=>r.kind==='ClockRule'&&r.fields.outlet===work.fields.outlet);if(rule?.fields.activation==='Live')requireThat(station,'This outlet requires a station PIN');
       if (station) permit(work.fields.outlet === station.outlet);
       await audit((station ? 'Kiosk check in ' : 'Clock in ') + input.id);
       return { ok: true };
@@ -1054,7 +1056,7 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
-    sheets.push(...centre(rows,reconciled,hotel.today,{admin,hr,pay,review,treasury,team:team.map(e=>e.id),me:rights.self?me?.id:undefined,lead:admin||has('director')||has('accountant')}))
+    sheets.push(...centre(rows,reconciled,hotel.today,{admin,hr,pay,review,treasury,team:team.map(e=>e.id),me:rights.self?me?.id:undefined,now:hotel.now,lead:admin||has('director')||has('accountant')}))
     if (enabled('Executive intelligence'))
       sheets.push(
         ...insights(
@@ -2424,6 +2426,8 @@ export async function workforce(
       'Unknown employee',
     );
   if(['ContactRecord','LifeEvent','Revalidation'].includes(k))unique('employee','reference')
+  if(k==='ClockRule')requireThat(Number.isInteger(+v.minutes)&&+v.minutes<=180&&(v.activation!=='Live'||enabled('Station')&&tools?.clock==='Enabled'),'Enable stations and check tolerance (0–180 minutes)');
+  if(k==='PublishDuty'||k==='Availability')unique('reference')
   if (v.login || v.supervisor)
     for (const id of [v.login, v.supervisor].filter(Boolean))
       permit(staff.some((x) => x.id === id));
