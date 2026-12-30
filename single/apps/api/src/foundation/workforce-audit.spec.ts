@@ -266,3 +266,14 @@ it('identifies expiry and missing controls separately', () => {
   expect(result.map((x) => x.days)).toEqual(['0', '—']);
   expect(result[1].action).toContain('Missing');
 });
+
+it('compares a signed four-component override to the active scale and expires it', () => {
+  const rows = [
+    row('Employee', { number: '1' }),
+    row('Contract', { employee: '1', grade: 'G' }),
+    row('Grade', { code: 'G', basic: '100', housing: '20' }),
+    row('Salary', { employee: '1', basic: '125', end: '2026-01-01' }),
+  ];
+  expect(audit.compensationExposure(rows, '2026-01-01')[0].variance).toBe('5.00');
+  expect(audit.compensationExposure(rows, '2026-01-02')[0].review).toBe('Grade rate');
+});

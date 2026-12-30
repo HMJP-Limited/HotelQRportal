@@ -1,3 +1,4 @@
+import { compensationExposure } from './workforce-audit.js';
 import { assuranceCalendar } from './workforce-audit.js';
 import { ledgerProof } from './workforce-audit.js';
 import { parallelProof } from './workforce-audit.js';
@@ -1515,6 +1516,13 @@ export async function workforce(
         area: 'QR Admin',
         title: 'Security and recovery · renewal calendar',
         rows: assuranceCalendar(rows, hotel.today, controlNames),
+      });
+    if ((pay || review) && policy?.preview === 'Enabled')
+      sheets.push({
+        area: 'Payroll',
+        title:
+          'Contract cost · monthly fixed components before proration, premiums and statutory deductions',
+        rows: compensationExposure(rows, hotel.today),
       });
     if (hr && enabled('Personnel files'))
       sheets.push({

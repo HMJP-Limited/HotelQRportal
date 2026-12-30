@@ -682,3 +682,43 @@ export function assuranceCalendar(rows: Entry[], day: string, controls: readonly
     };
   });
 }
+export function compensationExposure(rows: Entry[], day: string): Data[] {
+  const active = rows
+    .filter(
+      (x) => (!x.fields.start || x.fields.start <= day) && (!x.fields.end || x.fields.end >= day),
+    )
+    .sort((a, b) => (b.fields.start || '').localeCompare(a.fields.start || ''));
+  const fixed = (f: Data) =>
+    ['basic', 'housing', 'transport', 'other'].reduce((n, k) => n + amount(f[k] || '0'), 0);
+  return rows
+    .filter((r) => r.kind === 'Employee')
+    .map((e) => {
+      const own = active.filter((x) => x.fields.employee === e.id);
+      const contract = own.find((x) => x.kind === 'Contract')?.fields;
+      const overrides = own.filter((x) => x.kind === 'Salary');
+      const grade =
+        contract &&
+        active.find((x) => x.kind === 'Grade' && x.fields.code === contract.grade)?.fields;
+      const override = overrides[0]?.fields;
+      const pay = grade ? fixed(override || grade) : 0;
+      return {
+        number: e.fields.number,
+        grade: contract?.grade || '—',
+        standard: grade ? money(fixed(grade)) : '—',
+        monthly: grade ? money(pay) : '—',
+        variance: grade ? money(pay - fixed(grade)) : '—',
+        expires: override?.end || contract?.end || '—',
+        review: !contract
+          ? 'Missing current contract'
+          : !grade
+            ? 'Missing grade'
+            : overrides.length > 1
+              ? 'Review overlapping overrides'
+              : pay < amount(grade.floor || '0') || (grade.ceiling && pay > amount(grade.ceiling))
+                ? 'Outside grade limits'
+                : override
+                  ? 'Check signed override'
+                  : 'Grade rate',
+      };
+    });
+}
