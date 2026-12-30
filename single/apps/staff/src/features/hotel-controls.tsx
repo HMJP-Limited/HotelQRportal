@@ -1,3 +1,4 @@
+import { turnover, workOptions } from '../lib/turnover.js';
 import { bankCheck } from '../lib/bank-check';
 import { ReasonField } from '@hotelqr/report-ui';
 import { useState, useRef, type ReactNode } from 'react';
@@ -44,7 +45,9 @@ function table(head: string[], rows: ReactNode[][], empty = 'No records yet') {
           {rows.map((r, i) => (
             <tr key={i}>
               {r.map((x, j) => (
-                <td key={j}>{x}</td>
+                <td key={j} data-label={head[j]}>
+                  {x}
+                </td>
               ))}
             </tr>
           ))}
@@ -286,7 +289,7 @@ export function HotelControls({
   const [date, setDate] = useState('');
   const [area, select] = useState(initialArea || '');
   const [kind, pick] = useState(initialAction?.kind || '');
-  const [room, choose] = useState('');
+  const [floor, setFloor] = useState('');
   const [filter, search] = useState('');
   const [nonce, reset] = useState(0);
   const [draftBooking, retainBooking] = useState<{ key: string; value: string }>();
@@ -380,6 +383,7 @@ export function HotelControls({
     ...new Set([
       ...(d.finance ? ['Accounts'] : []),
       ...Object.values(d.forms).map((x) => x.area),
+      ...(d.work.length ? ['Reservations'] : []),
       'Reviews',
       'History',
     ]),
@@ -417,6 +421,7 @@ export function HotelControls({
       ))}
     </details>
   );
+  const jobs = turnover(d.work, floor);
   const roomName = (s: string) => opts.room.get(s) || s;
   const person = (s: string) => opts.employee.get(s) || s;
   const waiting = d.queue.filter((t) => t.canDecide);
@@ -506,15 +511,24 @@ export function HotelControls({
         </label>
       );
     if (name === 'day') return <input key={name} type="hidden" name="day" value={d.day} />;
-    if (name === 'version')
+    if (name === 'version') return null;
+    if (name === 'room' && form.fields.split(' ').includes('version')) {
       return (
-        <input
-          key={name}
-          type="hidden"
-          name="version"
-          value={d.work.find((x) => x.room === room)?.version ?? 0}
-        />
+        <label key={name}>
+          Room
+          <select name="room" required defaultValue="">
+            <option disabled value="">
+              Select…
+            </option>
+            {workOptions(d.work, opts.room).map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </select>
+        </label>
       );
+    }
     return (
       <label key={name}>
         {label(name)}
@@ -524,9 +538,6 @@ export function HotelControls({
             name={name}
             required
             defaultValue={['Hold', 'Enquiry'].includes(op) ? (quote[name] ?? '') : ''}
-            onChange={(e) => {
-              if (name === 'room') choose(e.target.value);
-            }}
           >
             <option value="" disabled>
               {opts[name].size ? 'Select…' : 'No eligible records'}
@@ -627,6 +638,44 @@ export function HotelControls({
       {active === 'Reservations' && (
         <>
           <section>
+            {(jobs.floors.length > 0 || floor) && (
+              <section className="hc-turnover" aria-label="Turnover queue">
+                <h2>Room turnover</h2>
+                <label>
+                  Floor
+                  <select value={floor} onChange={(e) => setFloor(e.target.value)}>
+                    <option value="">All floors</option>
+                    {Array.from(new Set([...jobs.floors, ...(floor ? [floor] : [])])).map((f) => (
+                      <option key={f}>{f}</option>
+                    ))}
+                  </select>
+                </label>
+                <p role="status">{jobs.summary}</p>
+                {table(
+                  [
+                    'Room',
+                    'Floor',
+                    'Category',
+                    'Work',
+                    'Age',
+                    'Due in · hotel time',
+                    'Preparation',
+                    'Alerts',
+                  ],
+                  jobs.rows.map((w) => [
+                    w.number,
+                    w.floor,
+                    w.category,
+                    w.state,
+                    w.age,
+                    w.arrival,
+                    w.setup,
+                    <strong>{w.alerts}</strong>,
+                  ]),
+                  'No open jobs on this floor',
+                )}
+              </section>
+            )}
             {!!d.folios?.length && (
               <>
                 <h2>In-house folios</h2>
@@ -778,7 +827,7 @@ export function HotelControls({
                             minutes: '15',
                           });
                           pick(r.price?.requiresApproval ? 'Enquiry' : 'Hold');
-                          choose(r.room);
+
                           reset((x) => x + 1);
                           requestAnimationFrame(() =>
                             document
@@ -826,7 +875,7 @@ export function HotelControls({
                       </div>
                     )),
                   work?.state || 'Unassigned',
-                  work ? person(work.worker) : '—',
+                  work?.worker ? person(work.worker) : '—',
                 ];
               }),
             )}
@@ -1000,7 +1049,6 @@ export function HotelControls({
                   pick(e.target.value);
                   say('');
                   mutation.reset();
-                  choose('');
                 }}
               >
                 {forms.map(([k, x]) => (

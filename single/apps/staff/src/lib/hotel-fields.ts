@@ -55,7 +55,7 @@ type State = {
   outlets: { id: string; nameI18n: Data }[];
   devices?: { id: string; name: string; version: string | null; action: string }[];
   rooms: { id: string; number: string; occupied: boolean }[];
-  work: { room: string; worker: string; state: string; version: number }[];
+  work: import('./turnover.js').Job[];
   folios?: {
     id: string;
     number: string;
@@ -256,6 +256,7 @@ export { type Data, type State, options, label, words, tender };
 // Carry the revision that was selected, even if background refresh changes the list.
 export function bookingOptions(d: Pick<State, 'bookings' | 'today' | 'rooms'>, op: string) {
   const states: Record<string, string[]> = {
+    PrepareRoom: ['Confirmed'],
     Arrival: ['Confirmed'],
     Departure: ['In house'],
     Deposit: ['In house', 'Confirmed'],
@@ -286,6 +287,10 @@ export function bookingOptions(d: Pick<State, 'bookings' | 'today' | 'rooms'>, o
     }));
 }
 export function bookingFields(data: Data): Data {
+  if (data.room?.includes('@') && Object.hasOwn(data, 'version')) {
+    const [room = '', version = ''] = data.room.split('@');
+    return { ...data, room, version };
+  }
   if (!data.booking?.includes('@')) return data;
   const separator = data.booking.lastIndexOf('@');
   const booking = data.booking.slice(0, separator),

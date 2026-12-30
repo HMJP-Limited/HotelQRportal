@@ -1,4 +1,6 @@
 export const guestPages = {
+  inspection:'Inspection and release',
+  cleaning:'Cleaning assignments',
   checkout:'Departure and settlement',
   documents:'Checkout documents',
   debtors:'Company credit',

@@ -294,6 +294,7 @@ export function canSee(
   if (
     user.grants?.some(
       (g) =>
+        path !== '/management/hotel-controls' &&
         grantedPage(g, policyPath(path)) &&
         (!property || g.propertyId === property) &&
         (!outlet || !g.outletId || g.outletId === outlet),

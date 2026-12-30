@@ -265,6 +265,12 @@ export async function receptionDesk(tx: Tx, user: StaffUserData, input: z.infer<
   };
   if (!layout) return { ...base, bookings: [], selected: null, more: false };
   const timing = input.queue ? (await setting(tx, p, 'ReceptionTiming')).timing : defaultDeskTiming;
+  if (input.queue === 'Cleaning') {
+    const [config] = await tx.$queryRaw<
+      { minutes: number }[]
+    >`select ((data->>'json')::jsonb->>'minutes')::int minutes from hotel_controls where property_id=${p} and kind='GuestPolicy' and code='cleaning'`;
+    if (config?.minutes) timing.cleanMinutes = config.minutes;
+  }
   if (input.queue && !input.booking) {
     const { work } = await receptionWork(
       tx,

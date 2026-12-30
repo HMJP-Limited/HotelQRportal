@@ -191,7 +191,7 @@ export async function receptionWork(
   let detail: DeskDetail | undefined;
   if (work || bookings || selected) {
     const rooms = await tx.$queryRaw<Room[]>`
- select v.room,v.number,v.floor,coalesce(v.category,t.data->>'type') category,v.cleaning,w.updated,u.name worker,w.worker as "workerId",
+ select v.room,v.number,v.floor,coalesce(v.category,t.data->>'type') category,v.cleaning,coalesce(w.opened_at,w.updated) updated,u.name worker,w.worker as "workerId",
  h.updated as "blockUpdated",v.maintenance,v.approved,v.occupied,v.expected_at expected,nullif(v.departure_time,time '00:00')::text checkout,
  (select min(m.starts)::timestamp at time zone 'Africa/Lagos' from booking_restrictions m where m.property_id=v.property_id and m.room=v.room and m.cleared is null and m.starts<=${today}::date) as "blockStart"
  from booking_room_status v left join hotel_room_work w on w.property_id=v.property_id and w.room=v.room

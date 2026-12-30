@@ -348,10 +348,6 @@ export async function residence(c: Ctx, r: Rights, x: Input) {
       },
     });
     await tx.$executeRaw`update guest_register set room=${target.id},version=version+1 where property_id=${p} and booking=${b.id} and departed is null`;
-    current(
-      (await tx.$executeRaw`update hotel_room_work set state='Rework',version=version+1,updated=now() where property_id=${p} and room=${b.room}`) ===
-        1,
-    );
   }
   await tx.roomStay.update({
     where: { id: b.id },

@@ -17,6 +17,14 @@ const profile = z.strictObject({
   services: z.array(z.enum(['lodging', 'extras', 'outlets'])).min(1),
 });
 export const defaults = {
+  inspection: { separateRelease: false },
+  cleaning: {
+    requireStart: false,
+    priority: true,
+    showPreparation: false,
+    taskGrants: false,
+    minutes: 0,
+  },
   checkout: { prepaidOnly: false, restricted: false },
   documents: { enabled: false, invoice: false, copies: false },
   debtors: { enabled: false, profiles: [] as z.infer<typeof profile>[] },
@@ -69,6 +77,14 @@ export const defaults = {
   'authority-requests': { copies: false, recipients: [] as string[] },
 };
 export const policies = {
+  inspection: z.strictObject({ separateRelease: z.boolean() }),
+  cleaning: z.strictObject({
+    requireStart: z.boolean().default(false),
+    priority: z.boolean(),
+    showPreparation: z.boolean(),
+    taskGrants: z.boolean(),
+    minutes: z.number().int().min(0).max(10080),
+  }),
   checkout: z.strictObject({ prepaidOnly: z.boolean(), restricted: z.boolean() }),
   documents: z.strictObject({ enabled: z.boolean(), invoice: z.boolean(), copies: z.boolean() }),
   debtors: z

@@ -681,3 +681,78 @@ test('downloads a marked thermal checkout copy', async ({ page }) => {
   await page.getByText('Copy 1 · Receipt PDF').click();
   expect((await download).suggestedFilename()).toMatch(/pdf$/);
 });
+
+test('turnover queue filters by floor and binds the selected inspection version', async ({
+  page,
+}) => {
+  await fixture(page, 'front_desk');
+  await page.route('**/staff/hotel-controls', (r) =>
+    r.fulfill({ json: [{ id: propertyId, name: 'Ternopil Dew Hotel' }] }),
+  );
+  const work = [
+    {
+      room: 'one',
+      floor: 'West',
+      number: '201',
+      version: 4,
+      state: 'Cleaned',
+      age: 24,
+      category: 'Deluxe',
+      preparation: 'Shower chair',
+      due: '2026-12-30 14:00',
+      failed: true,
+    },
+    {
+      room: 'two',
+      floor: 'East',
+      number: '102',
+      version: 7,
+      state: 'Assigned',
+      age: 74,
+      reassigned: true,
+      overdue: true,
+    },
+  ];
+  await page.route('**/staff/hotel-controls/' + propertyId, (r) =>
+    r.fulfill({
+      json: {
+        today: '2026-12-30',
+        day: '2026-12-30',
+        currency: 'NGN',
+        work,
+        rooms: work.map((w) => ({ id: w.room, number: w.number, occupied: false })),
+        queue: [],
+        evidence: [],
+        staff: [],
+        periods: [],
+        controls: [],
+        expenses: [],
+        departments: [],
+        bookings: [],
+        outlets: [],
+        choices: { outcome: ['Released', 'Rework'] },
+        forms: {
+          Inspect: {
+            title: 'Inspect room',
+            area: 'Reservations',
+            fields: 'room outcome version',
+            hint: 'Confirm inspection',
+          },
+        },
+      },
+    }),
+  );
+  await page.goto('/management/hotel-controls');
+  const jobs = page.getByRole('region', { name: 'Turnover queue' });
+  await expect(jobs.getByText('Overdue · Reassigned')).toBeVisible();
+  await jobs.getByLabel('Floor').selectOption('West');
+  await expect(jobs.getByText('Delivery failed')).toBeVisible();
+  await expect(jobs.getByText('Shower chair')).toBeVisible();
+  await expect(jobs.getByText('Overdue · Reassigned')).toHaveCount(0);
+  await page.locator('select[name=room]').selectOption('one@4');
+  await expect(page.locator('select[name=room]')).toHaveValue('one@4');
+  if (process.env.RECEPTION_SHOTS)
+    await jobs.screenshot({
+      path: process.env.RECEPTION_SHOTS + '/turnover-' + test.info().project.name + '.png',
+    });
+});

@@ -3,6 +3,14 @@ import { guestPages, extras, guestLabels, type GuestPage } from '@hotelqr/contra
 import { ownerApi } from '../api.js';
 import './booking-inventory.css';
 const labels: Record<string, string> = {
+  separateRelease: 'Require a second inspector to approve release after a passed inspection',
+  requireStart: 'Require a recorded cleaning start before completion',
+  priority: 'Prioritise confirmed arrivals in check-in time order',
+  showPreparation:
+    'Allow reception to share room preparation options with assigned cleaners and inspectors',
+  taskGrants:
+    'Require individual or group task rights in addition to housekeeping duties for non-admin staff',
+  minutes: 'Turnaround target in minutes (0 uses reception timing, maximum 10080)',
   prepaidOnly:
     'Require verified receipts or approved credit before review, even when reception payment controls are off',
   restricted:

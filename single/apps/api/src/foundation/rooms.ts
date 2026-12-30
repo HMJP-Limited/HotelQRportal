@@ -24,14 +24,19 @@ import {
   current,
 } from './model.js';
 
-type Work = { room: string; worker: string; version: number; state: string };
-export function roomWork(c: Ctx) {
-  return c.tx.$queryRaw<
-    Work[]
-  >`select room,worker,state,version from hotel_room_work where property_id=${c.p} and (${c.access.inspector} or worker=${c.who})`;
-}
+import { roomWork, workRights } from './turnover.js';
+export { roomWork };
 export async function reservations(c: Ctx, k: string, v: Data, id: string) {
   const { tx, p, who } = c;
+  if (
+    k === 'StartCleaning' ||
+    k === 'ReleaseRoom' ||
+    k === 'Assign' ||
+    k === 'Clean' ||
+    k === 'Inspect' ||
+    k === 'PrepareRoom'
+  )
+    permit((await workRights(c))[k]);
   if (k === 'Night') return signNight(c, v, id);
   if (k === 'Rate') {
     requireThat(
@@ -51,6 +56,11 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
     requireThat(!reserved, 'Reconcile the exclusive offline allocation first.');
     const booking = (await bookings(c)).find((x) => x.id === v.booking);
     requireThat(booking, 'Select a booking at this property');
+    if (k === 'PrepareRoom') {
+      checkRevision(booking, v);
+      requireThat(booking.state === 'Confirmed', 'Select a confirmed arrival.');
+      return save(c, k, booking.id, { preparation: v.preparation }, id);
+    }
     if (k === 'Convert' || k === 'Amend') return changeBooking(c, k, v, booking);
     if (k === 'Cancel' || k === 'NoShow') return releaseBooking(c, k, v, booking);
     if (k === 'Arrival') {
@@ -202,7 +212,7 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
     return save(c, k, v.room, v, id);
   }
   const occupied =
-    (k === 'RoomBlock' || k === 'Inspect') &&
+    ['RoomBlock', 'StartCleaning', 'ReleaseRoom', 'Assign', 'Inspect', 'Clean'].includes(k) &&
     (await tx.roomStay.findFirst({
       where: { roomId: v.room, checkedOutAt: null },
       select: { id: true },
@@ -217,7 +227,7 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
       'Review stays and future arrivals first.',
     );
     if (v.condition === 'Maintenance')
-      await tx.$executeRaw`update hotel_room_work set state='Rework',version=version+1 where property_id=${p} and room=${v.room}`;
+      await tx.$executeRaw`update hotel_room_work set state='Rework',inspected_by=null,version=version+1,updated=clock_timestamp(),opened_at=clock_timestamp(),reassigned_at=null where property_id=${p} and room=${v.room}`;
     else
       requireThat(
         (await roomWork(c)).some((w) => w.room === v.room && w.state === 'Released'),
@@ -226,6 +236,7 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
     return save(c, k, v.room, v, id);
   }
   if (k === 'Hold' || k === 'Enquiry') return newBooking(c, k, v, id);
+  requireThat(!occupied, 'Check out the active stay before starting turnover.');
   const old = (await roomWork(c)).find((w) => w.room === v.room);
   current((old?.version ?? 0) === +v.version);
   if (k === 'Assign')
@@ -233,16 +244,44 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
       c.staff.some((s) => !s.outlet && s.id === v.worker && s.duty === 'Housekeeping'),
       'Select a housekeeper',
     );
-  if (k === 'Clean') permit(old?.worker === who && ['Assigned', 'Rework'].includes(old.state));
+  if (k === 'StartCleaning')
+    permit(old?.worker === who && ['Assigned', 'Rework'].includes(old.state));
+  if (k === 'Clean')
+    permit(
+      old?.worker === who &&
+        (old.state === 'Cleaning' ||
+          (!rule(c, 'cleaning').requireStart && ['Assigned', 'Rework'].includes(old.state))),
+    );
+  if (k === 'ReleaseRoom') {
+    permit(old?.state === 'Inspected' && old.worker !== who);
+    const [independent] = await tx.$queryRaw<
+      unknown[]
+    >`select 1 from hotel_room_work where room=${v.room} and property_id=${p} and inspected_by<>${who}`;
+    permit(independent);
+  }
   if (k === 'Inspect') {
     permit(old?.state === 'Cleaned' && old.worker !== who);
-    requireThat(
-      !occupied || v.outcome !== 'Released',
-      'Check out the active stay before releasing the room',
-    );
   }
-  const state = k === 'Assign' ? 'Assigned' : k === 'Clean' ? 'Cleaned' : v.outcome;
-  await tx.$executeRaw`insert into hotel_room_work(property_id,room,worker,state,version) values(${p},${v.room},${v.worker || old!.worker},${state},1) on conflict(room) do update set worker=excluded.worker,state=excluded.state,version=hotel_room_work.version+1,updated=now()`;
+  const state =
+    k === 'StartCleaning'
+      ? 'Cleaning'
+      : k === 'ReleaseRoom'
+        ? 'Released'
+        : k === 'Assign'
+          ? 'Assigned'
+          : k === 'Clean'
+            ? 'Cleaned'
+            : v.outcome === 'Released' && rule(c, 'inspection').separateRelease
+              ? 'Inspected'
+              : v.outcome;
+  const worker = v.worker || old!.worker;
+  requireThat(worker, 'Assign a cleaner first.');
+  await tx.$executeRaw`insert into hotel_room_work(property_id,room,worker,state,version,opened_at)
+  values(${p},${v.room},${worker},${state},1,clock_timestamp()) on conflict(room) do update set
+  worker=excluded.worker,state=excluded.state,inspected_by=case when excluded.state='Inspected' then ${who} else null end,version=hotel_room_work.version+1,updated=clock_timestamp(),
+  opened_at=case when hotel_room_work.state='Released' then clock_timestamp() else coalesce(hotel_room_work.opened_at,hotel_room_work.updated) end,
+  reassigned_at=case when excluded.state='Assigned' and hotel_room_work.state<>'Released' and hotel_room_work.worker<>excluded.worker then clock_timestamp()
+    when excluded.state='Assigned' and hotel_room_work.state='Assigned' then hotel_room_work.reassigned_at end`;
   return { before: old ?? null, after: state, room: v.room };
 }
 

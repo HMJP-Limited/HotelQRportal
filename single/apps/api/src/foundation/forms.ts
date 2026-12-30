@@ -225,6 +225,30 @@ form(
   'Take a vacant room out of service for maintenance. Clear the block only after inspection.',
 );
 form(
+  'PrepareRoom',
+  'Record arrival preparation',
+  'Reservations',
+  'front',
+  'booking bookingRevision preparation',
+  'Select the agreed setup only. Never enter guest details.',
+);
+form(
+  'StartCleaning',
+  'Start cleaning',
+  'Reservations',
+  'cleaner',
+  'room version',
+  'Only the assigned cleaner may start a vacant room.',
+);
+form(
+  'ReleaseRoom',
+  'Approve inspected room',
+  'Reservations',
+  'inspector',
+  'room version',
+  'A different inspector must confirm the current inspection. Maintenance restrictions still apply.',
+);
+form(
   'Assign',
   'Assign room cleaning',
   'Reservations',
@@ -464,6 +488,14 @@ const choices: Record<string, string[]> = {
   leave: ['Annual', 'Medical', 'Parental', 'Unpaid', 'Other'],
   direction: ['Receipt', 'Refund'],
   account: ['Cash', 'Bank'],
+  preparation: [
+    'Standard',
+    'Step-free route',
+    'Shower chair',
+    'Clear wheelchair space',
+    'Visual alerts',
+    'Step-free route and shower chair',
+  ],
   outcome: ['Released', 'Rework'],
 };
 export { choices };
