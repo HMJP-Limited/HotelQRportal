@@ -1,3 +1,4 @@
+import { timeQueue } from './workforce-controls.js';
 import { coverage } from './workforce-controls.js';
 import { fileReview } from './workforce-controls.js';
 import { filingControl } from './compliance.js';
@@ -1172,6 +1173,13 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+
+    if (hr && policy?.timekeeping === 'Enabled' && enabled('Roster planner'))
+      sheets.push({
+        area: 'Attendance',
+        title: 'Completed shifts · follow-up queue',
+        rows: timeQueue(rows, hotel.now).filter((d) => !['Certified', 'Excused'].includes(d.next)),
+      });
 
     if (hr && policy?.timekeeping === 'Enabled' && enabled('Roster planner'))
       sheets.push({
@@ -2920,12 +2928,12 @@ export async function workforce(
     permit(policy?.timekeeping === 'Enabled' && enabled('Roster planner'));
     unique('dutyRef');
     unique('reference');
-    const duty = attendanceReview(rows, hotel.today).find((d) => d.duty === v.dutyRef);
+    const duty = timeQueue(rows, hotel.now).find((d) => d.duty === v.dutyRef);
     requireThat(
       duty &&
-        ['Matched', 'Review hours'].includes(duty.issue) &&
+        ['Certify', 'Check hours'].includes(duty.next) &&
         v.day <= hotel.today &&
-        v.day >= duty.scheduled.slice(0, 10),
+        v.day >= duty.end.slice(0, 10),
       'Confirm one approved interval at this outlet first',
     );
   }

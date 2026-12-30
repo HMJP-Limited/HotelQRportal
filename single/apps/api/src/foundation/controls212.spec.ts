@@ -35,3 +35,26 @@ it('counts distinct starts for targets and carries overnight coverage forward', 
     hourlyFromMidnight: expect.stringMatching(/^1 1 0/),
   });
 });
+import { timeQueue } from './workforce-controls.js';
+
+it('queues a completed shift immediately and rejects a shared interval', () => {
+  const d = {
+    arrival: today + 'T08:00',
+    departure: today + 'T12:00',
+    breakMinutes: '0',
+    outlet: 'a',
+    employee: 'a',
+    reference: '1',
+  };
+  const items = [r('Duty', d), r('Time', { ...d, departure: today + 'T16:00' })];
+  expect(timeQueue(items, today + 'T12:00')[0].minutesDifference).toBe('240');
+  expect(
+    timeQueue(
+      [
+        ...items,
+        r('Duty', { ...d, arrival: d.departure, departure: today + 'T16:00', reference: '2' }),
+      ],
+      today + 'T17:00',
+    ).every((t) => t.issue === 'Ambiguous'),
+  ).toBe(true);
+});

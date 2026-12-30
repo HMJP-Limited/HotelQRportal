@@ -80,3 +80,60 @@ export function coverage(rows: Entry[], from: string, through: string, outlet?: 
   }
   return result.sort((a, b) => a.day.localeCompare(b.day));
 }
+
+import { interval } from './pay-engine.js';
+export function timeQueue(rows: Entry[], now: string): Data[] {
+  const plan = duties(rows),
+    times = rows.filter((r) => r.kind === 'Time').map((r) => r.fields);
+  const overlaps = (d: Data, t: Data) =>
+    d.employee === t.employee &&
+    d.outlet === t.outlet &&
+    t.arrival < d.departure &&
+    d.arrival < t.departure;
+  return plan
+    .filter((d) => d.departure <= now)
+    .map((d) => {
+      const matches = times.filter((t) => overlaps(d, t)),
+        t = matches[0];
+      const issue = !t
+        ? 'Missing'
+        : matches.length !== 1 || plan.filter((other) => overlaps(other, t)).length !== 1
+          ? 'Ambiguous'
+          : t.arrival !== d.arrival ||
+              t.departure !== d.departure ||
+              +t.breakMinutes !== +d.breakMinutes
+            ? 'Variance'
+            : 'Matched';
+      const status =
+        rows.find((r) => r.kind === 'AttendanceCase' && r.fields.dutyRef === d.reference)?.fields
+          .disposition || '';
+      const signed = rows.some(
+        (r) => r.kind === 'AttendanceCheck' && r.fields.dutyRef === d.reference,
+      );
+      return {
+        duty: d.reference,
+        staff: rows.find((r) => r.id === d.employee)?.fields.number || '—',
+        outlet: d.outlet,
+        end: d.departure,
+        issue,
+        minutesDifference:
+          !t || issue === 'Ambiguous' ? '—' : String(interval(t).minutes - interval(d).minutes),
+        status: status || '—',
+        next:
+          issue === 'Ambiguous'
+            ? 'Separate intervals'
+            : issue === 'Missing'
+              ? status === 'Excused'
+                ? 'Excused'
+                : 'Check absence'
+              : ['Investigating', 'Correction required'].includes(status)
+                ? 'Resolve case'
+                : signed
+                  ? 'Certified'
+                  : issue === 'Variance'
+                    ? 'Check hours'
+                    : 'Certify',
+      };
+    })
+    .sort((a, b) => a.end.localeCompare(b.end));
+}
