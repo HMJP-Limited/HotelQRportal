@@ -1060,6 +1060,22 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+if(desk||admin){
+ const windows=await tx.$queryRaw<Data[]>`select gateway,case when paused then 'Paused' when earliest>now() then 'Scheduled' else 'Policy controlled' end as dispatch,to_char(earliest at time zone 'UTC','YYYY-MM-DD HH24:MI') as "earliestUTC" from payroll_window where property_id=${p}`
+ sheets.push({area:admin?'QR Admin':'Settlement',title:'Dispatch windows · queued instructions',rows:windows})
+ if(desk){
+ const queue=await tx.$queryRaw<{gateway:string;sealed:string;status:string;monitor:string;checks:string;reference:string;due:string}[]>`select gateway,sealed,status,monitor,checks::text,reference,to_char(due at time zone 'UTC','YYYY-MM-DD HH24:MI') due from payroll_dispatch where property_id=${p} order by updated desc`
+ const totals=new Map<string,{gateway:string;status:string;count:number;value:number}>()
+ for(const r of queue){
+ const status=r.monitor==='normal'?r.status:r.monitor
+ const key=r.gateway+'/'+status
+ const t=totals.get(key)??{gateway:r.gateway,status,count:0,value:0}
+ t.value+=(JSON.parse(crypto.decrypt(r.sealed)) as Instruction).minor;t.count++;totals.set(key,t)
+ }
+ sheets.push({area:'Settlement',title:'Treasury · all transfer instructions by outcome',rows:[...totals.values()].map(t=>({gateway:t.gateway,status:t.status,count:String(t.count),amountNGN:money(t.value)}))},{area:'Settlement',title:'Pending instructions and investigations',rows:queue.filter(r=>r.monitor!=='normal'||!['cleared','rejected'].includes(r.status)).map(({gateway,status,reference,checks,due,monitor})=>({gateway,reference,status,checks,monitor,nextUTC:due,action:status==='queued'?'Verify dispatch window':'Query original reference'}))})
+ }
+}
+
     sheets.push(...centre(rows,reconciled,hotel.today,{admin,hr,pay,review,treasury,team:team.map(e=>e.id),me:rights.self?me?.id:undefined,now:hotel.now,lead:admin||has('director')||has('accountant')}))
     if (enabled('Executive intelligence'))
       sheets.push(
@@ -2456,8 +2472,13 @@ if(k==='FilingStage'){
  const receipt=rows.find(x=>x.kind==='PortalReceipt'&&x.fields.calendar===v.calendar)?.fields
  unique('reference')
  requireThat(rows.some(x=>x.kind==='Calendar'&&x.id===v.calendar)&&v.day<=hotel.today&&flow[last].includes(v.filingStep)&&!same.some(s=>s.calendar===v.calendar&&s.day>v.day),'Check calendar and filing sequence')
- if(v.filingStep==='Acknowledged')requireThat(receipt&&receipt.response!=='Rejected','Attach accepted portal evidence first')
+ if(v.filingStep==='Acknowledged')requireThat(receipt&&receipt.response==='Accepted','Attach accepted portal evidence first')
  if(['Verified','Closed'].includes(v.filingStep))requireThat(rows.some(x=>x.kind==='Filing'&&x.fields.calendar===v.calendar),'Verify independent evidence first')
+}
+
+if(k==='TransferWindow'){
+ unique('reference')
+ if(deciding)await tx.$executeRaw`insert into payroll_window(property_id,gateway,paused,earliest) select ${p},${v.gateway},${v.activation==='Paused'},${v.arrival}::timestamp at time zone "timeZone" from properties where id=${p} on conflict(property_id,gateway) do update set paused=excluded.paused,earliest=excluded.earliest`
 }
   if (v.login || v.supervisor)
     for (const id of [v.login, v.supervisor].filter(Boolean))

@@ -45,7 +45,7 @@ export class PayrollDispatcher {
     if (!process.env.LADYLYNX_PAYOUTS) return;
     const [r] = await this.db.$queryRaw<
       Lease[]
-    >`with picked as (select reference,status prior from payroll_dispatch where due<=now() and status in ('queued','checking','attention') order by due for update skip locked limit 1)
+    >`with picked as (select reference,status prior from payroll_dispatch d where due<=now() and status in ('queued','checking','attention') and (status<>'queued' or not exists(select 1 from payroll_window w where w.property_id=d.property_id and w.gateway=d.gateway and (w.paused or w.earliest>now()))) order by due for update skip locked limit 1)
  update payroll_dispatch t set status='checking',checks=checks+1,due=now()+interval '2 minutes',updated=now() from picked where picked.reference=t.reference returning t.*,picked.prior`;
     if (!r) {
       const [prior] = await this.db.$queryRaw<

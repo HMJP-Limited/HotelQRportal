@@ -966,6 +966,11 @@ it('separates employee records, approvals, previews, provider totals and self-se
         },
       });
     };
+    const windowFields={gateway,arrival:'2026-01-01T08:00',activation:'Paused',reference:'hold-01'};
+    await submit(admin,manager,'TransferWindow',windowFields);
+    await service.tick(mock);
+    expect(await db.$queryRaw`select status from payroll_dispatch where property_id=${propertyId}`).toEqual([{status:'queued'}]);
+    await submit(admin,manager,'TransferWindow',{...windowFields,activation:'Live',reference:'resume-02'});
     await service.tick(mock);
     await db.$executeRaw`update payroll_dispatch set due=now() where property_id=${propertyId}`;
     await Promise.all([service.tick(mock), service.tick(mock)]);
