@@ -1,4 +1,4 @@
-import { attendanceLab } from './rehearsal.js';
+import { sandbox, attendanceLab } from './rehearsal.js';
 import { readiness } from './workforce-readiness.js';
 import { acceptance } from './workforce-launch.js';
 import { controlExceptions } from './workforce-launch.js';
@@ -993,6 +993,11 @@ export async function workforce(
     permit(allowed('ClockModel'));
     await audit('Synthetic device checks');
     return { results: attendanceLab(input.fields) };
+  }
+  if (input?.kind === 'PayrollLab') {
+    permit((enabled('Pay estimates') && pay && allowed('Run')) || allowed('ClockModel'));
+    await audit('Isolated synthetic payroll');
+    return { results: sandbox(input.fields) };
   }
   if (input?.kind === 'Estimate') {
     permit(enabled('Pay estimates') && pay && allowed('Run'));
