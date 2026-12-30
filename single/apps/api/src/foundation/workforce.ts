@@ -1,3 +1,4 @@
+import { assurance } from './workforce-audit.js';
 import { dispatchScenarios } from './workforce-audit.js';
 import { dispatchPriority } from './workforce-audit.js';
 import { filingVersions } from './workforce-audit.js';
@@ -1466,6 +1467,12 @@ export async function workforce(
         area: 'Settlement',
         title: 'Dispatch escalation rehearsal · no money sent',
         rows: dispatchScenarios(),
+      });
+    if (admin)
+      sheets.push({
+        area: 'QR Admin',
+        title: 'Recovery controls · evidence and ownership',
+        rows: assurance(rows, hotel.today),
       });
     if (hr && enabled('Personnel files'))
       sheets.push({

@@ -373,7 +373,7 @@ export function acceptance(rows: Entry[], today: string): Data[] {
       checked: f?.day ?? '—',
       expires: f?.verifiedThrough ?? '—',
       next:
-        f?.milestoneStatus === 'Completed' && f.verifiedThrough >= today
+        f?.milestoneStatus === 'Completed' && f.day <= today && f.verifiedThrough >= today
           ? 'Complete'
           : 'Needs evidence',
     };

@@ -459,3 +459,19 @@ export function dispatchScenarios(): Data[] {
     next: recoveryAction(status, 'normal', 1),
   }));
 }
+export function assurance(rows: Entry[], today: string): Data[] {
+  const trials = acceptance(rows, today).filter((x) =>
+    ['Backup restore', 'QR Admin recovery'].includes(x.test),
+  );
+  return trials.map((t) => ({
+    ...t,
+    control:
+      t.owner === 'Unassigned'
+        ? 'Assign independent reviewer'
+        : trials.some((x) => t !== x && x.owner === t.owner)
+          ? 'Check independent oversight'
+          : t.next === 'Complete'
+            ? 'Review evidence at renewal'
+            : 'Run isolated rehearsal',
+  }));
+}

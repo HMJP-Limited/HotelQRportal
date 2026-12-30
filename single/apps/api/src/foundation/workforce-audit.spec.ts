@@ -177,3 +177,22 @@ it('requires independent evidence for closed filings', () =>
 
 it('escalates a missed status poll without authorising replacement', () =>
   expect(audit.dispatchScenarios()[1].action).toContain('Overdue'));
+
+it('excludes future recovery attestations', () => {
+  expect(
+    audit
+      .assurance(
+        [
+          row('Acceptance', {
+            trialArea: 'Backup restore',
+            owner: 'A',
+            milestoneStatus: 'Completed',
+            day: '2027-01-02',
+            verifiedThrough: '2027-06-01',
+          }),
+        ],
+        '2026-12-30',
+      )
+      .find((x) => x.test === 'Backup restore')?.next,
+  ).toBe('Needs evidence');
+});
