@@ -1434,6 +1434,35 @@ it('runs an inspected registered stay, deposit refund, one room posting, indepen
     },
   });
   expect((await get(desk)).folios[0]).toMatchObject({ blocked: false, due: 8500 });
+  await db.$executeRaw`insert into hotel_controls(property_id,id,kind,code,data,author) values(${p},${uuid()},'GuestPolicy','checkout',jsonb_build_object('json','{"restricted":true,"prepaidOnly":false}'::text),${admin.id})`;
+  await expect(
+    post(finance, 'Departure', { booking, account: 'Cash', reference: 'OUT001', total: '85' }),
+  ).rejects.toMatchObject({ status: 403 });
+  await db.$executeRaw`insert into staff_page_grants(assignment_id,property_id,user_id,role,tasks) select id,${p},${finance.id},role,array['reception.ledger.checkout'] from role_assignments where "userId"=${finance.id} and "propertyId"=${p}`;
+  const late = await db.order.create({
+    data: {
+      propertyId: p,
+      outletId: outlet,
+      number: uuid(),
+      roomId: room,
+      paymentMethod: 'cash_on_delivery',
+      status: 'placed',
+      subtotalMinor: 100,
+      totalMinor: 100,
+      taxMinor: 0,
+      serviceChargeMinor: 0,
+    },
+  });
+  const checkout = { booking, account: 'Cash', reference: 'OUT001', total: '85' };
+  await expect(post(finance, 'Departure', checkout)).rejects.toThrow(/late orders/);
+  await db.order.update({ where: { id: late.id }, data: { status: 'cancelled' } });
+  const first = await post(finance, 'Departure', checkout);
+  await expect(post(finance, 'Departure', checkout)).rejects.toThrow(/Final review/);
+  await expect(
+    db.pmsPosting.updateMany({ where: { orderId: bill.id }, data: { amountMinor: 2600 } }),
+  ).rejects.toThrow(/final review/);
+  await post(admin, 'Reject', { ticket: first });
+  await db.order.update({ where: { id: late.id }, data: { status: 'cancelled' } });
   const ticket = await post(finance, 'Departure', {
     booking,
     account: 'Cash',
@@ -1442,6 +1471,9 @@ it('runs an inspected registered stay, deposit refund, one room posting, indepen
   });
   await expect(post(finance, 'Approve', { ticket })).rejects.toMatchObject({ status: 403 });
   await post(admin, 'Approve', { ticket });
+  expect(
+    await db.$queryRaw`select w.state from checkout_events e join hotel_room_work w using(property_id,room) join room_stays s on s.id=e.segment and s."checkedOutAt"=e.departed where e.booking=${booking}`,
+  ).toEqual([{ state: 'Rework' }]);
   expect(
     await db.$queryRaw`select kind,amount::int value,parent is not null linked from folio_entries where property_id=${p} and booking=${booking} order by id`,
   ).toEqual([
@@ -2560,6 +2592,14 @@ it('shared diary applies hotel time and turnover to walk-ins, later overnight sa
   const b = await hold(2, 3);
   await confirm(b);
   await expect(walk(at(1, '13:00'))).rejects.toMatchObject({ status: 409 });
+  await expect(service.checkout(room, owner)).rejects.toThrow(/statement/);
+  await folios.saveStatement(stay.id, owner, {
+    revision: 0,
+    accommodation: 0,
+    paid: 0,
+    other: 0,
+    currency: 'NGN',
+  });
   await service.checkout(room, owner);
   expect(
     (await db.roomStay.findUniqueOrThrow({ where: { id: stay.id } })).checkedOutAt,

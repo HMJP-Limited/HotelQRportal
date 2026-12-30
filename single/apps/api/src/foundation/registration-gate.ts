@@ -17,6 +17,8 @@ const profile = z.strictObject({
   services: z.array(z.enum(['lodging', 'extras', 'outlets'])).min(1),
 });
 export const defaults = {
+  checkout: { prepaidOnly: false, restricted: false },
+  documents: { enabled: false, invoice: false, copies: false },
   debtors: { enabled: false, profiles: [] as z.infer<typeof profile>[] },
   fiscal: { prefix: 'HQ', evidence: '', effective: '', track: true },
   receipts: {
@@ -67,6 +69,8 @@ export const defaults = {
   'authority-requests': { copies: false, recipients: [] as string[] },
 };
 export const policies = {
+  checkout: z.strictObject({ prepaidOnly: z.boolean(), restricted: z.boolean() }),
+  documents: z.strictObject({ enabled: z.boolean(), invoice: z.boolean(), copies: z.boolean() }),
   debtors: z
     .strictObject({ enabled: z.boolean(), profiles: z.array(profile).max(500) })
     .refine(

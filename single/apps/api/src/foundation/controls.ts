@@ -1,3 +1,5 @@
+import { reviewDeparture } from './desk.js';
+import { allowPosting, checkoutRight } from '../foundation/checkout.js';
 import { rule } from './registration-gate.js';
 import { pilotChecks } from './deployment-health.js';
 import { deskFolios, night } from './desk.js';
@@ -167,6 +169,11 @@ export async function command(c: Ctx, request: Input) {
             ? 'Endorsed'
             : 'Approved';
     if (k === 'Approve') {
+      if (t.kind === 'Departure') {
+        await checkoutRight(tx, p, t.author);
+        await checkoutRight(tx, p, who, true);
+        if (t.endorser) await checkoutRight(tx, p, t.endorser, true);
+      }
       requireThat(
         qualified(c, t.author, t.kind),
         'The submitter no longer has access. Reject and resubmit with an authorised employee.',
@@ -199,6 +206,7 @@ export async function command(c: Ctx, request: Input) {
   } else {
     const f = validate(c, k, v);
     if (k === 'Deposit') {
+      await allowPosting(tx, p, v.booking);
       if (rule(c, 'receipts').enabled)
         requireThat(v.direction === 'Refund', 'Use the guest folio to request payment.');
       const booking = (await bookings(c)).find((b) => b.id === v.booking);
@@ -261,6 +269,15 @@ export async function command(c: Ctx, request: Input) {
           ),
           'Assign a property accountant as submitter or independent reviewer',
         );
+      }
+      if (k === 'Departure') {
+        await checkoutRight(tx, p, who);
+        await allowPosting(tx, p, v.booking);
+        const [stay] = await tx.$queryRaw<
+          { room: string; deposit: number }[]
+        >`select room,deposit::int from hotel_bookings where property_id=${p} and id=${v.booking}`;
+        requireThat(stay, 'Select an active stay.');
+        await reviewDeparture(c, v, stay.deposit, stay.room);
       }
       const rules = {
         ...(snapshot && { period: snapshot.document, snapshot: snapshot.fingerprint }),

@@ -3,6 +3,11 @@ import { guestPages, extras, guestLabels, type GuestPage } from '@hotelqr/contra
 import { ownerApi } from '../api.js';
 import './booking-inventory.css';
 const labels: Record<string, string> = {
+  prepaidOnly:
+    'Require verified receipts or approved credit before review, even when reception payment controls are off',
+  restricted:
+    'Require checkout and review task grants in addition to existing duties for non-admins',
+  invoice: 'Allow guest invoices for fully settled personal stays after fiscal review',
   prefix: 'Company invoice and credit note prefix (2–8 uppercase letters)',
   evidence: 'Approved fiscal policy reference',
   track: 'Require fiscal acknowledgement tracking',
@@ -304,7 +309,9 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
             </fieldset>
           ) : (
             <label key={k}>
-              {labels[k]}
+              {page === 'documents' && k === 'copies'
+                ? 'Permit marked copies with identity verification'
+                : labels[k]}
               {['idTypes', 'recipients'].includes(k) ? ' · separate with commas' : ''}
               {typeof v === 'boolean' ? (
                 <input type="checkbox" checked={v} onChange={(e) => change(k, e.target.checked)} />

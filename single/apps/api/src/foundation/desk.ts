@@ -1,3 +1,4 @@
+import { checkoutOrders, dirtyRoom } from '../foundation/checkout.js';
 import { openCredit, billCompanies } from './company-credit.js';
 import { allocate, lodging, append } from './folio-ledger.js';
 import { bookings } from './booking-lifecycle.js';
@@ -79,10 +80,10 @@ export async function deskFolios(c: Pick<Ctx, 'tx' | 'p' | 'currency'>, id?: str
     };
   });
 }
-export async function depart(c: Ctx, v: Data, deposit: number, room: string) {
+export async function reviewDeparture(c: Ctx, v: Data, deposit: number, room: string) {
   const { tx, p } = c;
   await tx.$queryRaw`select id from rooms where id=${room} and "propertyId"=${p} for update`;
-  await tx.$queryRaw`select id from room_stays where coalesce("folioGroupId",id)=${v.booking} order by id for update`;
+  await checkoutOrders(tx, p, v.booking);
   const [f] = await deskFolios(c, v.booking);
   requireThat(
     f &&
@@ -90,7 +91,7 @@ export async function depart(c: Ctx, v: Data, deposit: number, room: string) {
       f.room === room &&
       deposit === f.base.paid &&
       f.total <= 2147483647 &&
-      (!rule(c, 'receipts').enabled || f.due === 0) &&
+      ((!rule(c, 'receipts').enabled && !rule(c, 'checkout').prepaidOnly) || f.due === 0) &&
       f.due === amount(v.total),
     'Check the current folio, posting status, verified payment and exact balance.',
   );
@@ -103,6 +104,11 @@ export async function depart(c: Ctx, v: Data, deposit: number, room: string) {
     f.due >= 0 && !f.holds.some((h) => h.state === 'reserved'),
     'Complete company credit review before checkout.',
   );
+  return { b, f };
+}
+export async function depart(c: Ctx, v: Data, deposit: number, room: string) {
+  const { tx, p } = c;
+  const { b, f } = await reviewDeparture(c, v, deposit, room);
   const invoices = await billCompanies(c, b, f.holds, {
     lodging: f.base.accommodation,
     extras: f.base.other,
@@ -126,9 +132,10 @@ export async function depart(c: Ctx, v: Data, deposit: number, room: string) {
   await post('/advance', 'Guest advances', 'Room receivables', deposit);
   await post('/payment', v.account, 'Room receivables', f.due);
   await tx.$executeRaw`update guest_register set departed=now(),role=case when role='Visitor' then 'Exited' else role end where property_id=${p} and booking=${v.booking} and departed is null`;
+  const at = new Date();
   await tx.roomStay.update({
     where: { id: f.segment },
-    data: { checkedOutAt: new Date(), canCharge: false },
+    data: { checkedOutAt: at, canCharge: false },
   });
   await tx.roomStay.update({
     where: { id: v.booking },
@@ -138,7 +145,18 @@ export async function depart(c: Ctx, v: Data, deposit: number, room: string) {
   });
   await tx.$executeRaw`update hotel_bookings set deposit=0 where property_id=${p} and id=${v.booking}`;
   await tx.$executeRaw`delete from hotel_nights where property_id=${p} and booking=${v.booking} and night>=${c.today}::date`;
-  await tx.$executeRaw`update hotel_room_work set state='Rework',version=version+1,updated=now() where property_id=${p} and room=${room}`;
+  const payments =
+    await tx.$queryRaw`select coalesce(a.result->>'method',e.kind) as kind,e.amount::int amount,e.service_day::text as "day" from folio_entries e left join folio_actions a on a.property_id=e.property_id and a.booking=e.booking and e.source='reservation/'||lower(a.result->>'receipt') where e.property_id=${p} and e.booking=${b.id} and e.kind in ('advance','refund','import','settle') order by e.id`;
+  await dirtyRoom(tx, p, b.id, room, f.segment, c.who, at, {
+    reference: f.reference,
+    number: f.number,
+    arrival: b.arrival,
+    base: f.base,
+    charges: f.charges,
+    total: f.total,
+    company: f.company,
+    payments,
+  });
   return {
     invoices,
     booking: v.booking,

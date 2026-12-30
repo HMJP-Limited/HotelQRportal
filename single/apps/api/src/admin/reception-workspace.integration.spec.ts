@@ -1200,7 +1200,7 @@ it('does not create a header after failed conversion and does not print a key fo
 });
 
 import { changeInput } from './residence.js';
-import { deskFolios } from '../foundation/desk.js';
+import { night, deskFolios } from '../foundation/desk.js';
 async function changing(threshold = 500000) {
   const f = await admissionFixture();
   const { p, owner, booking, desk, register, admit, run, preview, policy } = f;
@@ -1505,7 +1505,7 @@ import { vi } from 'vitest';
 import { reservations } from '../foundation/rooms.js';
 import { enqueue, incident } from '../payment/paystack-inbox.js';
 import type { CollectionsService } from '../payment/collections.service.js';
-async function receiptFixture(overrides: object = {}) {
+async function receiptFixture(overrides: object = {}, limit = 250) {
   const f = await ledgerFixture(overrides);
   const { p, booking, policy, member, owner, list, call } = f;
   await db.$executeRaw`update hotel_bookings set deposit=0 where id=${booking}`;
@@ -1516,7 +1516,7 @@ async function receiptFixture(overrides: object = {}) {
     transfer: true,
     paystack: true,
     merchant: 'TD-01',
-    limit: 250,
+    limit,
     validMinutes: 15,
     remindMinutes: 5,
   });
@@ -1962,4 +1962,95 @@ it('serialises the same remaining company limit across distinct occupied folios 
   expect(
     await db.$queryRaw`select amount from reception_credit where property_id=${p} and state='reserved'`,
   ).toEqual([{ amount: 20000 }]);
+});
+it('settles NGN 98,000 including a prior shift advance, preserves current collections and serialises guest copies', async () => {
+  const {
+    claim,
+    call,
+    supervisor,
+    owner,
+    desk,
+    p,
+    booking,
+    list,
+    register,
+    preview,
+    run,
+    admit,
+    legacy,
+    policy,
+  } = await receiptFixture({}, 100000);
+  await db.$executeRaw`update hotel_bookings set nightly=4900000 where id=${booking}`;
+  const bank = async (reference: string, total: string) => {
+    const q = await claim('transfer', reference, total);
+    await call(
+      {
+        ...q,
+        id: uuid(),
+        op: 'verify',
+        currency: 'NGN',
+        merchant: 'TD-01',
+        reference,
+        total,
+        evidence: 'BANK-1',
+      },
+      supervisor,
+    );
+  };
+  await bank('ADV-01', '30000');
+  // Move only the fixture posting to the previous shift's business date.
+  expect(
+    await db.$executeRaw`update store_postings set created=created-interval '1 day' where property_id=${p} and event='reservation/adv-01'`,
+  ).toBe(1);
+  const cash = await claim('cash', 'CASH-01', '18000');
+  const approval = uuid();
+  await call({ ...cash, id: approval, op: 'approveCash' }, supervisor);
+  await call({ ...cash, id: uuid(), op: 'collectCash', approval }, supervisor);
+  await bank('TX-02', '50000');
+  expect(await list()).toMatchObject({ paid: 9800000, due: 0 });
+  await register();
+  await run(admit((await preview()).options[0]));
+  const read = () =>
+    db.$transaction(async (tx) => {
+      const c = await context(tx, p, owner);
+      return night(c, c.today);
+    });
+  const issue = {
+    op: 'issue' as const,
+    booking,
+    kind: 'Receipt' as const,
+    serial: 1,
+    paper: '58mm' as const,
+  };
+  await expect(registerDesk.finalDocuments(owner, p, issue)).rejects.toThrow();
+  await legacy('Departure', { total: '0' });
+  const report = await read();
+  expect(report).toMatchObject({
+    cash: 1800000,
+    bank: 5000000,
+    room: 9800000,
+    receivable: 0,
+    advances: -3000000,
+  });
+  await expect(registerDesk.finalDocuments(owner, p, issue)).rejects.toThrow();
+  await policy('documents', { enabled: true, copies: true, invoice: true });
+  await expect(registerDesk.finalDocuments(desk, p, issue)).rejects.toThrow();
+  for (const [kind, paper] of [
+    ['Folio', 'a4'],
+    ['Invoice', '80mm'],
+    ['Receipt', '58mm'],
+  ] as const) {
+    const doc = await registerDesk.finalDocuments(owner, p, { ...issue, kind, paper });
+    expect(Buffer.from(doc.pdf!, 'base64').subarray(0, 4).toString()).toBe('%PDF');
+  }
+  await expect(registerDesk.finalDocuments(owner, p, issue)).rejects.toThrow();
+  const copy = { ...issue, serial: 2, paper: 'a4' as const };
+  await expect(registerDesk.finalDocuments(owner, p, copy, 'bad')).rejects.toThrow();
+  const results = await Promise.allSettled(
+    [1, 2].map(() => registerDesk.finalDocuments(owner, p, copy, 'verified')),
+  );
+  expect(results.filter((r) => r.status === 'fulfilled')).toMatchObject([
+    { value: { title: 'COPY 1 · Guest Receipt' } },
+  ]);
+  expect((await read()).key).toBe(report.key);
 });

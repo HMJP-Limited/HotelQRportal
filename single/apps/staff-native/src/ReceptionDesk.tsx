@@ -1,3 +1,4 @@
+import {useCheckout,type CheckoutProps} from '../../staff/src/lib/use-checkout'
 import {useFolio,type FolioProps} from '../../staff/src/lib/use-folio'
 import {useResidence,type ResidenceProps} from '../../staff/src/lib/use-residence'
 import {useStayDocuments,type IssueProps} from '../../staff/src/lib/use-stay-documents'
@@ -181,11 +182,15 @@ export function ReceptionDeskScreen({
         {retry}
       </View>
       {data.layout && data.manage && continuity}
-      {data.layout&&online&&b&&['In house','Confirmed'].includes(b.state)&&<GuestFolio key={client.user.id+o.propertyId+b.id} booking={b.id} reference={b.reference} uuid={randomUUID} send={body=>client.api('/staff/reception/folio/'+o.propertyId,body,'POST')}/>}
-      {data.layout&&data.manage&&b?.state==='In house'&&<Residence key={client.user.id+o.propertyId+b.id} booking={b.id} reference={b.reference} refresh={()=>bump(v=>v+1)} uuid={randomUUID} send={body=>client.api('/staff/reception/residence/'+o.propertyId,body,'POST')}/>}
-      {data.layout&&data.manage&&b?.state==='In house'&&<StayDocuments key={client.user.id+o.propertyId+b.id} booking={b.id} reference={b.reference} uuid={randomUUID} send={body=>client.api('/staff/reception/stay-documents/'+o.propertyId,body,'POST')}/>}
-      {data.layout && data.manage && b && ["Held","Confirmed"].includes(b.state) && <Admission key={client.user.id+o.propertyId+b.id+b.state} reference={b.reference} booking={b.id} today={data.today} uuid={randomUUID} refresh={()=>bump(v=>v+1)} send={body=>client.api("/staff/reception/admission/"+o.propertyId,body,"POST")}/>}
-      {data.layout && data.manage && b && <GuestRegister key={client.user.id+o.propertyId+b.id} selecting={selecting} booking={b.id} send={body=>client.api("/staff/reception/register/"+o.propertyId,body,"POST")}/>}
+      {data.layout&&online&&b?.state==='Departed'&&<Checkout key={'Checkout:' + client.user.id+o.propertyId+b.id} booking={b.id} reference={b.reference} send={body=>client.api('/staff/reception/checkout-documents/'+o.propertyId,body,'POST')} save={async pdf=>{
+ const file=new File(Paths.cache,randomUUID()+'.pdf')
+ try{file.create();file.write(pdf,{encoding:'base64'});await systemPrint(file.uri);return 'Issue recorded. Confirm printer output.'}finally{if(file.exists)file.delete()}
+ }}/>}
+      {data.layout&&online&&b&&['In house','Confirmed'].includes(b.state)&&<GuestFolio key={'GuestFolio:' + client.user.id+o.propertyId+b.id} booking={b.id} reference={b.reference} uuid={randomUUID} send={body=>client.api('/staff/reception/folio/'+o.propertyId,body,'POST')}/>}
+      {data.layout&&data.manage&&b?.state==='In house'&&<Residence key={'Residence:' + client.user.id+o.propertyId+b.id} booking={b.id} reference={b.reference} refresh={()=>bump(v=>v+1)} uuid={randomUUID} send={body=>client.api('/staff/reception/residence/'+o.propertyId,body,'POST')}/>}
+      {data.layout&&data.manage&&b?.state==='In house'&&<StayDocuments key={'StayDocuments:' + client.user.id+o.propertyId+b.id} booking={b.id} reference={b.reference} uuid={randomUUID} send={body=>client.api('/staff/reception/stay-documents/'+o.propertyId,body,'POST')}/>}
+      {data.layout && data.manage && b && ["Held","Confirmed"].includes(b.state) && <Admission key={'Admission:' + client.user.id+o.propertyId+b.id+b.state} reference={b.reference} booking={b.id} today={data.today} uuid={randomUUID} refresh={()=>bump(v=>v+1)} send={body=>client.api("/staff/reception/admission/"+o.propertyId,body,"POST")}/>}
+      {data.layout && data.manage && b && <GuestRegister key={'GuestRegister:' + client.user.id+o.propertyId+b.id} selecting={selecting} booking={b.id} send={body=>client.api("/staff/reception/register/"+o.propertyId,body,"POST")}/>}
       {data.layout && data.manage && quote ? (
         <BookingPreview
           {...quote}
@@ -491,4 +496,9 @@ return <View style={s.card}>{controls.map((c,i)=>c.run?<Button key={i} light tit
 
 function GuestFolio(props:FolioProps){const controls=useFolio(props)
 return <View style={s.card}>{controls.map((c,i)=>c.run?<Button key={i} light title={c.label} onPress={c.run}/>:c.set?<Field key={i} label={c.label} value={c.value} onChangeText={c.set}/>:<Text key={i}>{c.label}</Text>)}</View>
+}
+
+function Checkout(props:CheckoutProps){
+ const {buttons,busy,message}=useCheckout(props)
+ return <View style={s.card}>{!busy&&buttons.map(b=><Button key={b.label} light title={b.label} onPress={b.run}/>)}<Text>{busy?'Preparing documents…':message}</Text></View>
 }

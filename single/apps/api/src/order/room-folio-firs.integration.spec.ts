@@ -820,6 +820,44 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
   });
 
   it('invalidates room-charge verification immediately after checkout', async () => {
+    await expect(roomCharges.checkout(roomId, staff())).rejects.toMatchObject({ status: 409 });
+    for (const status of ['accepted', 'preparing', 'ready', 'out_for_delivery', 'delivered'])
+      await orders.transitionStatus(blockedOrderId, status, 'staff', staff().id);
+    await expect(roomCharges.checkout(roomId, staff())).rejects.toThrow(/late orders/);
+    await prisma.order.updateMany({
+      where: { roomId, paymentMethod: 'cash_on_delivery', status: 'placed' },
+      data: { status: 'cancelled' },
+    });
+    const meal = await prisma.order.findFirstOrThrow({
+      where: { roomId, paymentMethod: 'cash_on_delivery', status: 'completed' },
+    });
+    await prisma.payment.create({
+      data: {
+        id: randomUUID(),
+        orderId: meal.id,
+        method: 'pos',
+        provider: 'test',
+        amountMinor: meal.totalMinor,
+        status: 'captured',
+        idempotencyKey: randomUUID(),
+      },
+    });
+    await expect(roomCharges.checkout(roomId, staff())).rejects.toThrow(/full stay balance/);
+    const charges = await prisma.pmsPosting.aggregate({
+      where: { order: { roomStayId: stayId }, status: 'posted' },
+      _sum: { amountMinor: true },
+    });
+    await new FolioController(prisma).saveStatement(
+      stayId,
+      { ...staff(), roles: [{ role: 'front_desk', propertyId }] },
+      {
+        accommodation: 5000000,
+        other: 0,
+        paid: 5000000 + (charges._sum.amountMinor ?? 0),
+        revision: 1,
+        currency: 'NGN',
+      },
+    );
     await expect(roomCharges.checkout(roomId, staff())).resolves.toEqual({ checkedOut: true });
     const cart = await createCartItem();
 

@@ -1,3 +1,4 @@
+import { checkoutDocuments, checkoutInput } from './checkout-documents.js';
 import { CollectionsService } from '../payment/collections.service.js';
 import type { Verified } from '../payment/collection-gateway.js';
 import { rule } from '../foundation/registration-gate.js';
@@ -366,6 +367,26 @@ export class ReceptionWorkspaceController {
           message: 'Verify your identity to access protected registration controls.',
         },
       });
+  }
+  @Post('staff/reception/checkout-documents/:propertyId')
+  @Header('Cache-Control', 'private, no-store')
+  async finalDocuments(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(checkoutInput)) x: z.infer<typeof checkoutInput>,
+    @Headers('x-step-up-token') step?: string,
+  ) {
+    if (x.op === 'issue' && x.serial > 1) this.verifyRegister(step, user.id);
+    return this.db.$transaction(async (tx) => {
+      await lock(tx, p);
+      const r = (await access(tx, user)).get(p);
+      permit(r?.view && (await setting(tx, p)).layout);
+      return checkoutDocuments(
+        await context(tx, p, user),
+        x,
+        (k) => !!r && (r.admin || r.tasks.includes('reception.ledger.' + k)),
+      );
+    });
   }
   @Post('staff/reception/folio/:propertyId')
   @Header('Cache-Control', 'private, no-store')

@@ -641,3 +641,43 @@ test('issues a minimal stay document and requests a controlled duplicate', async
   await expect.poll(() => jobs.length).toBe(2);
   expect(jobs[1]).toContain('DUPLICATE');
 });
+test('downloads a marked thermal checkout copy', async ({ page }) => {
+  await fixture(page, 'front_desk');
+  const booking = '22222222-2222-4222-8222-222222222222';
+  await page.route('**/staff/reception/workspace*', (r) =>
+    r.fulfill({
+      json: {
+        layout: '08',
+        property: propertyId,
+        operator: 'Tester',
+        operatorId: 'fixture-owner',
+        properties: [{ id: propertyId, name: 'Ternopil Dew Hotel' }],
+        now: '2026-12-30T12:00:00Z',
+        today: '2026-12-30',
+        manage: true,
+        bookings: [],
+        selected: {
+          id: booking,
+          number: '102',
+          reference: 'CASE-1',
+          state: 'Departed',
+          arrival: '2026-12-30',
+          departure: '2026-12-31',
+        },
+      },
+    }),
+  );
+
+  await page.route('**/staff/reception/checkout-documents/*', (r) => {
+    const x = r.request().postDataJSON();
+    if (x.op === 'list') return r.fulfill({ json: { options: [{ kind: 'Receipt', serial: 2 }] } });
+    expect(x).toEqual({ booking, op: 'issue', kind: 'Receipt', serial: 2, paper: '58mm' });
+    return r.fulfill({ json: { pdf: 'JVBERg==' } });
+  });
+  await page.goto('/reception');
+  await page.getByText('Checkout documents · CASE-1').click();
+  await page.getByText('58MM').click();
+  const download = page.waitForEvent('download');
+  await page.getByText('Copy 1 · Receipt PDF').click();
+  expect((await download).suggestedFilename()).toMatch(/pdf$/);
+});

@@ -1,4 +1,6 @@
 export const guestPages = {
+  checkout:'Departure and settlement',
+  documents:'Checkout documents',
   debtors:'Company credit',
   fiscal:'Company invoice rules',
   receipts:'Reception payment controls',

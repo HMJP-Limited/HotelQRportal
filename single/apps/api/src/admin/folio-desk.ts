@@ -1,3 +1,4 @@
+import { allowPosting } from '../foundation/checkout.js';
 import {
   creditAction,
   creditPanel,
@@ -114,6 +115,7 @@ export async function folioDesk(
         a.importMatch ||
         f.enabled),
   );
+  if (x.op !== 'list') await allowPosting(tx, p, x.booking);
   if (credit.success)
     permit(
       debtors.enabled &&

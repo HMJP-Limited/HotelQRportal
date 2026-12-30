@@ -2,6 +2,11 @@ import { GREETING_TASKS, greetingOutletTask } from './greeting-access.js';
 /** Additive tasks. Each server handler must explicitly opt in. */
 export const STAFF_TASKS = {
   ...GREETING_TASKS,
+  'reception.ledger.checkout': ['/reception','Request or complete checkout'],
+  'reception.ledger.release': ['/reception','Review a checkout request'],
+  'reception.ledger.documents': ['/reception','Issue guest folio and receipt PDFs'],
+  'reception.ledger.invoice': ['/reception','Issue permitted guest invoices'],
+  'reception.ledger.copy': ['/reception','Reprint checkout documents'],
   'reception.ledger.view': ['/reception','Read guest folio statements'],
   'reception.ledger.match': ['/reception','Propose receipt matches'],
   'reception.ledger.review': ['/reception','Review imported advances'],

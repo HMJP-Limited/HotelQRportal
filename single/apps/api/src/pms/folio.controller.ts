@@ -129,6 +129,8 @@ export class FolioController {
       if (!stay) throw new NotFoundException('Active stay unavailable');
       const root = stay.folioGroupId ?? id;
       await tx.$queryRaw`SELECT id FROM room_stays WHERE id=${root} FOR UPDATE`;
+      if (!(await tx.roomStay.findFirst({ where: { id, checkedOutAt: null } })))
+        throw new ConflictException('Stay already closed.');
       const first = await tx.roomStay.findFirstOrThrow({
         where: { id: root, room: { propertyId: stay.room.propertyId } },
       });
@@ -181,6 +183,8 @@ export class FolioController {
           orderBy: { checkedInAt: 'asc' },
         });
         const first = stays.find((s) => s.id === root);
+        if (first?.source === 'desk_pilot')
+          throw new ConflictException('Use reception guest documents.');
         if (!first?.stayCharges)
           throw new ConflictException('Confirm the accommodation total and deposits first.');
         const amounts = stayStatement.parse(first.stayCharges);

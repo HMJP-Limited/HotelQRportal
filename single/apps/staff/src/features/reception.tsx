@@ -1,3 +1,5 @@
+import { pos } from '../desktop/bridge.js';
+import { useCheckout, type CheckoutProps } from '../lib/use-checkout.js';
 import { useFolio, type FolioProps } from '../lib/use-folio.js';
 import { useResidence, type ResidenceProps } from '../lib/use-residence.js';
 import { useStayDocuments, type IssueProps } from '../lib/use-stay-documents.js';
@@ -226,7 +228,11 @@ function Desk({
         )}
         <div>
           <b>{data.operator}</b>
-          {data.paymentAlerts?.map((notice,i)=><div role="status" key={i}>{notice}</div>)}
+          {data.paymentAlerts?.map((notice, i) => (
+            <div role="status" key={i}>
+              {notice}
+            </div>
+          ))}
           <br />
           {shiftLabel}
         </div>
@@ -240,13 +246,37 @@ function Desk({
         </button>
       </header>
       {data.layout && data.manage && continuity}
+      {visible && online && data.layout && booking?.state === 'Departed' && (
+        <Checkout
+          key={'Checkout:' + user + hotel + booking.id}
+          booking={booking.id}
+          reference={booking.reference}
+          send={(body) =>
+            api('/api/v1/staff/reception/checkout-documents/' + data.property, {
+              method: 'POST',
+              cache: 'no-store',
+              body: JSON.stringify(body),
+            })
+          }
+          save={async (pdf) => {
+            const bytes = Uint8Array.from(atob(pdf), (ch) => ch.charCodeAt(0));
+            if (pos) return pos.saveSummary(bytes.buffer, 'pdf', user, 'guest-folio');
+            const a = document.createElement('a');
+            a.download = 'guest-' + crypto.randomUUID() + '.pdf';
+            a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+            return 'Issue recorded. Confirm the downloaded PDF before handover.';
+          }}
+        />
+      )}
       {visible &&
         online &&
         data.layout &&
         booking &&
         ['In house', 'Confirmed'].includes(booking.state) && (
           <GuestFolio
-            key={user + hotel + booking.id}
+            key={'GuestFolio:' + user + hotel + booking.id}
             booking={booking.id}
             reference={booking.reference}
 
@@ -262,7 +292,7 @@ function Desk({
         )}
       {visible && online && data.layout && data.manage && booking?.state === 'In house' && (
         <Residence
-          key={user + hotel + booking.id}
+          key={'Residence:' + user + hotel + booking.id}
           booking={booking.id}
           reference={booking.reference}
           refresh={() => void state.refetch()}
@@ -278,7 +308,7 @@ function Desk({
       )}
       {visible && online && data.layout && data.manage && booking?.state === 'In house' && (
         <StayDocuments
-          key={user + hotel + booking.id}
+          key={'StayDocuments:' + user + hotel + booking.id}
           booking={booking.id}
           reference={booking.reference}
           uuid={() => crypto.randomUUID()}
@@ -298,7 +328,7 @@ function Desk({
         booking &&
         ['Held', 'Confirmed'].includes(booking.state) && (
           <Admission
-            key={user + hotel + booking.id + booking.state}
+            key={'Admission:' + user + hotel + booking.id + booking.state}
             reference={booking.reference}
             booking={booking.id}
             today={data.today}
@@ -315,7 +345,7 @@ function Desk({
         )}
       {visible && online && data.layout && data.manage && data.selected && (
         <GuestRegister
-          key={user + hotel + data.selected.id}
+          key={'GuestRegister:' + user + hotel + data.selected.id}
           booking={data.selected.id}
           send={(body) =>
             api('/api/v1/staff/reception/register/' + data.property, {
@@ -822,6 +852,20 @@ function GuestFolio(props: FolioProps) {
           <span key={i}>{c.label}</span>
         ),
       )}
+    </section>
+  );
+}
+
+function Checkout(props: CheckoutProps) {
+  const { buttons, busy, message } = useCheckout(props);
+  return (
+    <section aria-label="Checkout documents" className="rx-continuity">
+      {buttons.map((b) => (
+        <button key={b.label} disabled={busy} onClick={b.run}>
+          {b.label}
+        </button>
+      ))}
+      <p role="status">{message}</p>
     </section>
   );
 }

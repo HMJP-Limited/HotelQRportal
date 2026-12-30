@@ -13,7 +13,7 @@ import {
 import type { PrismaClient } from '@prisma/client';
 import { receiptHeader, storedBrand } from '../common/hotel-identity.js';
 
-export async function letterhead(db: PrismaClient, id: string) {
+export async function letterhead(db: Pick<PrismaClient, 'property'>, id: string) {
   const p = await db.property.findUniqueOrThrow({
     where: { id },
     select: {

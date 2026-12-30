@@ -1,3 +1,4 @@
+import { allowPosting } from '../foundation/checkout.js';
 import { lodging } from '../foundation/folio-ledger.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -49,6 +50,7 @@ export async function residence(c: Ctx, r: Rights, x: Input) {
   const can = (task: string) => r.admin || r.tasks.includes('reception.stay.' + task);
   const policy = rule(c, 'residence');
   permit(c.access.front && policy.enabled && (can('change') || can('approve')));
+  if (x.op !== 'list') await allowPosting(tx, p, x.booking);
   const prior = await tx.$queryRaw<
     {
       id: string;

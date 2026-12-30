@@ -1,3 +1,4 @@
+import { allowPosting } from '../foundation/checkout.js';
 import { allocate, recordAdvance } from './folio-ledger.js';
 import { checkWalkIn, enforceAdmission } from './admission.js';
 import { registerArrival, rule } from './registration-gate.js';
@@ -134,6 +135,7 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
       return depart(c, v, Number(booking.deposit), booking.room);
     }
     if (k === 'Deposit') {
+      await allowPosting(tx, p, v.booking);
       requireThat(['Confirmed', 'In house'].includes(booking.state), 'Confirm the booking first');
       const n = amount(v.total),
         refund = v.direction === 'Refund';

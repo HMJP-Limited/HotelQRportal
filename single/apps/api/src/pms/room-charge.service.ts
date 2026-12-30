@@ -1,4 +1,5 @@
-import { billPayments, dueOnBill } from '../finance/bill-balance.js';
+import { checkoutOrders, dirtyRoom, checkoutRight } from '../foundation/checkout.js';
+import { stayStatement } from './folio-pdf.js';
 import {
   ForbiddenException,
   ConflictException,
@@ -13,7 +14,7 @@ import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { AuditService } from '../audit/audit.service.js';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 
-import { expectedDeparture, guardDiary, saveWindow, requireInspection } from './stay-window.js';
+import { expectedDeparture, guardDiary, saveWindow } from './stay-window.js';
 @Injectable()
 export class RoomChargeService {
   constructor(
@@ -41,19 +42,26 @@ export class RoomChargeService {
     if (stay.source === 'desk_pilot')
       throw new ConflictException('Check out the registered booking in Reservations.');
     const root = stay.folioGroupId ?? stay.id;
-    const orders = await tx.order.findMany({
-      where: {
-        roomStay: { OR: [{ id: root }, { folioGroupId: root }] },
-        paymentMethod: 'room_charge',
-        isSynthetic: false,
-        status: { notIn: ['cancelled', 'voided', 'expired'] },
-      },
-      include: billPayments,
+    const room = await tx.room.findUniqueOrThrow({
+      where: { id: roomId },
+      include: { property: { select: { baseCurrency: true } } },
     });
-    if (orders.some((o) => dueOnBill(o) > 0))
+    const p = room.propertyId;
+    const posted = await checkoutOrders(tx, p, root);
+    const first = await tx.roomStay.findUniqueOrThrow({ where: { id: root } });
+    const base = first.stayCharges ? stayStatement.parse(first.stayCharges) : null;
+    if (!base) throw new ConflictException('Confirm the accommodation statement before checkout.');
+    const [credit] = await tx.$queryRaw<
+      { amount: number }[]
+    >`select coalesce(sum((data->>'total')::numeric*100),0)::float8 amount from store_documents where property_id=${p} and kind='CompanyBill' and state='Closed' and data->>'rootStay'=${root}`;
+    if (
+      base.currency !== room.property.baseCurrency ||
+      posted + base.accommodation + base.other - base.paid !== credit.amount
+    )
       throw new ConflictException(
-        'Resolve outstanding room postings before checking out or replacing the stay.',
+        'Settle the full stay balance or approve company billing before checkout.',
       );
+    return { root, segment: stay.id, base, posted, company: credit.amount };
   }
 
   /** Register a vacant room without persisting the guest name itself. */
@@ -140,12 +148,23 @@ export class RoomChargeService {
         !(await tx.roomStay.findFirst({ where: { id: expectedStay, roomId, checkedOutAt: null } }))
       )
         throw new ConflictException('Room occupancy changed. Refresh before checkout.');
-      await this.unresolved(tx, room.id);
+      await checkoutRight(tx, room.propertyId, user.id);
+      const cleared = await this.unresolved(tx, room.id);
       const changed = await tx.roomStay.updateMany({
         where: { roomId, checkedOutAt: null },
-        data: { checkedOutAt: now },
+        data: { checkedOutAt: now, canCharge: false },
       });
-      if (changed.count) await requireInspection(tx, room.id);
+      if (changed.count && cleared)
+        await dirtyRoom(
+          tx,
+          room.propertyId,
+          cleared.root,
+          room.id,
+          cleared.segment,
+          user.id,
+          now,
+          cleared,
+        );
       return changed;
     });
     await this.audit.log({
