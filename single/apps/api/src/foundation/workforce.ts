@@ -1,3 +1,4 @@
+import { parallelLedger } from './workforce-operations.js';
 import { forecastDemand } from './workforce-operations.js';
 import { induction } from './workforce-operations.js';
 import { riskReview } from './workforce-controls.js';
@@ -71,6 +72,8 @@ type RecordRow = Entry & {
 };
 type Stored = Omit<RecordRow, 'fields' | 'reason'> & { sealed: string; reason: string | null };
 const gates: Data = {
+  ParallelLedger: 'preview',
+  CostCentre: 'preview',
   Recurring: 'preview',
   StopRecurring: 'preview',
   WorkRate: 'preview',
@@ -356,6 +359,8 @@ export async function workforce(
     if (
       [
         'LabourPlan',
+        'ParallelLedger',
+        'CostCentre',
         'TeamPool',
         'CyclePay',
         'CycleReceipt',
@@ -404,6 +409,8 @@ export async function workforce(
     if (
       [
         'LabourPlan',
+        'ParallelLedger',
+        'CostCentre',
         'TeamPool',
         'CyclePay',
         'CycleReceipt',
@@ -1183,6 +1190,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if ((pay || review) && policy?.preview === 'Enabled')
+      sheets.push({
+        area: 'Payroll',
+        title: 'Historical parallel register · system less independent',
+        rows: parallelLedger(rows),
+      });
     if (hr && enabled('Roster planner') && policy?.timekeeping === 'Enabled')
       sheets.push({
         area: 'Roster',
@@ -2981,6 +2994,15 @@ export async function workforce(
       'Unknown employee',
     );
   if (k === 'Incident') unique('reference');
+  if (k === 'ParallelLedger') {
+    unique('reference');
+    requireThat(
+      amount(v.gross) ===
+        amount(v.net) + amount(v.paye) + amount(v.employeePension) + amount(v.otherDeductions) &&
+        amount(v.employerCost) >= amount(v.gross),
+      'Independent totals do not balance',
+    );
+  }
   if (k === 'RestRule') {
     unique('reference');
     requireThat(Number.isInteger(+v.minutes) && +v.minutes <= 1440, 'Use 0 to 1440 minutes');

@@ -44,3 +44,28 @@ it('projects same weekday staffing and prevents overnight rest violations', () =
     ),
   ).toThrow(/rest/i);
 });
+import { parallelLedger } from './workforce-operations.js';
+it('flags offsetting one-kobo differences even when net agrees', () => {
+  const f = {
+    employee: 'e',
+    period: '2026-06',
+    gross: '10',
+    net: '9',
+    deductions: '1',
+    otherDeductions: '0',
+    paye: '1',
+    employeePension: '0',
+    employerCost: '10',
+  };
+  expect(
+    parallelLedger([
+      row('ParallelLedger', f),
+      {
+        ...row('Run', f),
+        lines: [
+          { employee: 'e', number: 'A', details: { ...f, paye: '0.99', employeePension: '0.01' } },
+        ],
+      },
+    ])[0].check,
+  ).toBe('paye, employeePension');
+});

@@ -1580,3 +1580,11 @@ form(
   'outlet minutes reference',
   'Minimum gap before or after a duty, including split shifts. Applies to future proposals, cover and duty checks across outlets. Enter zero to retire this outlet rule.',
 );
+form(
+  'ParallelLedger',
+  'Historical parallel pay',
+  'Payroll',
+  'pay',
+  'employee period gross paye employeePension otherDeductions net employerCost reference',
+  'Enter independent payroll figures. Other deductions exclude PAYE and employee pension. This comparison never posts or pays. Use a new reference for corrections.',
+);

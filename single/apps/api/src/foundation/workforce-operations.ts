@@ -60,3 +60,27 @@ export function forecastDemand(rows: Entry[], today: string): Data[] {
     }),
   );
 }
+export function parallelLedger(rows: Run[]): Data[] {
+  return of(rows, 'ParallelLedger').map((f) => {
+    const line = rows
+      .find((r) => r.kind === 'Run' && r.fields.period === f.period)
+      ?.lines?.find((l) => l.employee === f.employee);
+    const expected = (key: string) =>
+      key === 'deductions' ? amount(f.gross) - amount(f.net) : amount(f[key]);
+    const delta = (key: string) => (line ? money(amount(line.details[key]) - expected(key)) : '—');
+    const diffs = ['gross', 'paye', 'employeePension', 'deductions', 'net', 'employerCost'].filter(
+      (k) => line && amount(line.details[k]) !== expected(k),
+    );
+    return {
+      period: f.period,
+      staff:
+        line?.number ??
+        rows.find((r) => r.kind === 'Employee' && r.id === f.employee)?.fields.number ??
+        '—',
+      source: f.reference,
+      grossVariance: delta('gross'),
+      netVariance: delta('net'),
+      check: !line ? 'Register only' : diffs.join(', ') || 'Balanced',
+    };
+  });
+}
