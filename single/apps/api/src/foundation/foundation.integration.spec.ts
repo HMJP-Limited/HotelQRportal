@@ -3288,7 +3288,11 @@ async function dateFixture() {
   const f = await fixture();
   const { registerConfig } = await import('../admin/guest-register.js');
   const { p, owner, today, post, get, finance, admin } = f;
-  const configure = (page: 'business-date' | 'night-audit', value: unknown, revision = 0) =>
+  const configure = (
+    page: 'business-date' | 'night-audit' | 'folios' | 'night-audit-exceptions',
+    value: unknown,
+    revision = 0,
+  ) =>
     db.$transaction(async (tx) => {
       await lock(tx, p);
       return registerConfig(await context(tx, p, owner), page, {
@@ -3415,4 +3419,152 @@ values(${p},${booking},${room},'TEST-01',${today}::date,${today}::date+2,'TEST',
   expect(await db.$queryRaw`select ticket from lodging_runs where property_id=${p}`).toEqual([
     { ticket: fresh },
   ]);
+});
+
+async function auditFixture() {
+  const f = await dateFixture();
+  const { p, room, day, today, configure } = f;
+  await configure('folios', { enabled: true, nightRun: true, byLine: false, byAmount: false });
+  const stay = async (number: string) => {
+    const id = uuid(),
+      roomId =
+        number === '21' ? room : (await db.room.create({ data: { propertyId: p, number } })).id;
+    await db.$executeRaw`insert into hotel_bookings(property_id,id,room,reference,arrival,departure,plan,nightly,state,contact_ref)
+ values(${p},${id},${roomId},${'QA-' + number},${day}::date,${today}::date+1,'TEST',50000,'Confirmed','TEST')`;
+    await db.roomStay.create({
+      data: {
+        id,
+        roomId,
+        folioRef: 'QA-' + number,
+        source: 'desk_pilot',
+        guestNameDigest: 'QA',
+        checkedInAt: new Date(day),
+        stayCharges: { currency: 'NGN', revision: 1, accommodation: 100000, other: 0, paid: 0 },
+      },
+    });
+    return id;
+  };
+  const first = await stay('21');
+  return { ...f, stay, first };
+}
+it('night recovery: commits one stay, races two resumed workers and seals once with linked repricing', async () => {
+  const { p, post, owner, admin, finance, day, today, totals, first, get, stay } =
+    await auditFixture();
+  await stay('22');
+  const step = async () => ({ day, fingerprint: (await totals()).fingerprint });
+  const count = async () =>
+    db.$queryRaw`select booking,count(*)::int n,sum(amount)::int amount from folio_entries where property_id=${p} group by booking`;
+  expect((await get(owner, day)).night?.audit?.missing).toHaveLength(2);
+  await expect(post(admin, 'NightPost', await step())).rejects.toThrow();
+  const before = await step();
+  const checkpoint = await post(finance, 'NightPost', before);
+  await post(finance, 'NightPost', before, checkpoint);
+  expect(await count()).toHaveLength(1);
+  const resume = await step();
+  const result = await Promise.allSettled([
+    post(finance, 'NightPost', resume),
+    post(owner, 'NightPost', resume),
+  ]);
+  expect(result.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+  expect(await count()).toMatchObject([
+    { n: 1, amount: 50000 },
+    { n: 1, amount: 50000 },
+  ]);
+  const ticket = await post(finance, 'Night', await totals());
+  const decision = await post(admin, 'Approve', { ticket });
+  await post(admin, 'Approve', { ticket }, decision);
+  expect((await calendar(db, p)).day).toBe(today);
+  const signed = await get(owner, day);
+  expect(signed.night?.audit?.charges).toBe(100000);
+  expect(signed.night?.signed).toBe(true);
+  await expect(
+    db.$executeRaw`delete from lodging_reports where property_id=${p}`,
+  ).rejects.toThrow();
+  await db.$executeRaw`update hotel_bookings set nightly=55000,revision=revision+1 where id=${first}`;
+  const { lodging } = await import('./folio-ledger.js');
+  const { bookings } = await import('./booking-lifecycle.js');
+  await db.$transaction(async (tx) => {
+    const c = await context(tx, p, owner);
+    await lodging(
+      c,
+      (await bookings(c)).find((x) => x.id === first)!,
+      'revise',
+    );
+  });
+  const revised = await get(owner, day);
+  expect(revised.night?.key).toBe(signed.night?.key);
+  expect(
+    await db.$queryRaw`select posting_day::text,original_day::text from lodging_adjustments where property_id=${p}`,
+  ).toEqual(Array(2).fill({ posting_day: today, original_day: day }));
+});
+it('night recovery: blocks unexplained balances, then automatically fills the missing eligible charge', async () => {
+  const { p, first, post, finance, admin, day, today, totals, get } = await auditFixture();
+  await db.$executeRaw`update hotel_bookings set deposit=100 where id=${first}`;
+  expect((await get(admin, day)).night?.audit?.issues.join()).toContain('advance mismatch');
+  const bad = await post(finance, 'Night', await totals());
+  await expect(post(admin, 'Approve', { ticket: bad })).rejects.toThrow();
+  expect((await calendar(db, p)).day).toBe(day);
+  await post(finance, 'Withdraw', { ticket: bad });
+  await db.$executeRaw`update hotel_bookings set deposit=0 where id=${first}`;
+  const ticket = await post(finance, 'Night', await totals());
+  await post(admin, 'Approve', { ticket });
+  expect((await calendar(db, p)).day).toBe(today);
+  expect((await get(admin, day)).night?.audit?.missing).toEqual([]);
+});
+it('night recovery: limits pending transfers, requires independent evidence and preserves zero receipts', async () => {
+  const { p, first, configure, post, finance, admin, owner, day, totals, get } =
+    await auditFixture();
+  const claimId = uuid();
+  await db.$executeRaw`insert into folio_actions(property_id,booking,id,actor,request,result) values(${p},${first},${claimId},${owner.id},'{"op":"claim","method":"transfer","total":"250"}','{}')`;
+  const request = { day, claimId, evidence: 'CASE-12' };
+  await expect(post(finance, 'NightCarry', request)).rejects.toThrow();
+  await configure('night-audit-exceptions', {
+    allowTransfer: true,
+    transferLimit: 200,
+    resolveHours: 6,
+  });
+  await expect(post(finance, 'NightCarry', request)).rejects.toThrow();
+  await configure(
+    'night-audit-exceptions',
+    { allowTransfer: true, transferLimit: 300, resolveHours: 6 },
+    1,
+  );
+  const carry = await post(finance, 'NightCarry', request);
+  await expect(post(finance, 'Approve', { ticket: carry })).rejects.toThrow();
+  await post(admin, 'Approve', { ticket: carry });
+  const ticket = await post(finance, 'Night', await totals());
+  await expect(post(admin, 'Approve', { ticket })).rejects.toThrow();
+  await post(owner, 'Approve', { ticket });
+  expect((await get(owner, day)).night).toMatchObject({
+    signed: true,
+    bank: 0,
+    audit: { pending: [{ carried: true }] },
+  });
+  expect(await db.$queryRaw`select id from folio_pending where property_id=${p}`).toEqual([
+    { id: claimId },
+  ]);
+});
+it('night recovery: shows registration, departure and unmatched payment exceptions without posting', async () => {
+  const { p, first, day, today, owner, post, get, totals } = await auditFixture();
+  const policy = {
+    active: true,
+    effective: day,
+    jurisdiction: 'Lagos',
+    form: 'QA',
+    idTypes: ['Passport'],
+    required: [],
+  };
+  await db.$executeRaw`insert into hotel_controls(property_id,id,kind,code,data,author) values(${p},${uuid()},'GuestPolicy','registration',${JSON.stringify({ json: JSON.stringify(policy) })}::jsonb,${owner.id})`;
+  await db.$executeRaw`update hotel_bookings set departure=${today}::date where id=${first}`;
+  await db.$executeRaw`insert into folio_entries(property_id,booking,kind,amount,currency,source,actor,service_day) values(${p},${first},'advance',100,'NGN','reservation/orphan',${owner.id},${day}::date)`;
+  const audit = (await get(owner, day)).night!.audit!;
+  expect(audit.issues.join()).toContain('Registration incomplete');
+  expect(audit.issues.join()).toContain('Payment not matched');
+  await expect(
+    post(owner, 'NightPost', { day, fingerprint: (await totals()).fingerprint }),
+  ).rejects.toThrow();
+  expect((await get(owner, today)).night!.audit!.issues.join()).toContain('Departure outstanding');
+  expect(
+    await db.$queryRaw`select id from folio_entries where property_id=${p} and kind='lodging'`,
+  ).toEqual([]);
 });

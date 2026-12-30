@@ -3,6 +3,9 @@ import { guestPages, extras, guestLabels, type GuestPage } from '@hotelqr/contra
 import { ownerApi } from '../api.js';
 import './booking-inventory.css';
 const labels: Record<string, string> = {
+  allowTransfer:'Permit independently approved pending bank transfers',
+  transferLimit:'Maximum per transfer in naira',
+  resolveHours:'Resolution deadline in hours (1–72)',
   cutoff: 'Lagos cutoff time (24-hour HH:mm)',
   autoStart: 'Open the audit for preparation at cutoff',
   separateGrants: 'Require separate preparation and approval grants for finance staff',
@@ -162,6 +165,7 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
           before activation.
         </p>
       )}
+      {page==='night-audit-exceptions' && <p>Unresolved items block closure by default. Only a documented pending bank transfer within the limit may be carried for one close. The requester owns follow-up. Approval never credits funds. Overdue claims block the next close. A different reviewer must sign the night.</p>}
       {page === 'night-audit' && (
         <p>
           Use Hotel controls → Reservations → Reconcile reception night. Select the open lodging

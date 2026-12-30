@@ -505,7 +505,8 @@ export function HotelControls({
         </label>
       );
     }
-    if (name === 'fingerprint' && op === 'Night')
+    if(name==='claimId')return <label key={name}>Unverified transfer<select required name={name} defaultValue=""><option value="">Select claim</option>{d.night?.audit?.pending.filter(q=>q.eligible&&!q.carried).map(q=><option key={q.id} value={q.id}>{q.reference} · {q.total} · {q.id.slice(-8)}</option>)}</select></label>;
+    if (name === 'fingerprint' && ['Night','NightPost'].includes(op))
       return <input key={name} type="hidden" name={name} value={d.night?.key ?? ''} />;
     if (name === 'day' && op === 'Attendance')
       return (
@@ -743,6 +744,14 @@ export function HotelControls({
                     ].map(format),
                   ],
                 )}
+                {d.night.audit && <>
+{table(['Room nights','Tax included in room totals','Company transfers','Applied advances','Open guest balances'],[[d.night.audit.charges,d.night.audit.tax,d.night.audit.company,d.night.audit.applied,d.night.audit.balance].map(n=>format(n))])}
+{d.night.audit.issues.map((x,i)=><p role="alert" key={i}>{x}</p>)}
+{d.night.audit.missing.map(x=><p key={x}>Room charge due · {x}</p>)}
+{d.night.audit.pending.map(q=><p key={q.id}>{q.reference} · {q.method} {q.total} · {q.overdue?'Overdue — escalate':q.carried?'Carried without credit':'Unverified'} {q.due}</p>)}
+</>}
+{d.night.signature&&<p style={{overflowWrap:'anywhere'}}>Signed {d.night.signature.at} · Approval {d.night.signature.ticket} · SHA-256 {d.night.signature.digest}</p>}
+{d.night.adjustments?.map(a=><p key={a.source}>Linked adjustment · {a.day} · {a.source} · {format(a.amount)}</p>)}
                 {d.night.open.map((b) => (
                   <p key={b.reference}>Resolve arrival or departure · {b.reference}</p>
                 ))}

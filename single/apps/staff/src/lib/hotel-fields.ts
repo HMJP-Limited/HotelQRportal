@@ -72,6 +72,8 @@ type State = {
     pos: number;
     advances: number;
     receivable: number;
+audit?: {issues:string[];missing:string[];tax:number;company:number;balance:number;applied:number;charges:number;pending:{id:string;reference:string;method:string;total:string;eligible:boolean;carried:boolean;due:string|null;overdue:boolean}[]};
+signature?:{ticket:string;at:string;digest:string};adjustments?:{source:string;day:string;amount:number}[];
     key: string;
     open: { reference: string }[];
     signed: boolean;

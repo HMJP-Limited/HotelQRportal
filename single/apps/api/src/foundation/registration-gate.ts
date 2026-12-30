@@ -40,6 +40,7 @@ export const drawerPairs = (s: string) =>
     .filter((x) => x.trim())
     .map((x) => x.split('|').map((y) => y.trim()));
 export const defaults = {
+  'night-audit-exceptions': { allowTransfer: false, transferLimit: 0, resolveHours: 12 },
   'business-date': { enabled: false, cutoff: '00:00' },
   'night-audit': { autoStart: false, separateGrants: true },
   shifts: {
@@ -119,6 +120,13 @@ export const defaults = {
 };
 const nairaLimit = z.number().int().min(0).max(21474836);
 export const policies = {
+  'night-audit-exceptions': z
+    .strictObject({
+      allowTransfer: z.boolean(),
+      transferLimit: z.number().int().min(0).max(21000000),
+      resolveHours: z.number().int().min(1).max(72),
+    })
+    .refine((x) => !x.allowTransfer || x.transferLimit > 0, 'Set a positive transfer ceiling.'),
   'business-date': z.strictObject({
     enabled: z.boolean(),
     cutoff: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),

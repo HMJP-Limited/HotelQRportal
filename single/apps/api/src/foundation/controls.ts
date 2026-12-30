@@ -1,3 +1,4 @@
+import { step } from './night-review.js';
 import { calendar, prepareNight, lockNight, finishNight, nightRight } from './lodging-date.js';
 import { drawerForms, drawerCommand } from './drawers.js';
 import { repair, exceptionForm, repairForms } from './repairs.js';
@@ -48,7 +49,7 @@ function canDecide(c: Ctx, t: Ticket) {
   if (
     !['Pending', 'Endorsed'].includes(t.state) ||
     [t.author, t.endorser].includes(c.who) ||
-    (t.kind === 'Night' && !nightRight(c, c.who, 'approve')) ||
+    (['Night', 'NightCarry'].includes(t.kind) && !nightRight(c, c.who, 'approve')) ||
     !qualified(c, c.who, t.kind)
   )
     return false;
@@ -57,7 +58,7 @@ function canDecide(c: Ctx, t: Ticket) {
   const primaryBlocked =
     t.policy.blocked?.split(',').includes(reviewer) ||
     [t.author, t.endorser].includes(reviewer) ||
-    (t.kind === 'Night' && !nightRight(c, reviewer, 'approve')) ||
+    (['Night', 'NightCarry'].includes(t.kind) && !nightRight(c, reviewer, 'approve')) ||
     !qualified(c, reviewer, t.kind);
   return (
     !reviewer ||
@@ -124,6 +125,7 @@ async function execute(c: Ctx, k: string, v: Data, id: string) {
       id,
     );
   }
+  if (k === 'NightPost' || k === 'NightCarry') return step(c, v, k);
   if (forms[k].access.startsWith('drawer')) return drawerCommand(c, k, v, id);
   if (forms[k].access.startsWith('repair')) return repair(c, k, v, id);
   if (k === 'Expense') return expenseRelease(c, v, id);
@@ -195,6 +197,7 @@ export async function command(c: Ctx, request: Input) {
           'The closing snapshot changed. Reject this request and submit the new period.',
         );
       }
+      if (t.kind === 'NightCarry') permit(nightRight(c, t.author, 'prepare'));
       if (t.kind === 'Night' && state === 'Approved') await lockNight(c, t.data.day, t.id);
       if (state === 'Approved') result = await execute(c, t.kind, t.data, t.id);
     }
@@ -225,6 +228,10 @@ export async function command(c: Ctx, request: Input) {
         booking && ['Confirmed', 'In house'].includes(booking.state),
         'Select a confirmed reservation or open stay for finance review.',
       );
+    }
+    if (k === 'NightCarry') {
+      permit(nightRight(c, who, 'prepare'));
+      await step(c, v, k);
     }
     if (f.review) {
       const policy = lookup(c, 'Policy', f.area)?.data ?? {};
@@ -258,7 +265,7 @@ export async function command(c: Ctx, request: Input) {
             (s) =>
               !blocked.includes(s.id) &&
               qualified(c, s.id, k) &&
-              (k !== 'Night' || nightRight(c, s.id, 'approve')) &&
+              (!['Night', 'NightCarry'].includes(k) || nightRight(c, s.id, 'approve')) &&
               (!policy.reviewer || [policy.reviewer, policy.substitute].includes(s.id)),
           )
           .map((s) => s.id),
@@ -292,6 +299,9 @@ export async function command(c: Ctx, request: Input) {
         await reviewDeparture(c, v, stay.deposit, stay.room);
       }
       const rules = {
+        ...(k === 'NightCarry' && {
+          resolutionHours: String(rule(c, 'night-audit-exceptions').resolveHours),
+        }),
         ...(snapshot && { period: snapshot.document, snapshot: snapshot.fingerprint }),
         ...policy,
         two: two ? 'yes' : 'no',
@@ -349,6 +359,19 @@ export async function read(c: Ctx, date?: string) {
   const work = rooms && rights.queue ? await roomWork(c) : [];
   const fieldChoices = { ...choices };
   const report = financial ? await night(c, day) : null;
+  if (
+    !report?.audit?.posting ||
+    !report.audit.missing.length ||
+    report.signed ||
+    !nightRight(c, who, 'prepare')
+  )
+    delete visible.NightPost;
+  if (
+    !report?.audit?.pending.some((q) => q.eligible && !q.carried) ||
+    report.signed ||
+    !nightRight(c, who, 'prepare')
+  )
+    delete visible.NightCarry;
   if (visible.Night && report) {
     const active = await calendar(tx, p);
     if (!nightRight(c, who, 'prepare')) delete visible.Night;

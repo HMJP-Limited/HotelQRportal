@@ -125,6 +125,12 @@ export async function registerConfig(c: Ctx, page: GuestPage, x?: z.infer<typeof
   current(x.revision === revision);
   const result = policies[page].safeParse(x.value);
   requireThat(result.success, 'Check the approved rules, required values and effective date.');
+  if (page === 'night-audit-exceptions') {
+    const [open] = await c.tx.$queryRaw<
+      unknown[]
+    >`select 1 from hotel_requests where property_id=${c.p} and kind in ('Night','NightCarry') and state in ('Pending','Endorsed') limit 1`;
+    requireThat(!open, 'Resolve pending night reviews before changing exceptions.');
+  }
   if (page === 'business-date' || page === 'night-audit')
     await configureCalendar(c, page, result.data);
   if (page === 'shifts') {

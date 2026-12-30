@@ -1,3 +1,4 @@
+import { claims } from './night-review.js';
 import { type Ctx, type Tx, requireThat, current, lookup, permit } from './model.js';
 import { rule, policies } from './registration-gate.js';
 
@@ -27,7 +28,7 @@ export async function configureCalendar(
  select day::text,enabled,day<lodging_date_at(statement_timestamp(),cutoff) due from lodging_calendar where property_id=${p} for update`;
   const [pending] = await tx.$queryRaw<
     unknown[]
-  >`select 1 from hotel_requests where property_id=${p} and kind='Night' and state in ('Pending','Endorsed') limit 1`;
+  >`select 1 from hotel_requests where property_id=${p} and kind in ('Night','NightCarry') and state in ('Pending','Endorsed') limit 1`;
   requireThat(!pending, 'Decide or withdraw pending nights before changing audit controls.');
   requireThat(
     !business.enabled || c.zone === 'Africa/Lagos',
@@ -92,11 +93,10 @@ export async function lockNight(c: Ctx, day: string, id: string) {
  and r.ticket=${id} and r.approved is null for update of c,r`;
   current(run && run.preparer !== who);
   permit(nightRight(c, run.preparer, 'prepare') && nightRight(c, who, 'approve'));
-  const [pending] = await tx.$queryRaw<
-    unknown[]
-  >`select 1 from folio_pending q left join lodging_event_dates d on d.property_id=q.property_id and d.kind='folio_actions' and d.event=q.id
- where q.property_id=${p} and coalesce(d.business_day,(q.created at time zone 'Africa/Lagos')::date)<=${day}::date limit 1`;
-  requireThat(!pending, 'Resolve unverified claims before advancing the lodging date.');
+  requireThat(
+    (await claims(c, day)).every((q) => q.carried && q.reviewer !== who),
+    'Resolve unverified claims or use a separate authorised final reviewer.',
+  );
 }
 
 export async function finishNight(c: Ctx, day: string, id: string, approved: boolean) {

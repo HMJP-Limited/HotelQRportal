@@ -201,6 +201,23 @@ form(
   true,
 );
 form(
+  'NightPost',
+  'Post next missing stay',
+  'Reservations',
+  'finance',
+  'day fingerprint',
+  'Post the next eligible stay on the review date. Refresh after each step. Final approval completes remaining stays.',
+);
+form(
+  'NightCarry',
+  'Request pending transfer carry-forward',
+  'Reservations',
+  'finance',
+  'day claimId evidence',
+  'Provide an evidence reference and reason. You own follow-up. The claim stays uncredited and requires independent review.',
+  true,
+);
+form(
   'Night',
   'Reconcile reception night',
   'Reservations',

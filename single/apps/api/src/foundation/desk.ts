@@ -1,3 +1,4 @@
+import { review } from './night-review.js';
 import { drawerEntry } from './drawers.js';
 import { checkoutOrders, dirtyRoom } from '../foundation/checkout.js';
 import { openCredit, billCompanies } from './company-credit.js';
@@ -175,7 +176,8 @@ export async function depart(c: Ctx, v: Data, deposit: number, room: string) {
     charges: f.charges,
   };
 }
-export async function night(c: Ctx, day: string) {
+async function liveNight(c: Ctx, day: string) {
+  const enabled = rule(c, 'business-date').enabled;
   const { tx, p, zone } = c;
   const rows = await tx.$queryRaw<
     { event: string; debit: string; credit: string; n: number; ref: string }[]
@@ -183,7 +185,7 @@ export async function night(c: Ctx, day: string) {
  select j.event,j.debit,j.credit,j.amount::float8 n,j.reference ref from store_effective24 j
  left join lodging_event_dates d on d.property_id=j.property_id and d.kind='store_postings' and d.event=j.event
  where j.property_id=${p} and coalesce(case when ${zone}='Africa/Lagos' then d.business_day end,(j.created at time zone ${zone})::date)=${day}::date and
- (j.event like 'reservation/%' or j.event like 'departure/%' or j.event like 'folio/%') order by j.event`;
+ (j.event like 'reservation/%' or j.event like 'departure/%' or j.event like 'folio/%' or (${enabled} and j.event like 'company/%')) order by j.event`;
   const net = (account: string) =>
     rows.reduce(
       (n, r) => n + (r.debit === account ? r.n : 0) - (r.credit === account ? r.n : 0),
@@ -192,10 +194,14 @@ export async function night(c: Ctx, day: string) {
   const open = await tx.$queryRaw<
     { reference: string }[]
   >`select b.reference from hotel_bookings b left join desk_current_segments s on s.id=b.id and s."roomId"=b.room where b.property_id=${p} and b.state='Confirmed' and b.arrival<=${day}::date and (s.id is null or (b.departure<=${day}::date and s."checkedOutAt" is null)) order by b.id`;
+  const audit = enabled
+    ? { ...(await review(c, day, await deskFolios(c))), company: net('Company receivables') }
+    : undefined;
   const key = createHash('sha256')
-    .update(JSON.stringify([rows, open]))
+    .update(JSON.stringify(audit ? [rows, open, audit] : [rows, open]))
     .digest('hex');
   return {
+    audit,
     cash: net('Cash'),
     bank: net('Bank'),
     room: -net('Accommodation') || 0,
@@ -206,6 +212,22 @@ export async function night(c: Ctx, day: string) {
     key,
     rows,
     signed: lookup(c, 'Night', day)?.data.key === key,
+  };
+}
+export async function night(c: Ctx, day: string) {
+  type Report = Awaited<ReturnType<typeof liveNight>>;
+  const [saved] = await c.tx.$queryRaw<
+    { report: Report; ticket: string; at: string; digest: string }[]
+  >`select report,ticket,signed_at::text as "at",digest from lodging_reports where property_id=${c.p} and day=${day}::date`;
+  if (!saved) return liveNight(c, day);
+  const adjustments = await c.tx.$queryRaw<
+    { source: string; day: string; amount: number }[]
+  >`select e.source,a.posting_day::text as "day",e.amount::int from lodging_adjustments a join folio_entries e on e.property_id=a.property_id and e.booking=a.booking and e.id=a.entry where a.property_id=${c.p} and a.original_day=${day}::date order by a.entry`;
+  return {
+    ...saved.report,
+    signed: true,
+    signature: { ticket: saved.ticket, at: saved.at, digest: saved.digest },
+    adjustments,
   };
 }
 export async function signNight(c: Ctx, v: Data, id: string) {
@@ -221,10 +243,36 @@ export async function signNight(c: Ctx, v: Data, id: string) {
       n.pos === amount(v.posted, true),
     'Check the closed day, arrivals, departures and independent tender and charge totals.',
   );
+  if (n.audit)
+    requireThat(
+      !n.audit.issues.length && (!n.audit.missing.length || n.audit.posting),
+      'Resolve night exceptions and enable missing room charges before closing.',
+    );
   const policy = rule(c, 'folios');
   if (policy.enabled && policy.nightRun)
     for (const b of await bookings(c)) {
-      if (b.state === 'In house' && b.arrival <= v.day) await lodging(c, b, 'run', v.day);
+      if (
+        b.state === 'In house' &&
+        b.arrival <= v.day &&
+        (!n.audit || n.audit.targets.includes(b.id))
+      )
+        await lodging(c, b, 'run', v.day);
     }
+  if (n.audit) {
+    const final = await liveNight(c, v.day);
+    requireThat(
+      final.audit &&
+        !final.audit.issues.length &&
+        !final.audit.missing.length &&
+        final.audit.pending.every((q) => q.carried && q.reviewer !== c.who),
+      'Complete the room and payment reconciliation.',
+    );
+    const report = JSON.stringify({ ...final, signed: true });
+    const count = await c.tx
+      .$executeRaw`insert into lodging_reports(property_id,day,ticket,preparer,reviewer,report,digest)
+ select property_id,day,ticket,preparer,${c.who},${report}::jsonb,encode(sha256(convert_to(jsonb_build_array(property_id,day,ticket,preparer,${c.who}::text,${report}::jsonb)::text,'UTF8')),'hex') from lodging_runs where property_id=${c.p} and day=${v.day}::date and ticket=${id}`;
+    requireThat(count === 1, 'Review the current run.');
+    return save(c, 'Night', v.day, { ...v, key: final.key }, id);
+  }
   return save(c, 'Night', v.day, { ...v, key: n.key }, id);
 }
