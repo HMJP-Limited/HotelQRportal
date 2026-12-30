@@ -1,3 +1,4 @@
+import { Production } from './production';
 import { KitchenAuto } from './auto.js';
 import { canSee, task } from '../../lib/portal-policy.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
@@ -360,6 +361,14 @@ export function KitchenPage() {
           </button>
         </div>
       </header>
+      {selected && hasSnapshot && (
+        <Production
+          entries={matching}
+          now={now}
+          outlet={selected.nameI18n.en || outletId}
+          stale={!online || tickets.isError}
+        />
+      )}
       <section className="kitchen-scope" aria-label="Kitchen scope">
         <label>
           Outlet
