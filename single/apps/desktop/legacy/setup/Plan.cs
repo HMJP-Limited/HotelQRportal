@@ -22,7 +22,7 @@ internal sealed class Plan {
         if (!Tls) steps.Add("Enable TLS 1.2 for client connections");
         return steps.ToArray();
     }
-    public const string Target = "1.0.0-rc.48.303-legacy";
+    public const string Target = "1.0.0-rc.48.304-legacy";
     // Accept only known release families, with or without the Legacy suffix.
     // Compare canonical numeric revisions so the gate remains correct at RC48.100.
     static int Revision(string version) {

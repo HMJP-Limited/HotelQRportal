@@ -6,7 +6,7 @@ type Row = {
   title: string;
   fields: Record<string, string>;
 };
-type Form = { kind: string; title: string; area: string };
+type Form = { description?: string; kind: string; title: string; area: string };
 const tracks: Record<string, string[]> = {
   'Employee onboarding': [
     'Employee',
@@ -106,6 +106,47 @@ export function Commission({
   return (
     <details className="pp-batch">
       <summary>Setup assistant · {active}</summary>
+      <section aria-label="Workflow readiness">
+        <h3>Commissioning status</h3>
+        <p>
+          Counts reflect all visible files. Select a workflow below for employee or period checks.
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>Workflow</th>
+              <th>Steps with approved records</th>
+              <th>Open requests</th>
+              <th>First gap</th>
+            </tr>
+          </thead>
+          <tbody>
+            {available.map((track) => {
+              const steps = tracks[track].flatMap((k) => forms.filter((f) => f.kind === k));
+              const gaps = steps.filter(
+                (f) => !records.some((r) => r.kind === f.kind && r.decision === 'Approved'),
+              );
+              const pending = records.filter(
+                (r) => tracks[track].includes(r.kind) && (!r.decision || r.decision === 'Pending'),
+              );
+              return (
+                <tr key={track}>
+                  <td>
+                    <button type="button" onClick={() => select(track)}>
+                      {track}
+                    </button>
+                  </td>
+                  <td>
+                    {steps.length - gaps.length} / {steps.length}
+                  </td>
+                  <td>{pending.length}</td>
+                  <td>{gaps[0]?.title ?? 'Verify evidence'}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </section>
       <label>
         Workflow
         <select value={active} onChange={(e) => select(e.target.value)}>
@@ -149,6 +190,22 @@ export function Commission({
         </p>
       )}
       <p>{practical[active]}</p>
+      <details>
+        <summary>Training guide · {active}</summary>
+        <ol>
+          {tasks.map(({ f }) => (
+            <li key={f.kind}>
+              <strong>{f.title}</strong>
+              <p>{f.description}</p>
+            </li>
+          ))}
+        </ol>
+        <p>
+          Use the same employee or period across steps. Attach independent evidence to each request.
+          If any step fails, review its history before retrying. Record outstanding issues on the
+          checklist and keep the signed copy.
+        </p>
+      </details>
       <button
         type="button"
         onClick={() => {
@@ -160,6 +217,15 @@ export function Commission({
               : period || 'All visible periods',
             new Date().toISOString(),
             practical[active],
+            ...tasks.map(
+              ({ f }, i) =>
+                String(i + 1) +
+                '. ' +
+                f.title +
+                ' · ' +
+                (f.description || 'Review evidence before approval.'),
+            ),
+            'Evidence checklist',
             'Visible records only. Undated setup records apply across periods. Counts do not certify completion.',
             ...tasks.map(
               ({ f, approved, pending }) =>
@@ -172,6 +238,10 @@ export function Commission({
           const w = window.open('', '_blank');
           if (w) {
             w.opener = null;
+            const style = w.document.createElement('style');
+            style.textContent =
+              '@page{size:A4;margin:18mm} body{font:11pt/1.45 sans-serif;color:#102843}h1{color:#145d55;font-size:19pt;border-bottom:3px solid #145d55;padding-bottom:8pt}p{break-inside:avoid}h2{font-size:16pt}';
+            w.document.head.appendChild(style);
             w.document.title = 'LadyLynx POS · Commissioning review';
             for (const [i, line] of lines.entries()) {
               const el = w.document.createElement(i === 0 ? 'h1' : i === 1 ? 'h2' : 'p');
@@ -188,7 +258,7 @@ export function Commission({
           }
         }}
       >
-        Print independent review checklist
+        Print guide and independent review checklist
       </button>
       <progress value={tasks.filter((x) => x.approved).length} max={tasks.length} />{' '}
       {tasks.filter((x) => x.approved).length} of {tasks.length} steps have approved records
