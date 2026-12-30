@@ -1603,3 +1603,12 @@ form(
   'department period budget value reference',
   'Use the staff file department exactly. Enter the total approved budget and non-payroll expenditure in Value. Compare with reconciled employer cost. No duplicate journal is posted.',
 );
+choices.finding = ['Investigating', 'Escalated', 'Cleared with evidence', 'Correction required'];
+form(
+  'PayInquiry',
+  'Payroll investigation',
+  'Settlement',
+  'review',
+  'employee period finding owner deadline reference',
+  'Use a restricted evidence reference only. Obtain independent review. A cleared alert remains in history and does not change payroll or transfer status.',
+);

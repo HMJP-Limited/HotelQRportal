@@ -113,3 +113,10 @@ it('keeps rejection visible regardless of calendar date', () => {
     )[0].next,
   ).toBe('Resolve rejection');
 });
+import { payAnomalies } from './workforce-operations.js';
+it('flags duplicate and missing employees without disclosing bank details', () => {
+  const l = { employee: 'e', number: 'N', details: { gross: '50' } };
+  const a = payAnomalies([{ ...row('Run', { period: '2026-01' }), lines: [l, l] }]);
+  expect(a[0].flags).toContain('Duplicate');
+  expect(a[0].flags).toContain('Missing employee');
+});

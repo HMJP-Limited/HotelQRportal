@@ -186,3 +186,50 @@ export function filingActions(rows: Entry[], today: string): Data[] {
     })
     .sort((a, b) => a.deadline.localeCompare(b.deadline));
 }
+export function payAnomalies(rows: Run[]): Data[] {
+  const runs = rows.filter((r) => r.kind === 'Run');
+  return runs.flatMap((run) =>
+    (run.lines ?? []).flatMap((l) => {
+      const period = run.fields.period;
+      const last = runs
+        .filter((r) => r.fields.period < period)
+        .sort((a, b) => b.fields.period.localeCompare(a.fields.period))
+        .find((r) => r.lines?.some((t) => t.employee === l.employee))
+        ?.lines?.find((t) => t.employee === l.employee);
+      const issues = [
+        !rows.some((r) => r.kind === 'Employee' && r.id === l.employee) && 'Missing employee',
+        !of(rows, 'Contract').some(
+          (c) =>
+            c.employee === l.employee &&
+            c.start.slice(0, 7) <= period &&
+            c.end.slice(0, 7) >= period,
+        ) && 'Check contract',
+        runs
+          .filter((r) => r.fields.period === period)
+          .flatMap((r) => r.lines ?? [])
+          .filter((t) => t.employee === l.employee || t.number === l.number).length > 1 &&
+          'Duplicate',
+        last &&
+          amount(l.details.gross) * 4 > amount(last.details.gross) * 5 &&
+          'Gross increase over 25%',
+        of(rows, 'Exit').some((e) => e.employee === l.employee && e.day.slice(0, 7) < period) &&
+          'After departure',
+      ].filter(Boolean);
+      const review = of(rows, 'PayInquiry').find(
+        (r) => r.employee === l.employee && r.period === period,
+      );
+      return issues.length
+        ? [
+            {
+              period,
+              staff: l.number,
+              flags: issues.join(', '),
+              review: review?.finding ?? 'Unreviewed',
+              owner: review?.owner ?? '—',
+              deadline: review?.deadline ?? '—',
+            },
+          ]
+        : [];
+    }),
+  );
+}

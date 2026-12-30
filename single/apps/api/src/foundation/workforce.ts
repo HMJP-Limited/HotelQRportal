@@ -1,3 +1,4 @@
+import { payAnomalies } from './workforce-operations.js';
 import { filingActions } from './workforce-operations.js';
 import { departmentBudget } from './workforce-operations.js';
 import { teamProductivity } from './workforce-operations.js';
@@ -332,6 +333,7 @@ export async function workforce(
     ServiceLog: 'Hospitality',
   };
   const allowed = (k: string) =>
+    (k !== 'PayInquiry' || (desk && review)) &&
     enabled(modules[k]) &&
     Object.hasOwn(forms, k) &&
     (rights[forms[k].duty] || (!!scoped[k] && grant(scoped[k]))) &&
@@ -349,6 +351,7 @@ export async function workforce(
   const teamScope = (v: Data) => hr || team.some((x) => x.id === v.employee);
   const canSee = (r: RecordRow) => {
     const k = r.kind;
+    if (k === 'PayInquiry') return review && desk;
     if (k === 'FilingStage') return pay || review;
     if (k === 'Rehearsal') return review || treasury;
     if (settlementKinds.includes(k)) return review || (treasury && k !== 'PayrollClose');
@@ -1195,6 +1198,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (desk && review)
+      sheets.push({
+        area: 'Settlement',
+        title: 'Payroll exceptions · independent review',
+        rows: payAnomalies(rows),
+      });
     if (pay || review)
       sheets.push({
         area: 'Compliance',
@@ -3023,6 +3032,20 @@ export async function workforce(
       'Unknown employee',
     );
   if (k === 'Incident') unique('reference');
+  if (k === 'PayInquiry') {
+    unique('reference');
+    requireThat(
+      desk &&
+        review &&
+        rows.some(
+          (r) =>
+            r.kind === 'Run' &&
+            r.fields.period === v.period &&
+            r.lines?.some((l) => l.employee === v.employee),
+        ),
+      'Select an approved payroll line',
+    );
+  }
 
   if (k === 'CostCentre') {
     unique('period', 'department');
