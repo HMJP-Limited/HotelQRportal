@@ -663,3 +663,22 @@ export function ledgerProof(rows: Entry[], runs: Row[]): Data[] {
       };
     });
 }
+export function assuranceCalendar(rows: Entry[], day: string, controls: readonly string[]): Data[] {
+  return controls.map((control) => {
+    const evidence = rows.filter((r) => r.kind === 'Assurance' && r.fields.control === control);
+    const expiry = evidence[0]?.fields.verifiedThrough;
+    const days = (Date.parse(expiry || '') - Date.parse(day)) / 86400000;
+    return {
+      control,
+      expires: expiry || '—',
+      days: Number.isFinite(days) ? String(days) : '—',
+      action: !Number.isFinite(days)
+        ? 'Missing · collect independent proof'
+        : days < 0
+          ? 'Expired · repeat control'
+          : days <= 30
+            ? 'Renew within 30 days'
+            : 'Current · retain evidence',
+    };
+  });
+}

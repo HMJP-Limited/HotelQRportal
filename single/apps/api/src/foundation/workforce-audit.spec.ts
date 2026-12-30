@@ -256,3 +256,13 @@ it('refuses to close a period with ambiguous accounting evidence', () => {
   expect(audit.ledgerProof([check], runs)[0].next).toContain('Matched');
   expect(audit.ledgerProof([check, check], runs)[0].next).toContain('Hold');
 });
+
+it('identifies expiry and missing controls separately', () => {
+  const result = audit.assuranceCalendar(
+    [row('Assurance', { control: 'Restore', verifiedThrough: '2026-12-30' })],
+    '2026-12-30',
+    ['Restore', 'Permissions'],
+  );
+  expect(result.map((x) => x.days)).toEqual(['0', '—']);
+  expect(result[1].action).toContain('Missing');
+});
