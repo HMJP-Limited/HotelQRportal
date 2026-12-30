@@ -1,3 +1,5 @@
+import { AdminLocationService } from '../admin/admin.services.js';
+import { inventoryAction, inventoryInput, inventorySnapshot } from '../admin/booking-inventory.js';
 import { managementBook, manage, invoices, accrue, monthEnds } from './management-accounts.js';
 import { quotes, quoteQuery } from './availability.js';
 import { HoldExpiry } from './hold-expiry.js';
@@ -174,7 +176,7 @@ it('enforces duty boundaries, reviewed employment records, routing, retention an
 });
 
 it('serializes competing holds, checks staff assignment, applies deposits only after review and preserves reversals', async () => {
-  const { owner, desk, admin, worker, finance, room, post, get, today } = await fixture();
+  const { p, owner, desk, admin, worker, finance, room, post, get, today } = await fixture();
   await post(owner, 'Duty', {
     assignment: worker.assignment,
     duty: 'Housekeeping',
@@ -184,6 +186,7 @@ it('serializes competing holds, checks staff assignment, applies deposits only a
   await post(worker, 'Clean', { room, version: '1' });
   await post(admin, 'Inspect', { room, version: '2', outcome: 'Released' });
   await post(admin, 'RoomType', { room, type: 'DLX', capacity: '2' });
+  await seedApproved(p, room);
   await post(admin, 'Rate', {
     code: 'FLEX',
     type: 'DLX',
@@ -1352,6 +1355,7 @@ it('runs an inspected registered stay, deposit refund, one room posting, indepen
     action: 'Grant',
   });
   await post(admin, 'RoomType', { room, type: 'DBL', capacity: '2' });
+  await seedApproved(p, room);
   const end = dayOffset(today, 1);
   await post(admin, 'Rate', { code: 'DESK', type: 'DBL', start: today, end, nightly: '100' });
   const booking = await post(desk, 'Hold', {
@@ -1548,6 +1552,7 @@ async function reservationFixture() {
     action: 'Grant',
   });
   await post(admin, 'RoomType', { room, type: 'DBL', capacity: '2' });
+  await seedApproved(p, room);
   await post(admin, 'Rate', {
     code: 'DESK',
     type: 'DBL',
@@ -1697,7 +1702,8 @@ it('limits availability to desk staff and rejects a stale quote while preserving
   await expect(search(1, 1)).rejects.toMatchObject({ status: 400 });
   await expect(search(0, 366)).rejects.toMatchObject({ status: 400 });
   const [stale] = await search(1, 2);
-  await post(admin, 'RoomType', { room, type: 'DBL', capacity: '3' });
+  await expect(post(admin, 'RoomType', { room, type: 'DBL', capacity: '3' })).rejects.toThrow();
+  await db.$executeRaw`update booking_inventory set version=version+1 where room=${room}`;
   const hold = fields(1, 2);
   await expect(
     post(desk, 'Hold', { ...hold, quoteVersion: stale.quoteVersion }),
@@ -1730,6 +1736,7 @@ it('keeps a maintenance block authoritative after quoting and offers other eligi
   const { p, post, admin, desk, room, fields, search, claims } = await reservationFixture();
   const alternative = await db.room.create({ data: { propertyId: p, number: '22' } });
   await post(admin, 'RoomType', { room: alternative.id, type: 'DBL', capacity: '2' });
+  await seedApproved(p, alternative.id);
   const [offer] = await search(3, 5);
   await post(admin, 'RoomBlock', { room, condition: 'Maintenance', evidence: 'Repairs' });
   await expect(
@@ -1904,6 +1911,7 @@ it('lifecycle: changing a held room preserves expiry and rejects external rooms 
   ).rejects.toThrow();
   const room = (await db.room.create({ data: { propertyId: p, number: '45' } })).id;
   await post(admin, 'RoomType', { room, type: 'DBL', capacity: '2' });
+  await seedApproved(p, room);
   await post(desk, 'Amend', { ...amend(booking, 2, 5, '1'), room });
   expect(await readBooking(booking)).toMatchObject({ room, expires: deadline, state: 'Held' });
   expect(await claims()).toHaveLength(3);
@@ -1977,4 +1985,238 @@ it('lifecycle: duplicate references, incomplete source details, personal contact
   ).rejects.toThrow();
   expect((await readBooking(booking)).partySize).toBe(1);
   expect(await claims()).toHaveLength(2);
+});
+
+async function seedApproved(p: string, room: string) {
+  await db.$executeRaw`insert into booking_categories(property_id,code,label,capacity,adults,children,beds,amenities)
+ select ${p},data->>'type','Fixture',2,2,0,0,'' from hotel_controls where property_id=${p} and kind='RoomType' and code=${room} on conflict do nothing`;
+  await db.$executeRaw`insert into booking_inventory(property_id,room,legacy_id,category,capacity,verified_by,approved_by)
+ select ${p},code,code,data->>'type',2,author,author from hotel_controls where property_id=${p} and kind='RoomType' and code=${room}`;
+}
+
+async function register() {
+  const f = await fixture();
+  const { owner, p, room, admin, worker, post } = f;
+  const reason = 'Physical check QA';
+  const run = (input: object, user = owner) =>
+    db.$transaction((tx) => inventoryAction(tx, p, user, inventoryInput.parse(input)));
+  const snapshot = () => db.$transaction((tx) => inventorySnapshot(tx, p, owner));
+  const row = {
+    legacy: 'A-001',
+    number: '21',
+    category: 'DBL',
+    floor: '1',
+    wing: 'East',
+    section: '',
+    capacity: 2,
+  };
+  const preview = async (rows = [row]) => {
+    const result = await run({ action: 'preview', rows });
+    if (!('preview' in result)) throw Error('No preview');
+    return result;
+  };
+  async function save(rows = [row]) {
+    return run({ action: 'import', rows, reason, token: (await preview(rows)).token });
+  }
+  const act = (action: string, version: number, fields: object = {}) =>
+    run({ action, selection: [{ id: room, version }], reason, ...fields });
+  async function inspect(version: number) {
+    if (!version)
+      await post(owner, 'Duty', {
+        assignment: worker.assignment,
+        duty: 'Housekeeping',
+        action: 'Grant',
+      });
+    await post(admin, 'Assign', { room, worker: worker.id, version: String(version) });
+    await post(worker, 'Clean', { room, version: String(version + 1) });
+    await post(admin, 'Inspect', { room, version: String(version + 2), outcome: 'Released' });
+  }
+  await run({
+    action: 'category',
+    code: 'DBL',
+    label: 'Double',
+    capacity: 2,
+    adults: 2,
+    children: 1,
+    beds: 0,
+    amenities: 'Step free',
+    reason,
+  });
+  return { ...f, reason, row, run, act, preview, save, snapshot, inspect };
+}
+it('inventory isolates hotels and rejects duplicate, excessive, stale and unauthorised changes', async () => {
+  const a = await register(),
+    b = await register();
+  const { row, preview, save, act, run, desk, snapshot, reason } = a;
+  expect(() =>
+    inventoryInput.parse({ action: 'preview', rows: [{ ...row, capacity: 0 }] }),
+  ).toThrow();
+  await expect(run({ action: 'preview', rows: [row] }, desk)).rejects.toMatchObject({
+    status: 403,
+  });
+  for (const bad of [
+    { ...row, legacy: 'other' },
+    { ...row, number: '22' },
+    { ...row, capacity: 3, legacy: 'b', number: '23' },
+  ]) {
+    expect((await preview([row, bad])).preview[1].error).toBeTruthy();
+    await expect(save([row, bad])).rejects.toThrow();
+  }
+  const { token } = await preview();
+  await save();
+  await b.save();
+  await expect(run({ action: 'import', rows: [row], reason, token })).rejects.toMatchObject({
+    status: 409,
+  });
+  await expect(act('verify', 1, { selection: [{ id: b.room, version: 1 }] })).rejects.toThrow();
+  await expect(save()).resolves.toEqual({ count: 0 });
+  await save([{ ...row, number: '001' }]);
+  expect((await snapshot()).rooms[0]).toMatchObject({ number: '001', id: a.room, version: 2 });
+  expect((await b.snapshot()).rooms[0]).toMatchObject({ number: '21', id: b.room });
+  await act('retire', 2);
+  expect((await snapshot()).history).toHaveLength(4);
+  expect((await snapshot()).rooms[0].retired).toBe(true);
+});
+it('inventory requires verified release and activation and keeps scheduled repairs out of quotes', async () => {
+  const { act, room, admin, post, save, inspect, snapshot, p, today, desk } = await register();
+  const day = (n: number) => dayOffset(today, n);
+  const search = (n: number) =>
+    db.$transaction(async (tx) =>
+      quotes(await context(tx, p, desk), { start: day(n), end: day(n + 1), guests: 1 }),
+    );
+  await save();
+  await post(admin, 'Rate', {
+    code: 'DESK',
+    type: 'DBL',
+    start: today,
+    end: day(400),
+    nightly: '20000',
+  });
+  expect(await search(1)).toHaveLength(0);
+  await expect(act('activate', 1)).rejects.toThrow();
+  await act('verify', 1);
+  await expect(act('activate', 2)).rejects.toThrow();
+  await inspect(0);
+  await act('activate', 2);
+  await expect(act('retire', 2)).rejects.toMatchObject({ status: 409 });
+  await act('block', 3, { starts: day(2), ends: day(4) });
+  expect(await search(1)).toHaveLength(1);
+  expect(await search(3)).toHaveLength(0);
+  expect(await search(4)).toHaveLength(1);
+  await act('block', 4, { starts: today, ends: null });
+  const restriction = (await snapshot()).restrictions[0].id;
+  expect(await search(6)).toHaveLength(0);
+  await expect(act('clear', 5, { restriction })).rejects.toThrow();
+  await inspect(3);
+  await act('clear', 5, { restriction });
+  expect((await search(6))[0].room).toBe(room);
+  expect(await search(3)).toHaveLength(0);
+});
+it('inventory serialises competing maintenance and reservation writes and protects promises', async () => {
+  const { p, room, owner, hold, today, search } = await reservationFixture();
+  const change = (action: string, extra: object = {}) =>
+    db.$transaction((tx) =>
+      inventoryAction(
+        tx,
+        p,
+        owner,
+        inventoryInput.parse({
+          action,
+          selection: [{ id: room, version: 1 }],
+          reason: 'Test protection',
+          ...extra,
+        }),
+      ),
+    );
+  const block = () => change('block', { starts: dayOffset(today, 2), ends: null });
+  const results = await Promise.allSettled([hold(2, 4), block()]);
+  expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  expect(await search(2, 4)).toHaveLength(0);
+  await hold(0, 1);
+  const version = results[1].status === 'fulfilled' ? 2 : 1;
+  await expect(change('retire', { selection: [{ id: room, version }] })).rejects.toThrow();
+  const preview = await db.$transaction((tx) =>
+    inventoryAction(
+      tx,
+      p,
+      owner,
+      inventoryInput.parse({
+        action: 'preview',
+        rows: [
+          {
+            number: '22',
+            legacy: room,
+            category: 'DBL',
+            capacity: 2,
+            floor: '1',
+            wing: '',
+            section: '',
+          },
+        ],
+      }),
+    ),
+  );
+  expect(preview).toMatchObject({
+    preview: [{ error: 'Resolve live stay or reservations first' }],
+  });
+});
+
+it('inventory enforces delegated grants, revocation, and legacy update and delete guards', async () => {
+  const { p, room, desk, act, run, save, reason } = await register();
+  await save();
+  const legacy = new AdminLocationService(db);
+  await expect(
+    legacy.updateRoom(room, { number: '21', directions: 'East lift' }),
+  ).resolves.toMatchObject({ directions: 'East lift' });
+  await expect(legacy.updateRoom(room, { number: '22' })).rejects.toMatchObject({ status: 409 });
+  await expect(legacy.removeRoom(room)).rejects.toMatchObject({ status: 409 });
+  await db.$executeRaw`insert into staff_page_grants(assignment_id,property_id,user_id,role,tasks)
+ values(${desk.assignment},${p},${desk.id},'front_desk',array['booking.view','booking.verify'])`;
+  const selection = [{ id: room, version: 1 }];
+  await expect(run({ action: 'retire', selection, reason }, desk)).rejects.toMatchObject({
+    status: 403,
+  });
+  await run({ action: 'verify', selection, reason }, desk);
+  await act('retire', 2);
+  await db.$executeRaw`update staff_page_grants set tasks=array['booking.view'] where assignment_id=${desk.assignment}`;
+  await expect(
+    run({ action: 'verify', selection: [{ id: room, version: 3 }], reason }, desk),
+  ).rejects.toMatchObject({ status: 403 });
+});
+
+it('inventory enforces sale periods, horizon, turnaround, capacity and reapproval', async () => {
+  const { room, p, owner, search, today, post, admin, worker, hold } = await reservationFixture();
+  const act = (action: string, version: number, extra: object = {}) =>
+    db.$transaction((tx) =>
+      inventoryAction(
+        tx,
+        p,
+        owner,
+        inventoryInput.parse({
+          action,
+          reason: 'Seasonal rules',
+          selection: [{ id: room, version }],
+          ...extra,
+        }),
+      ),
+    );
+  await act('window', 1, {
+    from: dayOffset(today, 2),
+    until: dayOffset(today, 10),
+    horizon: 8,
+    buffer: 1,
+  });
+  expect(await search(2, 3)).toHaveLength(0);
+  await post(admin, 'Assign', { room, worker: worker.id, version: '0' });
+  await post(worker, 'Clean', { room, version: '1' });
+  await post(admin, 'Inspect', { room, version: '2', outcome: 'Released' });
+  await act('activate', 2);
+  expect(await search(1, 3)).toHaveLength(0);
+  expect(await search(8, 11)).toHaveLength(0);
+  expect(await search(8, 10)).toHaveLength(1);
+  expect(await search(9, 10)).toHaveLength(0);
+  await hold(4, 5);
+  expect(await search(3, 4)).toHaveLength(0);
+  expect(await search(5, 6)).toHaveLength(0);
+  expect(await search(6, 7)).toHaveLength(1);
 });

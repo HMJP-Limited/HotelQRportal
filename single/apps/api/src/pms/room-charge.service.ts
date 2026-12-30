@@ -18,6 +18,8 @@ export async function guardDiary(tx: Prisma.TransactionClient, roomId: string) {
     unknown[]
   >`select 1 from rooms r join properties p on p.id=r."propertyId" where r.id=${roomId} and
  (exists(select from hotel_bookings b where b.room=r.id and b.property_id=p.id and b.departure>(now() at time zone p."timeZone")::date and (b.state='Confirmed' or (b.state='Held' and b.expires>now())))
+ or exists(select from booking_restrictions m where m.room=r.id and m.cleared is null)
+ or exists(select from booking_room_status v where v.room=r.id and v.legacy_id is not null and (v.approved is not true or v.cleaning<>'Released'))
  or exists(select from hotel_controls h where h.property_id=p.id and h.kind='RoomBlock' and h.code=r.id and h.data->>'condition'='Maintenance'))`;
   if (blocked?.length)
     throw new ConflictException('Review the reservation diary or maintenance block first.');

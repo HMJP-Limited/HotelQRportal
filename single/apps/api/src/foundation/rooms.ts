@@ -53,6 +53,11 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
       );
       checkRevision(booking, v);
       await tx.$queryRaw`select id from rooms where id=${booking.room} and "propertyId"=${p} for update`;
+      requireThat(
+        (await availableRooms(c, booking.arrival, booking.departure, booking.room, booking.id))
+          .length === 1,
+        'Room is no longer available',
+      );
       const type = lookup(c, 'RoomType', booking.room)?.data;
       const [work] = await tx.$queryRaw<
         { state: string }[]
@@ -150,6 +155,11 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
   }
   await lockRooms(c, [v.room]);
   if (k === 'RoomType') {
+    requireThat(
+      !(await tx.$queryRaw<unknown[]>`select room from booking_inventory where room=${v.room}`)
+        .length,
+      'Use QR Admin room inventory to change this classification.',
+    );
     requireThat(
       !(await bookings(c)).some(
         (x) =>

@@ -97,6 +97,9 @@ export const adminPages = {
   'ai/providers': 'AI Providers',
   'ai/routing': 'Model Routing',
   'ai/activity': 'Activity & Health',
+  'settings/booking-room-management/rooms': 'Room register',
+  'settings/booking-room-management/categories': 'Categories and occupancy',
+  'settings/booking-room-management/availability': 'Room availability',
   'settings/staff-signin': 'Staff Sign-in',
   'settings/order-routing': 'Split Orders',
   'settings/promotions': 'Promotions',
@@ -290,6 +293,9 @@ const icons: Record<keyof typeof adminPages, LucideIcon> = {
   'ai/providers': ServerCog,
   'ai/routing': Network,
   'ai/activity': Activity,
+  'settings/booking-room-management/rooms': Building2,
+  'settings/booking-room-management/categories': Boxes,
+  'settings/booking-room-management/availability': CalendarClock,
   'settings/staff-signin': CreditCard,
   'settings/order-routing': CreditCard,
   'settings/promotions': CreditCard,
@@ -467,6 +473,7 @@ export const navigationGroups = [
   { id: 'reports', label: 'Reports', icon: FileText },
   { id: 'notifications', label: 'Notification Settings', icon: Bell },
   { id: 'printing', label: 'Print & Document Management', icon: Printer },
+  { id: 'settings/booking-room-management', label:'Booking & Room Management',icon:Building2 },
   { id: 'settings', label: 'Settings', icon: Settings2 },
   { id: 'paystack', label: 'Paystack Collections', icon: CreditCard },
   { id: 'paystack-lab', label: 'Paystack Testing & Compliance', icon: FlaskConical },
@@ -486,6 +493,7 @@ export const navigationGroups = [
           : ['settings/printers', 'settings/receipts'].includes(section)
             ? group.id === 'printing'
             : section.startsWith(`${group.id}/`)) &&
+        !(group.id==="settings" && section.startsWith("settings/booking-room-management/")) &&
         !workspaceItems.some((item) => item.section === section),
     )
     .map(([section, label]) => ({

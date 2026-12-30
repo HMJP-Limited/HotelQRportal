@@ -2,6 +2,17 @@ import { GREETING_TASKS, greetingOutletTask } from './greeting-access.js';
 /** Additive tasks. Each server handler must explicitly opt in. */
 export const STAFF_TASKS = {
   ...GREETING_TASKS,
+  'booking.view': ['/settings/booking-room-management/rooms', 'View room inventory and readiness'],
+  'booking.edit': ['/settings/booking-room-management/rooms', 'Import and classify rooms'],
+  'booking.verify': ['/settings/booking-room-management/rooms', 'Verify physical room records'],
+  'booking.activate': [
+    '/settings/booking-room-management/rooms',
+    'Approve activation and retirement',
+  ],
+  'booking.block': [
+    '/settings/booking-room-management/availability',
+    'Manage dated maintenance restrictions',
+  ],
   'correction.request': ['/stores', 'Request an evidenced stock correction as a keeper'],
   'correction.review': ['/stores', 'Independently review stock corrections with MFA'],
   'correction.post': ['/stores', 'Post independently approved stock corrections with MFA'],
@@ -150,7 +161,7 @@ export const propertyTask = (id: StaffTask) =>
   id.startsWith('greetings.')
     ? !greetingOutletTask(id)
     : !['stock.view', 'stock.count', 'stock.adjust'].includes(id) &&
-      /^(ops|breakfast|rota|approvals|supplies|manager|finance|qr|reports|restaurant|catalogue|outlets|destinations|menus|information|sku|stock)\./.test(
+      /^(booking|ops|breakfast|rota|approvals|supplies|manager|finance|qr|reports|restaurant|catalogue|outlets|destinations|menus|information|sku|stock)\./.test(
         id,
       );
 export function tasksForPath(path: string) {
