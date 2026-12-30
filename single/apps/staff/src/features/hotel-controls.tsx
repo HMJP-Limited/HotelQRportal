@@ -1,3 +1,4 @@
+import {reconcileOpening} from '../lib/opening'
 import { turnover, workOptions } from '../lib/turnover.js';
 import { bankCheck } from '../lib/bank-check';
 import { ReasonField } from '@hotelqr/report-ui';
@@ -111,6 +112,7 @@ function Accounts({
         </details>
         <details>
           <summary>Trial balance and financial position · {d.day}</summary>
+          {f.management?.rollForward&&<Opening key={d.day} ledger={f.management.rollForward}/>}
           {table(
             ['Account', 'Class', 'Debit', 'Credit'],
             f.statement.map((x) => [
@@ -1255,4 +1257,16 @@ export function HotelControls({
       )}
     </>
   );
+}
+
+function Opening({ledger}:{ledger:Record<string,string>[]}){
+ const [text,update]=useState('')
+ const result=()=>{try{
+ const rows=reconcileOpening(text,ledger)
+ return <><p role="status">{rows.filter(x=>x.issue!=='Matched').length} exceptions · {rows.length} accounts</p><table><thead><tr><th>Account</th><th>Opening variance</th><th>Check</th></tr></thead><tbody>{rows.map(x=><tr key={x.account}><td>{x.account}</td><td>{x.variance}</td><td>{x.issue}</td></tr>)}</tbody></table></>
+ }catch(e){return <p role="alert">{(e as Error).message}</p>}}
+ return <details><summary>Import a trial balance for opening checks</summary><p>Use the previous signed close. CSV or tab-separated, one row per account. Enter zero on the unused side. This preview makes no postings.</p>
+ <input aria-label="Opening balance file" type="file" accept=".csv,.tsv" onChange={async e=>{const f=e.currentTarget.files?.[0];update('');if(f&&f.size<=1000000)update(await f.text());else if(f)update('File too large')}}/>
+ <textarea aria-label="Opening balance rows" value={text} onChange={e=>update(e.target.value)} placeholder={'Account,Debit,Credit\nBank,100,0\nEquity,0,100'}/>
+ {text&&result()}</details>
 }
