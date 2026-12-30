@@ -3,6 +3,9 @@ import { guestPages, extras, guestLabels, type GuestPage } from '@hotelqr/contra
 import { ownerApi } from '../api.js';
 import './booking-inventory.css';
 const labels: Record<string, string> = {
+  cutoff: 'Lagos cutoff time (24-hour HH:mm)',
+  autoStart: 'Open the audit for preparation at cutoff',
+  separateGrants: 'Require separate preparation and approval grants for finance staff',
   drawers: 'Station and reception till pairs',
   floatLimit: 'Maximum opening float in naira',
   rosterRequired: 'Require an active hotel shift to open and collect',
@@ -149,6 +152,22 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
           Staff must record a pass or fault for every item. A fault returns the room to its assigned
           cleaner. Use the reason to describe the issue without guest details. Safety problems also
           require a maintenance block.
+        </p>
+      )}
+      {page === 'business-date' && (
+        <p>
+          On activation, lodging starts on the Lagos calendar date, or the previous date before
+          cutoff. The date stays open until independent approval advances it one day. Existing
+          service dates, outlet business days and staff shifts stay separate. Review open postings
+          before activation.
+        </p>
+      )}
+      {page === 'night-audit' && (
+        <p>
+          Use Hotel controls → Reservations → Reconcile reception night. Select the open lodging
+          date and compare independent totals. Automatic start creates a review record only. A
+          different authorised reviewer must approve. Resolve outstanding arrivals, departures and
+          unverified claims before closing. Hotel management retains the operating decisions.
         </p>
       )}
       {page === 'shifts' && (

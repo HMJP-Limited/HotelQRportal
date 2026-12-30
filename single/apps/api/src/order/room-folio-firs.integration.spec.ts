@@ -1096,7 +1096,9 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       await prisma.outlet.deleteMany({ where: { propertyId } });
       await prisma.roleAssignment.deleteMany({ where: { propertyId } });
       await prisma.user.deleteMany({ where: { propertyId } });
-      await prisma.property.deleteMany({ where: { id: propertyId } });
+      // Immutable posting dates retain their test property in the disposable database.
+      await prisma.$executeRaw`delete from properties where id=${propertyId}
+        and not exists (select 1 from lodging_event_dates where property_id=${propertyId})`;
     }
     await prisma.$disconnect();
   });

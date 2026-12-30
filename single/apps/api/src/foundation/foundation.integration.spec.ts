@@ -3250,3 +3250,169 @@ it('reports departure to release, failed inspection and overdue work with one su
     await db.$queryRaw`select id from staff_desk_items where property_id=${p} and title='Daily room exception'`,
   ).toEqual([{ id }]);
 });
+
+import { calendar, startDueNights } from './lodging-date.js';
+it('lodging date: preserves the finance midnight fix at 22:59 and 23:01 UTC and the Lagos cutoff independently', async () => {
+  const { p, owner, get, outlet } = await fixture();
+  const check = await db.$queryRaw<
+    { calendar: string; business: string }[]
+  >`select (t at time zone 'Africa/Lagos')::date::text calendar,lodging_date_at(t,time '04:00')::text business
+from unnest(array['2026-12-31T22:59Z','2026-12-31T23:01Z','2027-01-01T02:59:59.999Z','2027-01-01T03:00Z','2027-01-01T03:00:00.001Z']::timestamptz[]) t order by t`;
+  expect(check.map((x) => [x.calendar, x.business])).toEqual([
+    ['2026-12-31', '2026-12-31'],
+    ['2027-01-01', '2026-12-31'],
+    ['2027-01-01', '2026-12-31'],
+    ['2027-01-01', '2027-01-01'],
+    ['2027-01-01', '2027-01-01'],
+  ]);
+  for (const time of ['22:59', '23:01'])
+    await db.order.create({
+      data: {
+        propertyId: p,
+        outletId: outlet,
+        number: uuid(),
+        placedAt: new Date('2026-12-31T' + time + 'Z'),
+        subtotalMinor: 10000,
+        taxMinor: 0,
+        serviceChargeMinor: 0,
+        totalMinor: 10000,
+        paymentMethod: 'manual_pos',
+        currency: 'NGN',
+      },
+    });
+  expect(
+    (await get(owner, '2027-01-01')).finance!.days.slice(-2).map((x) => x.outlets[0].pending),
+  ).toEqual([1, 1]);
+});
+async function dateFixture() {
+  const f = await fixture();
+  const { registerConfig } = await import('../admin/guest-register.js');
+  const { p, owner, today, post, get, finance, admin } = f;
+  const configure = (page: 'business-date' | 'night-audit', value: unknown, revision = 0) =>
+    db.$transaction(async (tx) => {
+      await lock(tx, p);
+      return registerConfig(await context(tx, p, owner), page, {
+        value,
+        revision,
+        reason: 'ApprovedQA',
+      });
+    });
+  await expect(configure('business-date', { enabled: true, cutoff: '24:01' })).rejects.toThrow();
+  await configure('night-audit', { autoStart: true, separateGrants: true });
+  await configure('business-date', { enabled: true, cutoff: '00:00' });
+  const day = dayOffset(today, -1);
+  const totals = async () => ({
+    day,
+    cash: '0',
+    bank: '0',
+    posted: '0',
+    accommodation: '0',
+    fingerprint: (await get(owner, day)).night!.key,
+    evidence: 'Counted',
+  });
+  await expect(post(owner, 'Night', await totals())).rejects.toThrow();
+  await db.$executeRaw`update lodging_calendar set day=${day}::date where property_id=${p}`;
+  for (const [person, task] of [
+    [finance, 'night.prepare'],
+    [admin, 'night.approve'],
+  ] as const)
+    await db.$executeRaw`insert into staff_page_grants(assignment_id,property_id,user_id,role,tasks) values(${person.assignment},${p},${person.id},${person.roles[0].role},array[${task}])`;
+  return { ...f, day, totals, configure };
+}
+it('lodging date: one scheduled or manual run and one independent advancement leave the outlet day open', async () => {
+  const { p, owner, day, today, finance, admin, post, totals, configure, outlet, get } =
+    await dateFixture();
+  const outletDay = await db.businessDay.create({
+    data: {
+      propertyId: p,
+      outletId: outlet,
+      businessDate: new Date(day),
+      openingFloatMinor: 50000,
+      openedBy: owner.id,
+    },
+  });
+  const shift = await db.tillShift.create({
+    data: {
+      businessDayId: outletDay.id,
+      cashierId: owner.id,
+      registerName: 'Bar',
+      openingMinor: 50000,
+    },
+  });
+  const fields = await totals();
+  await expect(post(admin, 'Night', fields)).rejects.toThrow();
+  const results = await Promise.allSettled([
+    post(finance, 'Night', fields),
+    post(finance, 'Night', fields),
+    startDueNights(db),
+    startDueNights(db),
+  ]);
+  expect(results.slice(2).every((x) => x.status === 'fulfilled')).toBe(true);
+  expect(results.slice(0, 2).filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+  const [run] = await db.$queryRaw<
+    { ticket: string }[]
+  >`select ticket from lodging_runs where property_id=${p}`;
+  const ticket = run.ticket;
+  await expect(post(finance, 'Approve', { ticket })).rejects.toThrow();
+  await expect(configure('business-date', { enabled: true, cutoff: '02:00' }, 1)).rejects.toThrow(
+    /pending/,
+  );
+  const approvals = await Promise.allSettled([
+    post(admin, 'Approve', { ticket }),
+    post(owner, 'Approve', { ticket }),
+  ]);
+  expect(approvals.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+  expect((await calendar(db, p)).day).toBe(today);
+  expect((await get(owner, day)).night!.signed).toBe(true);
+  expect(
+    await db.$queryRaw`select day::text,preparer from lodging_runs where property_id=${p} and approved is not null`,
+  ).toEqual([{ day, preparer: finance.id }]);
+  expect(await db.businessDay.findUnique({ where: { id: outletDay.id } })).toEqual(outletDay);
+  expect(await db.tillShift.findUnique({ where: { id: shift.id } })).toEqual(shift);
+});
+it('lodging date: stale totals require withdrawal and fresh submission, event dates stay immutable', async () => {
+  const { p, owner, day, today, finance, admin, post, totals, configure, get } =
+    await dateFixture();
+  await startDueNights(db);
+  const ticket = await post(finance, 'Night', await totals());
+  await db.$executeRaw`insert into store_postings(property_id,location,event,reference,debit,credit,amount) values(${p},'shared','reservation/date-qa','date-qa','Cash','Guest advances',1000)`;
+  await expect(post(admin, 'Approve', { ticket })).rejects.toThrow();
+  expect((await calendar(db, p)).day).toBe(day);
+  await post(finance, 'Withdraw', { ticket });
+  const next = await post(finance, 'Night', { ...(await totals()), cash: '10' });
+  await post(admin, 'Approve', { ticket: next });
+  await configure('business-date', { enabled: true, cutoff: '04:00' }, 1);
+  expect((await get(owner, day)).night!.cash).toBe(1000);
+  expect((await get(owner, today)).night!.cash).toBe(0);
+  expect(
+    await db.$queryRaw`select calendar_day::text,business_day::text from lodging_event_dates where property_id=${p}`,
+  ).toEqual([{ calendar_day: today, business_day: day }]);
+  await expect(
+    db.$executeRaw`update lodging_event_dates set business_day=calendar_day where property_id=${p}`,
+  ).rejects.toThrow();
+});
+
+it('lodging date: revoked grants and pending claims block approval, rejection releases the same run', async () => {
+  const { p, room, finance, admin, owner, day, today, post, totals, get } = await dateFixture();
+  const booking = uuid(),
+    claim = uuid();
+  await db.$executeRaw`insert into hotel_bookings(property_id,id,room,reference,arrival,departure,plan,nightly,state,contact_ref)
+values(${p},${booking},${room},'TEST-01',${today}::date,${today}::date+2,'TEST',100,'Confirmed','TEST')`;
+  const ticket = await post(finance, 'Night', await totals());
+  await db.$executeRaw`delete from staff_page_grants where assignment_id=${admin.assignment}`;
+  await expect(post(admin, 'Approve', { ticket })).rejects.toThrow();
+  await post(owner, 'Reject', { ticket });
+  const fields = await totals();
+  const fresh = await post(finance, 'Night', fields);
+  await db.$executeRaw`insert into folio_actions(property_id,booking,id,actor,request,result) values(${p},${booking},${claim},${owner.id},'{"op":"claim","method":"transfer"}','{}')`;
+  await expect(post(owner, 'Approve', { ticket: fresh })).rejects.toThrow(/unverified/);
+  expect((await calendar(db, p)).day).toBe(day);
+  await db.$executeRaw`insert into folio_actions(property_id,booking,id,actor,request,result) values(${p},${booking},${uuid()},${owner.id},${JSON.stringify({ op: 'dismiss', claim })}::jsonb,'{}')`;
+  const approval = await post(owner, 'Approve', { ticket: fresh });
+  await post(owner, 'Approve', { ticket: fresh }, approval);
+  expect((await calendar(db, p)).day).toBe(today);
+  expect((await get(owner, day)).night?.signed).toBe(true);
+  expect(await db.$queryRaw`select ticket from lodging_runs where property_id=${p}`).toEqual([
+    { ticket: fresh },
+  ]);
+});

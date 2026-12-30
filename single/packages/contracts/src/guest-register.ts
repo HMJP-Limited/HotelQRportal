@@ -1,4 +1,6 @@
 export const guestPages = {
+  'business-date':'Lodging business date',
+  'night-audit':'Night audit controls',
   shifts:'Reception shifts and floats',
   handover:'Reception handover',
   supplies:'Room supplies and minibar',

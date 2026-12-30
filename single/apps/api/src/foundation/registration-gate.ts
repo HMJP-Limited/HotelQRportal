@@ -40,6 +40,8 @@ export const drawerPairs = (s: string) =>
     .filter((x) => x.trim())
     .map((x) => x.split('|').map((y) => y.trim()));
 export const defaults = {
+  'business-date': { enabled: false, cutoff: '00:00' },
+  'night-audit': { autoStart: false, separateGrants: true },
   shifts: {
     enabled: false,
     drawers: '',
@@ -117,6 +119,11 @@ export const defaults = {
 };
 const nairaLimit = z.number().int().min(0).max(21474836);
 export const policies = {
+  'business-date': z.strictObject({
+    enabled: z.boolean(),
+    cutoff: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  }),
+  'night-audit': z.strictObject({ autoStart: z.boolean(), separateGrants: z.boolean() }),
   shifts: z
     .strictObject({
       enabled: z.boolean(),

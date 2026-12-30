@@ -1,3 +1,4 @@
+import { calendar, prepareNight, lockNight, finishNight, nightRight } from './lodging-date.js';
 import { drawerForms, drawerCommand } from './drawers.js';
 import { repair, exceptionForm, repairForms } from './repairs.js';
 import { workRights } from './turnover.js';
@@ -47,6 +48,7 @@ function canDecide(c: Ctx, t: Ticket) {
   if (
     !['Pending', 'Endorsed'].includes(t.state) ||
     [t.author, t.endorser].includes(c.who) ||
+    (t.kind === 'Night' && !nightRight(c, c.who, 'approve')) ||
     !qualified(c, c.who, t.kind)
   )
     return false;
@@ -55,6 +57,7 @@ function canDecide(c: Ctx, t: Ticket) {
   const primaryBlocked =
     t.policy.blocked?.split(',').includes(reviewer) ||
     [t.author, t.endorser].includes(reviewer) ||
+    (t.kind === 'Night' && !nightRight(c, reviewer, 'approve')) ||
     !qualified(c, reviewer, t.kind);
   return (
     !reviewer ||
@@ -192,8 +195,11 @@ export async function command(c: Ctx, request: Input) {
           'The closing snapshot changed. Reject this request and submit the new period.',
         );
       }
+      if (t.kind === 'Night' && state === 'Approved') await lockNight(c, t.data.day, t.id);
       if (state === 'Approved') result = await execute(c, t.kind, t.data, t.id);
     }
+    if (t.kind === 'Night' && state !== 'Endorsed')
+      await finishNight(c, t.data.day, t.id, state === 'Approved');
     if (state === 'Endorsed')
       await tx.$executeRaw`update hotel_requests set endorser=${who},state='Endorsed' where property_id=${p} and id=${t.id}`;
     else
@@ -252,6 +258,7 @@ export async function command(c: Ctx, request: Input) {
             (s) =>
               !blocked.includes(s.id) &&
               qualified(c, s.id, k) &&
+              (k !== 'Night' || nightRight(c, s.id, 'approve')) &&
               (!policy.reviewer || [policy.reviewer, policy.substitute].includes(s.id)),
           )
           .map((s) => s.id),
@@ -292,6 +299,7 @@ export async function command(c: Ctx, request: Input) {
         revision: revision(c, k, v),
       };
       await tx.$executeRaw`insert into hotel_requests(property_id,id,kind,data,note,author,due,policy,state) values(${p},${id},${k},${JSON.stringify(v)}::jsonb,${reason},${who},now()+${Number(policy.hours ?? 24)}*interval '1 hour',${JSON.stringify(rules)}::jsonb,'Pending')`;
+      if (k === 'Night') await prepareNight(c, v.day, id);
       result = { state: 'Pending', policy: rules };
       message = two ? 'Sent for two independent reviews' : 'Sent for independent review';
     } else {
@@ -340,6 +348,41 @@ export async function read(c: Ctx, date?: string) {
     }));
   const work = rooms && rights.queue ? await roomWork(c) : [];
   const fieldChoices = { ...choices };
+  const report = financial ? await night(c, day) : null;
+  if (visible.Night && report) {
+    const active = await calendar(tx, p);
+    if (!nightRight(c, who, 'prepare')) delete visible.Night;
+    else {
+      fieldChoices.fingerprint = [report.key];
+      visible.Night = {
+        ...visible.Night,
+        hint: [
+          visible.Night.hint,
+          active
+            ? 'Lodging date ' +
+              active.day +
+              ' · ' +
+              active.status +
+              ' · ' +
+              (active.due ? 'Cutoff passed' : 'Cutoff ' + active.cutoff + ' Lagos next day') +
+              '. Select the lodging date before submitting.'
+            : '',
+          'Selected ' +
+            day +
+            ' · cash ' +
+            (report.cash / 100).toFixed(2) +
+            ' · bank ' +
+            (report.bank / 100).toFixed(2) +
+            ' · room ' +
+            (report.room / 100).toFixed(2) +
+            ' · POS ' +
+            (report.pos / 100).toFixed(2),
+        ]
+          .filter(Boolean)
+          .join(' '),
+      };
+    }
+  }
   for (const kind of ['Clean', 'Inspect']) {
     const form = visible[kind];
     if (!form) continue;
@@ -441,7 +484,7 @@ export async function read(c: Ctx, date?: string) {
     rooms: roomList.map((r) => ({ id: r.id, number: r.number, occupied: !!r.stays.length })),
     work,
     folios: access.front || access.finance ? await deskFolios(c) : [],
-    night: financial ? await night(c, day) : null,
+    night: report,
     bookings: access.front || access.finance ? await bookings(c) : [],
     controls: c.controls
       .filter((x) => canSee(c, x.kind))

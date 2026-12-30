@@ -1,3 +1,4 @@
+import { NightScheduler } from '../foundation/night-scheduler.js';
 import { ClockBridge } from '../foundation/time-bridge.js';
 import { HoldExpiry } from '../foundation/hold-expiry.js';
 import { DeskController } from './desk.controller.js';
@@ -41,6 +42,7 @@ import { ConfigService } from '@nestjs/config';
   ],
   providers: [
     HoldExpiry,
+    NightScheduler,
     StaffService,
     DeliveryProofService,
     {
