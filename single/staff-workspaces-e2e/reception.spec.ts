@@ -324,3 +324,91 @@ test('keeps the guest register scoped, masked and permission aware', async ({ pa
   await click('Close register');
   await expect(desk.getByText(/E•••/)).toHaveCount(0);
 });
+test('rechecks the selected arrival and limits exceptions to reviewers', async ({ page }) => {
+  await fixture(page, 'front_desk');
+  const booking = '22222222-2222-4222-8222-222222222222';
+  await page.route('**/staff/reception/workspace*', (r) =>
+    r.fulfill({
+      json: {
+        layout: '08',
+        property: propertyId,
+        operator: 'Tester',
+        operatorId: 'fixture-owner',
+        properties: [{ id: propertyId, name: 'Ternopil Dew Hotel' }],
+        now: '2026-12-30T12:00:00Z',
+        today: '2026-12-30',
+        manage: true,
+        bookings: [],
+        selected: {
+          id: booking,
+          number: '102',
+          reference: 'CASE-1',
+          state: 'Confirmed',
+          arrival: '2026-12-30',
+          departure: '2026-12-31',
+        },
+      },
+    }),
+  );
+  let submitted = 0;
+  await page.route('**/staff/reception/admission/*', (r) => {
+    const x = r.request().postDataJSON();
+    expect(x.booking).toBe(booking);
+    if (x.op === 'preview')
+      return r.fulfill({
+        json: {
+          state: 'Confirmed',
+          checkin: true,
+          arrival: '2026-12-30',
+          departure: '2026-12-31',
+          party: 2,
+          source: 'Walk-in',
+          plan: 'DESK',
+          total: 6500000,
+          deposit: 3500000,
+          required: 3250000,
+          credit: 0,
+          currency: 'NGN',
+          message: 'Check the agreed stay and select a released room.',
+          options: [
+            { number: '102', room: 'A', time: '14:00', token: 'r1', canAdmit: true, needs: [] },
+            {
+              number: '103',
+              room: 'B',
+              time: '14:00',
+              token: 'r2',
+              move: true,
+              canAdmit: false,
+              needs: ['move'],
+            },
+          ],
+        },
+      });
+    expect(x).toMatchObject({
+      op: 'admit',
+      room: 'A',
+      token: 'r1',
+      registration: 'REG-1',
+      accepted: true,
+    });
+    submitted++;
+    return r.fulfill({ json: { message: 'Saved' } });
+  });
+  await page.goto('/reception');
+  const desk = page.getByRole('region', { name: 'Admission checks' });
+  await desk.getByText('Check admission · CASE-1').click();
+  await expect(desk.getByText(/Verified NGN 35000/)).toBeVisible();
+  await expect(desk.getByText('Check in to room 102')).toHaveCount(0);
+  await desk.getByText(/Guest confirms dates/).click();
+  await expect(desk.getByText('Check in to room 103')).toHaveCount(0);
+  await expect(desk.getByText(/Approve exception/)).toHaveCount(0);
+  await desk.getByLabel('Registration record code').fill('REG-1');
+  await desk.getByLabel('Registered lead name for verification').fill('Test Occupant');
+  if (process.env.RECEPTION_SHOTS)
+    await desk.screenshot({
+      path: process.env.RECEPTION_SHOTS + '/admit-' + test.info().project.name + '.png',
+    });
+  await desk.getByText('Check in to room 102').click();
+  await expect(desk.getByText(/Check-in recorded/)).toBeVisible();
+  expect(submitted).toBe(1);
+});

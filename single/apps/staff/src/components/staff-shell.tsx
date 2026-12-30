@@ -967,9 +967,9 @@ function StaffWorkspace({
         {!pos && (
           <a
             className="staff-sidebar__security"
-            href="/downloads/HotelQR-Staff-Pilot37-3.3.6.apk"
+            href="/downloads/HotelQR-Staff-Pilot38-3.3.7.apk"
             download
-            title="HotelQR Staff · Pilot 37 · 3.3.6"
+            title="HotelQR Staff · Pilot 38 · 3.3.7"
           >
             <Download aria-hidden="true" />
             <span>Download Android app</span>
@@ -1438,10 +1438,10 @@ function StaffWorkspace({
                   </div>
                   <div className="staff-profile-links">
                     {!pos && (
-                      <a href="/downloads/HotelQR-Staff-Pilot37-3.3.6.apk" download>
+                      <a href="/downloads/HotelQR-Staff-Pilot38-3.3.7.apk" download>
                         <Download aria-hidden="true" />
                         <span>
-                          Download Android app<small>HotelQR Staff · Pilot 37 · 3.3.6</small>
+                          Download Android app<small>HotelQR Staff · Pilot 38 · 3.3.7</small>
                         </span>
                         <ChevronRight aria-hidden="true" />
                       </a>

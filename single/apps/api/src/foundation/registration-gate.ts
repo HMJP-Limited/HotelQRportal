@@ -3,6 +3,15 @@ import { extras } from '@hotelqr/contracts';
 import { lookup, requireThat, type Ctx } from './model.js';
 const code = z.string().trim().min(1).max(60);
 export const defaults = {
+  arrival: {
+    enabled: false,
+    depositPercent: 100,
+    creditLimit: 0,
+    allowEarly: false,
+    alternatives: false,
+    validMinutes: 30,
+    inspectionHours: 24,
+  },
   registration: {
     active: false,
     effective: '',
@@ -17,6 +26,15 @@ export const defaults = {
   'authority-requests': { copies: false, recipients: [] as string[] },
 };
 export const policies = {
+  arrival: z.strictObject({
+    enabled: z.boolean(),
+    depositPercent: z.number().int().min(1).max(100),
+    creditLimit: z.number().int().min(0).max(21474836),
+    allowEarly: z.boolean(),
+    alternatives: z.boolean(),
+    validMinutes: z.number().int().min(1).max(1440),
+    inspectionHours: z.number().int().min(1).max(168),
+  }),
   registration: z.strictObject({
     active: z.boolean(),
     effective: z.iso.date(),

@@ -1,3 +1,4 @@
+import { admissionDesk, admissionInput } from './admission-desk.js';
 import { register, registerAction, registerConfig, configAction } from './guest-register.js';
 import type { GuestPage } from '@hotelqr/contracts';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
@@ -339,6 +340,25 @@ export class ReceptionWorkspaceController {
           message: 'Verify your identity to access protected registration controls.',
         },
       });
+  }
+  @Post('staff/reception/admission/:propertyId')
+  @Header('Cache-Control', 'private, no-store')
+  admission(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(admissionInput)) input: z.infer<typeof admissionInput>,
+    @Headers('x-step-up-token') step?: string,
+  ) {
+    if (input.op === 'approve') this.verifyRegister(step, user.id);
+    return this.db.$transaction(
+      async (tx) => {
+        await lock(tx, p);
+        const r = (await access(tx, user)).get(p);
+        permit(r?.manage && (await setting(tx, p)).layout);
+        return admissionDesk(await context(tx, p, user), r, this.encryption, input);
+      },
+      { timeout: 20000 },
+    );
   }
   @Post('staff/reception/register/:propertyId')
   @Header('Cache-Control', 'private, no-store')

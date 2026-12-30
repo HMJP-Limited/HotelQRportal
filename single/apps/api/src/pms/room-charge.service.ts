@@ -63,6 +63,11 @@ export class RoomChargeService {
     this.permit(room.propertyId, user);
     const stay = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM rooms WHERE id=${room.id} FOR UPDATE`;
+      const [controlled] = await tx.$queryRaw<
+        unknown[]
+      >`select 1 from hotel_controls where property_id=${room.propertyId} and kind='GuestPolicy' and code='arrival' and (data->>'json')::jsonb->>'enabled'='true'`;
+      if (controlled)
+        throw new ConflictException('Use the controlled reservation check-in for this hotel.');
       const now = new Date(),
         start = input.checkedInAt ? new Date(input.checkedInAt) : now;
       if (start > now) throw new ConflictException('Use Reservations for future arrivals.');

@@ -3,6 +3,12 @@ import { guestPages, extras, guestLabels, type GuestPage } from '@hotelqr/contra
 import { ownerApi } from '../api.js';
 import './booking-inventory.css';
 const labels: Record<string, string> = {
+  depositPercent: 'Minimum verified deposit (% of agreed stay, 1–100)',
+  creditLimit: 'Maximum unpaid balance on approved credit (₦, zero disables credit)',
+  allowEarly: 'Permit independently approved early arrivals',
+  alternatives: 'Offer inspected equivalent rooms with approval and consent',
+  validMinutes: 'Approval validity in minutes (1–1440)',
+  inspectionHours: 'Maximum hours since release (1–168)',
   active: 'Activate registration checks at check-in',
   effective: 'Effective date',
   jurisdiction: 'Applicable jurisdiction',
@@ -48,6 +54,13 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
   return (
     <section className="booking-register">
       <h2>{guestPages[page]}</h2>
+      {page === 'arrival' && (
+        <p>
+          Activate guest registration first. Check-in uses the approved room arrival time and the
+          accepted booking price. Pending finance reviews block admission. An exception needs a
+          different authorised reviewer. Key custody remains a separate procedure.
+        </p>
+      )}
       <p>
         Revision {data.revision} · Confirm local requirements and management approval before
         publishing.

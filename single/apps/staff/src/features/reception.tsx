@@ -1,3 +1,4 @@
+import { useAdmission, type AdmissionProps } from '../lib/use-admission.js';
 import { useGuestRegister, type RegisterProps } from '../lib/use-guest-register.js';
 import { deskOutbox } from '../lib/desk-outbox.js';
 import { useDeskContinuity } from '../lib/use-desk-continuity.js';
@@ -235,6 +236,28 @@ function Desk({
         </button>
       </header>
       {data.layout && data.manage && continuity}
+      {visible &&
+        online &&
+        data.layout &&
+        data.manage &&
+        booking &&
+        ['Held', 'Confirmed'].includes(booking.state) && (
+          <Admission
+            key={user + hotel + booking.id + booking.state}
+            reference={booking.reference}
+            booking={booking.id}
+            today={data.today}
+            uuid={() => crypto.randomUUID()}
+            refresh={() => void state.refetch()}
+            send={(body) =>
+              api('/api/v1/staff/reception/admission/' + data.property, {
+                method: 'POST',
+                cache: 'no-store',
+                body: JSON.stringify(body),
+              })
+            }
+          />
+        )}
       {visible && online && data.layout && data.manage && data.selected && (
         <GuestRegister
           key={user + hotel + data.selected.id}
@@ -632,6 +655,27 @@ function GuestRegister(props: Omit<RegisterProps, 'deliver'>) {
           <span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }} key={i}>
             {c.label}
           </span>
+        ),
+      )}
+    </section>
+  );
+}
+function Admission(props: AdmissionProps) {
+  const controls = useAdmission(props);
+  return (
+    <section aria-label="Admission checks" className="rx-continuity">
+      {controls.map((c, i) =>
+        c.run ? (
+          <button type="button" key={i} onClick={c.run}>
+            {c.label}
+          </button>
+        ) : c.set ? (
+          <label key={i}>
+            {c.label}
+            <input autoComplete="off" value={c.value} onChange={(e) => c.set?.(e.target.value)} />
+          </label>
+        ) : (
+          <span key={i}>{c.label}</span>
         ),
       )}
     </section>

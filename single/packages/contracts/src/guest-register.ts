@@ -1,4 +1,5 @@
 export const guestPages = {
+  arrival: 'Arrival and keys',
   registration: 'Guest registration',
   visitors: 'Occupants and visitors',
   privacy: 'Privacy and retention',

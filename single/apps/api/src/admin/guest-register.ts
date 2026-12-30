@@ -120,10 +120,16 @@ export async function registerConfig(c: Ctx, page: GuestPage, x?: z.infer<typeof
   current(x.revision === revision);
   const result = policies[page].safeParse(x.value);
   requireThat(result.success, 'Check the approved rules, required values and effective date.');
+  if (page === 'arrival' && policies.arrival.parse(result.data).enabled)
+    requireThat(liveRegister(c), 'Activate approved guest registration first.');
   if (page === 'registration') {
     requireThat(rule(c, 'privacy').days, 'Approve retention and lawful purpose first.');
     const next = policies.registration.parse(result.data);
     if (liveRegister(c) && (!next.active || next.effective > c.today)) {
+      requireThat(
+        !rule(c, 'arrival').enabled,
+        'Suspend admission controls before disabling registration.',
+      );
       const [pending] = await tx.$queryRaw<
         { id: string }[]
       >`select id from guest_register where property_id=${p} and departed is null limit 1`;

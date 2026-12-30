@@ -1,3 +1,4 @@
+import {useAdmission,type AdmissionProps} from '../../staff/src/lib/use-admission'
 import {useGuestRegister,type RegisterProps} from '../../staff/src/lib/use-guest-register'
 import * as Picker from 'expo-image-picker'
 import { File,Paths } from 'expo-file-system'
@@ -174,6 +175,7 @@ export function ReceptionDeskScreen({
         {retry}
       </View>
       {data.layout && data.manage && continuity}
+      {data.layout && data.manage && b && ["Held","Confirmed"].includes(b.state) && <Admission key={client.user.id+o.propertyId+b.id+b.state} reference={b.reference} booking={b.id} today={data.today} uuid={randomUUID} refresh={()=>bump(v=>v+1)} send={body=>client.api("/staff/reception/admission/"+o.propertyId,body,"POST")}/>}
       {data.layout && data.manage && b && <GuestRegister key={client.user.id+o.propertyId+b.id} selecting={selecting} booking={b.id} send={body=>client.api("/staff/reception/register/"+o.propertyId,body,"POST")}/>}
       {data.layout && data.manage && quote ? (
         <BookingPreview
@@ -457,4 +459,8 @@ c.upload?.(r.assets.map(a=>a.base64!))
 }
 }catch{say('Choose JPEG or PNG scans totalling up to 4 MiB.')}finally{selecting.current=false}
 }}/>:<Text key={i}>{c.src?'Inspect PDF originals on the protected web desk.':c.label}</Text>)}{error?<Text>{error}</Text>:null}</View>
+}
+function Admission(props:AdmissionProps){
+const controls=useAdmission(props)
+return <View style={s.card}>{controls.map((c,i)=>c.run?<Button key={i} light title={c.label} onPress={c.run}/>:c.set?<Field key={i} label={c.label} value={c.value} autoCorrect={false} onChangeText={c.set}/>:<Text key={i}>{c.label}</Text>)}</View>
 }

@@ -2,6 +2,10 @@ import { GREETING_TASKS, greetingOutletTask } from './greeting-access.js';
 /** Additive tasks. Each server handler must explicitly opt in. */
 export const STAFF_TASKS = {
   ...GREETING_TASKS,
+  'reception.admission.checkin': ['/reception', 'Check in confirmed guests'],
+  'reception.admission.credit': ['/reception', 'Approve admission credit'],
+  'reception.admission.early': ['/reception', 'Approve early arrival'],
+  'reception.admission.move': ['/reception', 'Approve equivalent room at admission'],
   'reception.register.view': ['/reception', 'View masked occupants'],
   'reception.register.write': ['/reception', 'Record verified occupants'],
   'reception.register.visitor': ['/reception', 'Register and check out visitors'],

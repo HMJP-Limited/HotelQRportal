@@ -895,3 +895,219 @@ it('requires two guest attributes for a link and independent review for uncertai
   });
   await arrive();
 });
+import { admissionInput } from './admission-desk.js';
+import type { admissionOptions } from '../foundation/admission.js';
+type AdmissionPreview = Awaited<ReturnType<typeof admissionOptions>>;
+async function admissionFixture(overrides: object = {}) {
+  const f = await registerFixture();
+  const { p, owner, booking, fields, policy, send, add } = f;
+  await policy('arrival', {
+    enabled: true,
+    allowEarly: true,
+    creditLimit: 0,
+    alternatives: true,
+    depositPercent: 100,
+    validMinutes: 15,
+    inspectionHours: 12,
+    ...overrides,
+  });
+  const run = async (input: object, user = owner, step = 'verified') =>
+    registerDesk.admission(user, p, admissionInput.parse({ booking, ...input }), step);
+  const preview = async () => (await run({ op: 'preview' })) as AdmissionPreview;
+  const approve = (o: { room: string; token: string }) => ({
+    op: 'approve',
+    id: uuid(),
+    token: o.token,
+    room: o.room,
+    evidence: 'APP-1',
+    consent: 'OK-1',
+  });
+  const admit = (o: { room: string; token: string }) => ({
+    op: 'admit',
+    id: uuid(),
+    room: o.room,
+    token: o.token,
+    registration: 'REG-1',
+    guest: fields.name,
+    accepted: true,
+  });
+  return { ...f, run, preview, approve, admit, register: () => send(add) };
+}
+it('requires guest verification and current desk rights and serializes concurrent check-ins', async () => {
+  const { register, run, preview, desk, admit, p, booking } = await admissionFixture();
+  const [o] = (await preview()).options;
+  expect(o.needs).toEqual([]);
+  await expect(run({ op: 'preview' }, desk)).rejects.toThrow();
+  await expect(run(admit(o))).rejects.toThrow();
+  await register();
+  await db.$executeRaw`insert into staff_page_grants(assignment_id,property_id,user_id,role,tasks) values(${desk.assignment},${p},${desk.id},'front_desk',array['reception.admission.checkin'])`;
+  const results = await Promise.allSettled([run(admit(o), desk), run(admit(o), desk)]);
+  expect(results.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+  expect(await db.roomStay.count({ where: { id: booking } })).toBe(1);
+});
+it('requires independent, current, capped credit without increasing verified money', async () => {
+  const { arrive, booking, register, preview, approve, owner, member, run, admit } =
+    await admissionFixture({ creditLimit: 250 });
+  await register();
+  await db.$executeRaw`update hotel_bookings set deposit=0 where id=${booking}`;
+  await expect(arrive()).rejects.toThrow();
+  const [o] = (await preview()).options;
+  expect(o.needs).toContain('credit');
+  await expect(run(approve(o), owner, 'invalid')).rejects.toThrow();
+  await run(approve(o));
+  await expect(run(admit(o))).rejects.toThrow();
+  const clerk = await member('group_admin');
+  await db.$executeRaw`update booking_admission_reviews set expires=now()-interval '1 minute' where booking=${booking}`;
+  await expect(run(admit(o), clerk)).rejects.toThrow();
+  await run(approve(o));
+  await db.$executeRaw`update hotel_bookings set deposit=100 where id=${booking}`;
+  await expect(run(admit(o), clerk)).rejects.toThrow();
+  const [fresh] = (await preview()).options;
+  await run(approve(fresh));
+  await run(admit(fresh), clerk);
+  expect(
+    (await db.roomStay.findUniqueOrThrow({ where: { id: booking } })).stayCharges,
+  ).toMatchObject({ paid: 100, accommodation: 24600 });
+});
+it('blocks stale inspections and partial claims and never counts pending finance as a deposit', async () => {
+  const { p, room, booking, preview, register, arrive, owner } = await admissionFixture({
+    depositPercent: 50,
+  });
+  await register();
+  await db.$executeRaw`update hotel_bookings set deposit=12299 where id=${booking}`;
+  await expect(arrive()).rejects.toThrow();
+  await db.$executeRaw`update hotel_bookings set deposit=12300 where id=${booking}`;
+  expect((await preview()).options).toHaveLength(1);
+  await db.$executeRaw`insert into hotel_requests(property_id,id,author,kind,data,note,state,due,policy) values(${p},${uuid()},${owner.id},'Deposit',${JSON.stringify({ booking })}::jsonb,'QA evidence','Pending',now(),'{}')`;
+  await expect(arrive()).rejects.toThrow();
+  await db.$executeRaw`delete from hotel_requests where property_id=${p}`;
+  await db.$executeRaw`update hotel_room_work set updated=now()-interval '14 hours' where room=${room}`;
+  await expect(arrive()).rejects.toThrow();
+  await db.$executeRaw`update hotel_room_work set updated=now() where room=${room}`;
+  await db.$executeRaw`delete from hotel_nights where booking=${booking}`;
+  await expect(arrive()).rejects.toThrow();
+});
+it('keeps the original claim on wait, stale release or failed admission and commits a clean replacement exactly once', async () => {
+  const { p, booking, room, owner, member, desk, preview, run, approve, admit, register } =
+    await admissionFixture();
+  const alt = (await db.room.create({ data: { propertyId: p, number: '002' } })).id;
+  await db.$executeRaw`insert into booking_inventory(property_id,room,legacy_id,category,capacity,verified_by,approved_by)values(${p},${alt},'102','DBL',2,${desk.id},${owner.id})`;
+  await db.$executeRaw`insert into hotel_controls(property_id,id,kind,code,data,author) values(${p},${uuid()},'RoomType',${alt},'{"type":"DBL","capacity":"2"}',${owner.id})`;
+  await db.$executeRaw`insert into hotel_room_work(property_id,room,worker,state,version) values(${p},${alt},${desk.id},'Released',2)`;
+  await db.$executeRaw`update hotel_room_work set state='Rework' where room=${room}`;
+  const clerk = await member('group_admin');
+  const r = await preview();
+  const [o] = r.options;
+  expect(o.room).toBe(alt);
+  await run(approve(o));
+  await run({ op: 'wait', id: uuid(), token: r.token, evidence: 'WAIT-01' }, clerk);
+  expect((await preview()).options[0].approved).toBe(false);
+  await run(approve(o));
+  await expect(run(admit(o), clerk)).rejects.toThrow();
+  await register();
+  await db.$executeRaw`update hotel_room_work set version=version+1 where room=${alt}`;
+  await expect(run(admit(o), clerk)).rejects.toThrow();
+  const nights = () => db.$queryRaw`select room from hotel_nights where booking=${booking}`;
+  expect(await nights()).toEqual([{ room }, { room }]);
+  const [next] = (await preview()).options;
+  await run(approve(next));
+  await run(admit(next), clerk);
+  expect(await nights()).toEqual([{ room: alt }, { room: alt }]);
+  expect((await db.roomStay.findUniqueOrThrow({ where: { id: booking } })).roomId).toBe(alt);
+});
+it('allows a current walk-in quote, rejects a stale tariff, preserves accepted prices and checks dates', async () => {
+  const { booking, room, p, run, preview, register, admit, owner } = await admissionFixture();
+  const { pricedRooms } = await import('../foundation/availability.js');
+  const [dates] = await db.$queryRaw<
+    { start: string; end: string }[]
+  >`select arrival::text as start,departure::text as end from hotel_bookings where id=${booking}`;
+  const price = await db.$transaction(
+    async (tx) =>
+      pricedRooms(
+        await context(tx, p, owner),
+        [{ id: room, number: '001' }],
+        dates.start,
+        dates.end,
+        1,
+      )[0].price,
+  );
+  await db.$executeRaw`update hotel_bookings set state='Held',source='Walk-in',expires=now()+interval '15 minutes',terms_ref='TERMS-1',deposit=0,price_snapshot=${JSON.stringify(price)}::jsonb where id=${booking}`;
+  const confirm = { op: 'confirm', id: uuid(), token: (await preview()).token, accepted: true };
+  await db.$executeRaw`update hotel_controls set revision=revision+1 where property_id=${p} and kind='Rate'`;
+  await expect(run(confirm)).rejects.toThrow();
+  await db.$executeRaw`update hotel_controls set revision=revision-1 where property_id=${p} and kind='Rate'`;
+  await run(confirm);
+  await db.$executeRaw`update hotel_controls set revision=revision+1 where property_id=${p} and kind='Rate'`;
+  await db.$executeRaw`update hotel_bookings set deposit=${price.total} where id=${booking}`;
+  await register();
+  const ready = await preview();
+  expect(ready.total).toBe(price.total);
+  await run(admit(ready.options[0]));
+});
+it('requires independent early approval and rejects a past or future reservation', async () => {
+  const { booking, room, preview, register, run, admit, approve, member } =
+    await admissionFixture();
+  await db.$executeRaw`update booking_inventory set arrival_time='24:00' where room=${room}`;
+  await register();
+  const [early] = (await preview()).options;
+  expect(early.needs).toContain('early');
+  await expect(run(admit(early))).rejects.toThrow();
+  await run(approve(early));
+  const second = await member('group_admin');
+  await db.$executeRaw`update hotel_bookings set arrival=arrival+1 where id=${booking}`;
+  await expect(run(admit(early), second)).rejects.toThrow();
+  await db.$executeRaw`update hotel_bookings set arrival=arrival-1 where id=${booking}`;
+  await run(admit(early), second);
+});
+it('invalidates a credit decision after identity correction and blocks revoked reviewer access', async () => {
+  const { p, booking, register, preview, approve, desk, run, admit, send, fields } =
+    await admissionFixture({ creditLimit: 300 });
+  await db.$executeRaw`update hotel_bookings set deposit=0 where id=${booking}`;
+  expect((await preview()).options).toEqual([]);
+  const row = await register();
+  await db.$executeRaw`insert into staff_page_grants(assignment_id,property_id,user_id,role,tasks) values(${desk.assignment},${p},${desk.id},'front_desk',array['reception.admission.credit'])`;
+  const [first] = (await preview()).options;
+  await run(approve(first), desk);
+  await send({
+    op: 'correct',
+    entry: row.id,
+    version: 1,
+    fields: { ...fields, address: 'Updated test address' },
+    verified: true,
+    immigrant: false,
+    assisted: false,
+    evidence: 'COR-1',
+  });
+  await expect(run(admit(first))).rejects.toThrow();
+  const [second] = (await preview()).options;
+  expect(second.approved).toBe(false);
+  await run(approve(second), desk);
+  await db.$executeRaw`delete from staff_page_grants where assignment_id=${desk.assignment}`;
+  await expect(run(admit(second))).rejects.toThrow();
+  expect(await db.roomStay.count({ where: { id: booking } })).toBe(0);
+});
+it('blocks direct PMS admission and preserves a reservation while a previous occupant overstays', async () => {
+  const { RoomChargeService } = await import('../pms/room-charge.service.js');
+  const { AuditService } = await import('../audit/audit.service.js');
+  const { p, room, owner, booking, register, arrive, preview } = await admissionFixture();
+  const service = new RoomChargeService(db, secure, new AuditService(db));
+  await expect(
+    service.syncStay({ roomId: room, guestName: 'Test', folioRef: uuid() }, owner),
+  ).rejects.toThrow('controlled reservation');
+  const old = await db.roomStay.create({
+    data: {
+      roomId: room,
+      source: 'local_ledger',
+      folioRef: 'OLDER',
+      guestNameDigest: 'test',
+      checkedInAt: new Date(Date.now() - 86400000),
+    },
+  });
+  await register();
+  await expect(arrive()).rejects.toThrow();
+  expect((await preview()).options).toHaveLength(0);
+  expect(
+    await db.$queryRaw`select room from hotel_nights where booking=${booking} and property_id=${p}`,
+  ).toEqual([{ room }, { room }]);
+  expect((await db.roomStay.findUniqueOrThrow({ where: { id: old.id } })).checkedOutAt).toBeNull();
+});

@@ -1,4 +1,5 @@
-import {registerArrival} from './registration-gate.js'
+import { checkWalkIn, enforceAdmission } from './admission.js';
+import { registerArrival } from './registration-gate.js';
 import { availableRooms, lockRooms } from './availability.js';
 import {
   bookings,
@@ -56,6 +57,7 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
         'Check the confirmed arrival date.',
       );
       checkRevision(booking, v);
+      const admission = await enforceAdmission(c, booking, +v.guests);
       await tx.$queryRaw`select id from rooms where id=${booking.room} and "propertyId"=${p} for update`;
       requireThat(
         (
@@ -89,7 +91,7 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
         !booking.price?.managed || booking.partySize === +v.guests,
         'Amend the booking to price the actual guest count before arrival.',
       );
-      await registerArrival(c,booking.id,booking.room,+v.guests,v.guest);
+      await registerArrival(c, booking.id, booking.room, +v.guests, v.guest);
       const accommodation = booking.total;
       requireThat(
         accommodation <= 2147483647 && v.registration.trim().length >= 3,
@@ -113,7 +115,13 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
           },
         },
       });
-      return { booking: booking.id, registration: v.registration, guests: v.guests, accommodation };
+      return {
+        admission,
+        booking: booking.id,
+        registration: v.registration,
+        guests: v.guests,
+        accommodation,
+      };
     }
     if (k === 'Departure') {
       requireThat(booking.state === 'In house', 'Select a current registered stay.');
@@ -146,6 +154,7 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
     }
     checkRevision(booking, v);
     requireThat(k === 'Confirm' && booking.state === 'Held', 'Select an unexpired hold.');
+    checkWalkIn(c, booking);
     await lockRooms(c, [booking.room]);
     const free = await availableRooms(
       c,

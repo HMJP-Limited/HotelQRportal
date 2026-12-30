@@ -91,7 +91,9 @@ export async function context(tx: Tx, p: string, user: StaffUserData) {
   >`select kind,id,data,revision,code from hotel_controls where property_id=${p} order by updated desc`;
   return { tx, p, staff, who: user.id, access, controls, ...hotel };
 }
-export type Ctx = Awaited<ReturnType<typeof context>>;
+export type Ctx = Awaited<ReturnType<typeof context>> & {
+  admission?: import('./admission.js').AdmissionChoice;
+};
 export function lookup(c: Pick<Ctx, 'controls'>, kind: string, code: string) {
   return c.controls.find((x) => x.kind === kind && x.code === code);
 }
