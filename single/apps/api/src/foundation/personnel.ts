@@ -148,7 +148,7 @@ export async function cardSheet(
   return Buffer.from(await pdf.save()).toString('base64');
 }
 
-export async function letterPDF(person: Entry, letter: Entry, style?: Record<string,string>) {
+export async function letterPDF(person: Entry, letter: Entry, style?: Record<string, string>) {
   const pdf = await PDFDocument.create(),
     font = await pdf.embedFont(StandardFonts.Helvetica);
   let page = pdf.addPage([595, 842]),
@@ -168,8 +168,20 @@ export async function letterPDF(person: Entry, letter: Entry, style?: Record<str
     y -= size + 8;
   };
   const f = letter.fields;
-  if(style)page.drawRectangle({x:52,y:810,width:490,height:5,color:style.accent==='Forest'?rgb(0,.35,.22):style.accent==='Burgundy'?rgb(.48,.1,.19):rgb(.08,.14,.28)})
- line(style?.heading || 'LadyLynx POS   /   Human Resources', 14);
+  if (style)
+    page.drawRectangle({
+      x: 52,
+      y: 810,
+      width: 490,
+      height: 5,
+      color:
+        style.accent === 'Forest'
+          ? rgb(0, 0.35, 0.22)
+          : style.accent === 'Burgundy'
+            ? rgb(0.48, 0.1, 0.19)
+            : rgb(0.08, 0.14, 0.28),
+    });
+  line(style?.heading || 'LadyLynx POS   /   Human Resources', 14);
   line(f.day + '   /   ' + f.reference.slice(0, 40));
   y -= 30;
   line(f.letterType, 22);

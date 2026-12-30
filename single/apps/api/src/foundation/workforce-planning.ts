@@ -1,56 +1,152 @@
-import { duties } from './rota.js'
-import { interval,type Entry } from './pay-engine.js'
-import type {Data} from './model.js'
+import { duties } from './rota.js';
+import { interval, type Entry } from './pay-engine.js';
+import type { Data } from './model.js';
 
-export function exceptions(rows:Entry[],today:string):Data[]{
- const report:Data[]=[]
- const times=rows.filter(x=>x.kind==='Time').map(x=>x.fields)
- for(const duty of duties(rows)){
- if(duty.departure.slice(0,10)>=today)continue
- const actual=times.filter(t=>t.employee===duty.employee&&t.arrival<duty.departure&&t.departure>duty.arrival)
- const late=actual.length===1?Math.max(0,(Date.parse(actual[0].arrival+'Z')-Date.parse(duty.arrival+'Z'))/60000):0
- const variance=actual.length===1?interval(actual[0]).minutes-interval(duty).minutes:0
- if(actual.length!==1||late||variance)report.push({reference:duty.reference,scheduled:duty.arrival,outlet:duty.outlet,issue:!actual.length?'No approved time':actual.length>1?'Multiple intervals':'Time variance',lateMinutes:actual.length===1?String(late):'—',varianceMinutes:actual.length===1?String(variance):'—'})
- }
- return report
+export function exceptions(rows: Entry[], today: string): Data[] {
+  const report: Data[] = [];
+  const times = rows.filter((x) => x.kind === 'Time').map((x) => x.fields);
+  for (const duty of duties(rows)) {
+    if (duty.departure.slice(0, 10) >= today) continue;
+    const actual = times.filter(
+      (t) =>
+        t.employee === duty.employee && t.arrival < duty.departure && t.departure > duty.arrival,
+    );
+    const late =
+      actual.length === 1
+        ? Math.max(
+            0,
+            (Date.parse(actual[0].arrival + 'Z') - Date.parse(duty.arrival + 'Z')) / 60000,
+          )
+        : 0;
+    const variance = actual.length === 1 ? interval(actual[0]).minutes - interval(duty).minutes : 0;
+    if (actual.length !== 1 || late || variance)
+      report.push({
+        reference: duty.reference,
+        scheduled: duty.arrival,
+        outlet: duty.outlet,
+        issue: !actual.length
+          ? 'No approved time'
+          : actual.length > 1
+            ? 'Multiple intervals'
+            : 'Time variance',
+        lateMinutes: actual.length === 1 ? String(late) : '—',
+        varianceMinutes: actual.length === 1 ? String(variance) : '—',
+      });
+  }
+  return report;
 }
-export function staffingPlan(rows:Entry[],today:string):Data[]{
- const plan=duties(rows),seen=new Set<string>()
- return rows.filter(x=>x.kind==='Staffing'&&x.fields.day>=today).flatMap(({fields:v})=>{
- const {day,outlet}=v,key=day+'|'+outlet
- if(seen.has(key))return []
- seen.add(key)
- const shifts=plan.filter(d=>d.arrival.startsWith(day)&&d.outlet===outlet)
- const booked=new Set(shifts.map(s=>s.employee)).size
- const gap=Math.max(0,Number(v.units)-booked)
- const history=rows.filter(x=>x.kind==='Time'&&x.fields.outlet===outlet&&x.fields.arrival.slice(0,10)<today&&new Date(x.fields.arrival+'Z').getUTCDay()===new Date(day).getUTCDay())
- const byDay=new Map<string,Set<string>>()
- for(const {fields:t} of history){const k=t.arrival.slice(0,10);if(!byDay.has(k))byDay.set(k,new Set());byDay.get(k)!.add(t.employee)}
- const eligible=rows.filter(x=>x.kind==='Employee').map(x=>{
- const own=rows.filter(r=>r.fields.employee===x.id)
- const unavailable=own.some(({kind,fields:f})=>(kind==='Exit'&&f.day<=day)||(['Leave','Availability'].includes(kind)&&f.start<=day&&f.end>=day))
- const active=own.some(({kind,fields:f})=>kind==='Contract'&&f.outlet===outlet&&f.start<=day&&f.end>=day)
- const assigned=plan.filter(d=>d.employee===x.id)
- if(unavailable||!active||assigned.some(d=>d.arrival.slice(0,10)<=day&&d.departure.slice(0,10)>=day))return null
- return {staff:x.fields.number,minutes:assigned.filter(d=>d.arrival.startsWith(day.slice(0,7))).reduce((sum,d)=>sum+interval(d).minutes,0)}
- }).filter(x=>x!==null).sort((a,b)=>a.minutes-b.minutes)
- return [{day,outlet,target:v.units,booked:String(booked),gap:String(gap),historicWeekday:byDay.size?String(Math.ceil([...byDay.values()].reduce((n,s)=>n+s.size,0)/byDay.size)):'—',suggested:eligible.slice(0,gap).map(x=>x.staff).join(', ')||'—'}]
- })
+export function staffingPlan(rows: Entry[], today: string): Data[] {
+  const plan = duties(rows),
+    seen = new Set<string>();
+  return rows
+    .filter((x) => x.kind === 'Staffing' && x.fields.day >= today)
+    .flatMap(({ fields: v }) => {
+      const { day, outlet } = v,
+        key = day + '|' + outlet;
+      if (seen.has(key)) return [];
+      seen.add(key);
+      const shifts = plan.filter((d) => d.arrival.startsWith(day) && d.outlet === outlet);
+      const booked = new Set(shifts.map((s) => s.employee)).size;
+      const gap = Math.max(0, Number(v.units) - booked);
+      const history = rows.filter(
+        (x) =>
+          x.kind === 'Time' &&
+          x.fields.outlet === outlet &&
+          x.fields.arrival.slice(0, 10) < today &&
+          new Date(x.fields.arrival + 'Z').getUTCDay() === new Date(day).getUTCDay(),
+      );
+      const byDay = new Map<string, Set<string>>();
+      for (const { fields: t } of history) {
+        const k = t.arrival.slice(0, 10);
+        if (!byDay.has(k)) byDay.set(k, new Set());
+        byDay.get(k)!.add(t.employee);
+      }
+      const eligible = rows
+        .filter((x) => x.kind === 'Employee')
+        .map((x) => {
+          const own = rows.filter((r) => r.fields.employee === x.id);
+          const unavailable = own.some(
+            ({ kind, fields: f }) =>
+              (kind === 'Exit' && f.day <= day) ||
+              ((kind === 'Leave' ||
+                (kind === 'Availability' && f.availability === 'Unavailable')) &&
+                f.start <= day &&
+                f.end >= day),
+          );
+          const active = own.some(
+            ({ kind, fields: f }) =>
+              kind === 'Contract' && f.outlet === outlet && f.start <= day && f.end >= day,
+          );
+          const assigned = plan.filter((d) => d.employee === x.id);
+          if (
+            unavailable ||
+            !active ||
+            assigned.some((d) => d.arrival.slice(0, 10) <= day && d.departure.slice(0, 10) >= day)
+          )
+            return null;
+          return {
+            staff: x.fields.number,
+            minutes: assigned
+              .filter((d) => d.arrival.startsWith(day.slice(0, 7)))
+              .reduce((sum, d) => sum + interval(d).minutes, 0),
+          };
+        })
+        .filter((x) => x !== null)
+        .sort((a, b) => a.minutes - b.minutes);
+      return [
+        {
+          day,
+          outlet,
+          target: v.units,
+          booked: String(booked),
+          gap: String(gap),
+          historicWeekday: byDay.size
+            ? String(Math.ceil([...byDay.values()].reduce((n, s) => n + s.size, 0) / byDay.size))
+            : '—',
+          suggested:
+            eligible
+              .slice(0, gap)
+              .map((x) => x.staff)
+              .join(', ') || '—',
+        },
+      ];
+    });
 }
 
-export function allocate(rows:Entry[],v:Data,kobo:number){
- const candidates=rows.filter(x=>x.kind==='Employee'&&!['Agency','Contractor'].includes(x.fields.employment)).sort((a,b)=>a.id.localeCompare(b.id)).map(e=>{
- const work=rows.filter(x=>x.kind==='Time'&&x.fields.employee===e.id&&x.fields.outlet===v.outlet&&x.fields.arrival.startsWith(v.period))
- const weight=!work.length?0:v.distribution==='Equal shares'?1:v.distribution==='Distinct days'?new Set(work.map(x=>x.fields.arrival.slice(0,10))).size:work.reduce((n,x)=>n+interval(x.fields).minutes,0)
- return {employee:e.id,number:e.fields.number,weight}
- }).filter(e=>e.weight>0)
- const total=candidates.reduce((n,x)=>n+BigInt(x.weight),0n)
- let running=0n,prior=0n
- return candidates.map(({employee,number,weight})=>{
- running+=BigInt(weight)
- const cumulative=(running*BigInt(kobo)+total/2n)/total
- const share=Number(cumulative-prior)
- prior=cumulative
- return {employee,number,details:{weight:String(weight),share:(share/100).toFixed(2)}}
- })
+export function allocate(rows: Entry[], v: Data, kobo: number) {
+  const candidates = rows
+    .filter((x) => x.kind === 'Employee' && !['Agency', 'Contractor'].includes(x.fields.employment))
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map((e) => {
+      const work = rows.filter(
+        (x) =>
+          x.kind === 'Time' &&
+          x.fields.employee === e.id &&
+          x.fields.outlet === v.outlet &&
+          x.fields.arrival.startsWith(v.period),
+      );
+      const weight = !work.length
+        ? 0
+        : v.distribution === 'Equal shares'
+          ? 1
+          : v.distribution === 'Distinct days'
+            ? new Set(work.map((x) => x.fields.arrival.slice(0, 10))).size
+            : work.reduce((n, x) => n + interval(x.fields).minutes, 0);
+      return { employee: e.id, number: e.fields.number, weight };
+    })
+    .filter((e) => e.weight > 0);
+  const total = candidates.reduce((n, x) => n + BigInt(x.weight), 0n);
+  let running = 0n,
+    prior = 0n;
+  return candidates.map(({ employee, number, weight }) => {
+    running += BigInt(weight);
+    const cumulative = (running * BigInt(kobo) + total / 2n) / total;
+    const share = Number(cumulative - prior);
+    prior = cumulative;
+    return {
+      employee,
+      number,
+      details: { weight: String(weight), share: (share / 100).toFixed(2) },
+    };
+  });
 }

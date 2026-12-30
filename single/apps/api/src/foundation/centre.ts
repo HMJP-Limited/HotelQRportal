@@ -365,3 +365,32 @@ export function workforceTrends(rows: Entry[], runs: Run[], today: string) {
     },
   ];
 }
+
+export function labourVariance(rows: Entry[], runs: Run[]): Sheet {
+  const seen = new Set<string>();
+  const budgets = rows.filter(
+    (r) => r.kind === 'LabourPlan' && !seen.has(r.fields.period) && seen.add(r.fields.period),
+  );
+  return {
+    area: 'Insights',
+    title: 'Labour budget vs reconciled employer cost · NGN',
+    rows: budgets.map(({ fields: v }) => {
+      const paid = runs.find((r) => r.fields.period === v.period)?.lines;
+      const cost = paid?.reduce((s, l) => s + Number(l.details.employerCost), 0);
+      const show = cost !== undefined && paid && paid.length >= 5;
+      return {
+        period: v.period,
+        budget: v.budget,
+        revenue: v.value,
+        roomNights: v.units,
+        payees: String(paid?.length ?? 0),
+        cost: show ? cost.toFixed(2) : '—',
+        overBudget: show ? (cost - Number(v.budget)).toFixed(2) : '—',
+        labourRatio: show && +v.value ? ((cost * 100) / +v.value).toFixed(2) + '%' : '—',
+        costPerOccupiedRoom: show && +v.units ? (cost / +v.units).toFixed(2) : '—',
+        revenuePerPayee: show ? (+v.value / paid.length).toFixed(2) : '—',
+        status: !paid ? 'Pending reconciliation' : show ? 'Reconciled' : 'Small group suppressed',
+      };
+    }),
+  };
+}

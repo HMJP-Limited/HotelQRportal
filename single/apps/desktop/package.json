@@ -2,7 +2,7 @@
   "name": "hotelqr-desktop",
   "productName": "HotelQR POS",
   "private": true,
-  "version": "1.0.0-rc.48.191",
+  "version": "1.0.0-rc.48.192",
   "main": "main.cjs",
   "scripts": {
     "test:unit": "node --test updates/automatic.test.cjs display.test.cjs vault.test.cjs access.test.cjs catalogue.test.cjs installer.test.cjs machine.test.cjs printer.test.cjs updates/origin.test.cjs",

@@ -1,0 +1,15 @@
+[Unit]
+Description=Verify and remove idle private LadyLynx installer duplicates
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/hotelqr-release-space.py --apply
+Nice=15
+IOSchedulingClass=idle
+ProtectSystem=strict
+ReadWritePaths=/srv/hotelqr-provisioning
+ReadOnlyPaths=/srv/hotelqr-provisioning/20261218-rc21/artifacts
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+TimeoutStartSec=15min

@@ -186,10 +186,14 @@ export function payslip(rows: Entry[], employee: string, period: string) {
       .filter((x) => x.kind === 'Overtime' && x.fields.period === period)
       .reduce((n, x) => n + ratio(amount(x.fields.hourlyRate), Number(x.fields.minutes), 60), 0);
   // Cumulative rounding distributes every kobo once in stable employee order.
-  let serviceShare = rows.filter(x=>x.kind==='TeamPool'&&x.fields.period===period).reduce((n,x)=>{
- const line=(x as Entry&{lines:{employee:string;details:Data}[]}).lines.find(l=>l.employee===employee)
- return n+(line?amount(line.details.share):0)
- },0);
+  let serviceShare = rows
+    .filter((x) => x.kind === 'TeamPool' && x.fields.period === period)
+    .reduce((n, x) => {
+      const line = (x as Entry & { lines: { employee: string; details: Data }[] }).lines.find(
+        (l) => l.employee === employee,
+      );
+      return n + (line ? amount(line.details.share) : 0);
+    }, 0);
   for (const pool of rows.filter((x) => x.kind === 'Pool' && x.fields.period === period)) {
     const assigned = rows.filter((x) => x.kind === 'Points' && x.fields.poolId === pool.id);
     const points = assigned.find((x) => x.fields.employee === employee);
@@ -241,7 +245,9 @@ export function payslip(rows: Entry[], employee: string, period: string) {
   const scheduled = repayments(person)
     .filter((x) => x.period === period)
     .reduce((n, x) => n + amount(x.instalment), 0);
-  const paidPeriods=person.filter(x=>x.kind==='CycleReceipt'&&x.fields.period===period).reduce((s,x)=>s+amount(x.fields.value),0)
+  const paidPeriods = person
+    .filter((x) => x.kind === 'CycleReceipt' && x.fields.period === period)
+    .reduce((s, x) => s + amount(x.fields.value), 0);
   const recovery =
     paidPeriods +
     scheduled +
@@ -341,7 +347,7 @@ export function payslip(rows: Entry[], employee: string, period: string) {
     chargeable,
     annual,
     paye,
-    ...(paidPeriods?{paidPeriods}:{}),
+    ...(paidPeriods ? { paidPeriods } : {}),
     scheduled,
     recovery,
     deductions,

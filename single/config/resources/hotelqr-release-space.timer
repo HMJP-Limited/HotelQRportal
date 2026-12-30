@@ -1,0 +1,8 @@
+[Unit]
+Description=Post-publication installer duplicate check
+[Timer]
+OnBootSec=15min
+OnUnitInactiveSec=1h
+Unit=hotelqr-release-space.service
+[Install]
+WantedBy=timers.target
