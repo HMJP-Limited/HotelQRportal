@@ -701,6 +701,7 @@ export class AssistedOrderController {
               .optional(),
             paper: ReceiptPaperSchema.optional(),
             reprint: z.literal('1').optional(),
+            autoKitchen: z.literal('1').optional(),
             print: z.literal('1').optional(),
             output: z.enum(['desktop', 'web', 'mobile']).optional(),
           })
@@ -708,6 +709,7 @@ export class AssistedOrderController {
       ),
     )
     query: {
+      autoKitchen?: '1';
       document?: import('./receipt-pdf.js').OrderDocument;
       paper?: import('./receipt-pdf.js').ReceiptPaper;
       reprint?: '1';
@@ -725,6 +727,43 @@ export class AssistedOrderController {
     if (!order) throw new NotFoundException('Order unavailable in this outlet');
     const native = /^HotelQRStaff\//.test(reply.request?.headers?.['user-agent'] ?? '');
     const output = query.output ?? (query.print && !native ? 'desktop' : undefined);
+    if (query.autoKitchen) {
+      const { kitchenPolicy } = await import('../printer/kitchen-policy.js');
+      if (
+        actor.lockedStation ||
+        output !== 'desktop' ||
+        query.document !== 'kot' ||
+        !query.print ||
+        query.reprint ||
+        !(await kitchenPolicy(this.db, outletId))
+      )
+        throw new ForbiddenException('Automatic kitchen printing is unavailable.');
+      const now = new Date(),
+        after = new Date(now.getTime() - 600000);
+      const fresh = await this.db.order.findFirst({
+        where: {
+          id: order.id,
+          outletId,
+          isSynthetic: false,
+          status: { in: ['placed', 'accepted', 'preparing'] },
+          printJob: null,
+          OR: [
+            { releaseAt: null, placedAt: { gte: after, lte: now } },
+            { releaseAt: { gte: after, lte: now } },
+          ],
+        },
+        select: { id: true },
+      });
+      if (
+        !fresh ||
+        (
+          await this.db.$queryRaw<
+            { id: string }[]
+          >`select order_id as id from prep_tickets where order_id=${order.id} limit 1`
+        ).length
+      )
+        throw new ConflictException('Review the current ticket before printing.');
+    }
     const pdf = await this.orders.getStaffOrderPrint(
       order.id,
       outletId,

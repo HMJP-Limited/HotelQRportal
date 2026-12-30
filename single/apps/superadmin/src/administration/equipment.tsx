@@ -14,6 +14,7 @@ const destinations = {
 };
 type Routes = {
   enabled: boolean;
+  desktopKitchen?: boolean;
   drawer: boolean;
   stations: { station: string; printer: string }[];
 } & Record<keyof typeof destinations, string | null>;
@@ -129,6 +130,21 @@ function RouteEditor({
             />{' '}
             Print preparation tickets automatically
           </label>
+          <label>
+            <input
+              type="checkbox"
+              disabled={!r.enabled}
+              checked={!!r.desktopKitchen}
+              onChange={(e) => change({ desktopKitchen: e.target.checked })}
+            />{' '}
+            Allow automatic kitchen copies on Windows POS
+          </label>
+          <p>
+            Leave the hotel printer gateway disabled for Windows printing. Install and test the
+            kitchen printer on one dedicated POS, open Kitchen for this outlet and start automatic
+            printing. Keep that page open. Only new kitchen tickets print. Split tickets use their
+            own preparation routes.
+          </p>
           <div className="equipment-fields">
             {(Object.keys(destinations) as (keyof typeof destinations)[]).map((k) => (
               <label key={k} className="studio-field">

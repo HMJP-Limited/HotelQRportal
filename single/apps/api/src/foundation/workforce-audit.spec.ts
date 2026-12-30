@@ -103,3 +103,17 @@ it('requires fresh recovery evidence', () => {
   const items = audit.readiness([], '2026-01-01');
   expect(items.find((i) => i.test === 'Backup restore')?.priority).toContain('Verify');
 });
+
+it('stages missing accounts without silently matching reversed names', () => {
+  expect(
+    audit
+      .migrationBatch(
+        [row('Employee', { legalName: 'B A', number: 'X' })],
+        [
+          { id: 'a', name: 'A B' },
+          { id: 'b', name: 'B A' },
+        ],
+      )
+      .map((x) => x.number),
+  ).toEqual(['', '']);
+});

@@ -104,6 +104,11 @@ export class StaffController {
 
   // ─── Kitchen KDS ───
 
+  @Get('outlet/:id/kds-printing')
+  @Roles('kitchen', 'manager', 'property_admin')
+  kitchenPrinting(@Param('id') outletId: string, @CurrentUser() user: StaffUserData) {
+    return this.staffService.kitchenPrinting(outletId, user);
+  }
   @Get('outlet/:id/kds')
   @AllowTask('kitchen.read', 'kitchen.items', 'kitchen.advance', 'kitchen.availability')
   @Roles('kitchen', 'bar', 'manager', 'property_admin')

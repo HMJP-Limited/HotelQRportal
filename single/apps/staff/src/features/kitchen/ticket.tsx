@@ -484,6 +484,18 @@ export function KitchenPrintSheet({ ticket, outlet }: { ticket: Ticket; outlet: 
           </li>
         ))}
       </ul>
+      {ticket.items.some((i) => i.outletMenuItem.kitchenStation !== 'bar') && (
+        <section style={{ breakInside: 'avoid' }}>
+          <p>KITCHEN COPY - NOT A RECEIPT</p>
+          <p>
+            I certify that I checked the prepared items, quantities, changes and allergy
+            instructions against this order before handover.
+          </p>
+          <p>Kitchen staff: ______________</p>
+          <p>Signature: __________________</p>
+          <p>Date / time: ________________</p>
+        </section>
+      )}
       <p>All visible stations included. Printed {new Date().toLocaleString()}.</p>
     </section>
   );

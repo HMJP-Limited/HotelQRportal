@@ -106,6 +106,10 @@ export async function printPosOrder(outletId: string, reference: string, options
     [options, 'print=1'].filter(Boolean).join('&'),
   );
   const params = new URLSearchParams(options);
+  if (params.has('autoKitchen') && (!pos || repeat))
+    throw Error(
+      'Original already issued or station unavailable. Check the printer before reprinting.',
+    );
   if (!pos) return browserDocument(blob, name ?? reference + '.pdf', true);
   if (
     params.get('paper') === 'a4' ||
@@ -120,7 +124,7 @@ export async function printPosOrder(outletId: string, reference: string, options
       operator,
       reference,
       params.get('document') || (name?.startsWith('receipt-') ? 'sales' : 'check'),
-      undefined,
+      params.has('autoKitchen') ? 'kot:' + reference : undefined,
       repeat || params.get('reprint') === '1',
       zone,
       copies,

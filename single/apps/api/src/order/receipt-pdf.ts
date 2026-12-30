@@ -1064,6 +1064,20 @@ async function renderReceipt(
     }
     y += gap;
   }
+  if (kind === 'kot') {
+    ensure(150);
+    y -= 6;
+    for (const [i, line] of [
+      'KITCHEN COPY - NOT A RECEIPT',
+      'I certify that I checked the prepared items, quantities, changes and allergy instructions against this order before handover.',
+      'Kitchen staff: ______________',
+      'Signature: __________________',
+      'Date / time: ________________',
+    ].entries()) {
+      if (i > 1) y -= 9;
+      aligned(line, 'left', i === 0, thermal ? 8 : 10);
+    }
+  }
   const closing = style?.footer ?? (!ticket && !internal ? 'Thank you for choosing us.' : '');
   if (closing) {
     ensure(18);

@@ -205,6 +205,13 @@ export class StaffService {
 
   // ─── Kitchen KDS (FR-KT-001..010) ───
 
+  async kitchenPrinting(outletId: string, user: StaffUserData) {
+    const { kitchenPolicy } = await import('../printer/kitchen-policy.js');
+    return {
+      enabled: !user.lockedStation && (await kitchenPolicy(this.prisma, outletId)),
+      now: Date.now(),
+    };
+  }
   /** GET /staff/outlet/:id/kds — active tickets excluding synthetic (FR-KT-010). */
   async getKdsTickets(outletId: string, actor?: StaffUserData) {
     const outlet = await this.prisma.outlet.findUnique({

@@ -7,6 +7,7 @@ const target = z
 export const Routes = z
   .object({
     enabled: z.boolean(),
+    desktopKitchen: z.boolean().optional(),
     kitchen: target,
     bar: target,
     cashier: target,

@@ -462,6 +462,15 @@ export function renderEscPosTicket(ticket: TicketInput) {
     const blank = '|' + ' '.repeat(columns - 2) + '|';
     for (const label of internalOrderSignatures) lines.push(label, border, blank, blank, border);
   }
+  if (ticket.kind === 'kot' && !ticket.department)
+    for (const line of [
+      'KITCHEN COPY - NOT A RECEIPT',
+      'I certify that I checked the prepared items, quantities, changes and allergy instructions against this order before handover.',
+      'Kitchen staff: ______________',
+      'Signature: __________________',
+      'Date / time: ________________',
+    ])
+      lines.push('', ...wrap(line, columns));
   if (style?.footer) lines.push(...wrap(sanitize(style.footer), columns));
   lines.push('', '');
   const body = Buffer.concat([

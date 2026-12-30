@@ -266,3 +266,28 @@ export function readiness(rows: Entry[], today: string): Data[] {
     ...actions,
   ].sort((a, b) => a.priority.localeCompare(b.priority));
 }
+export function migrationBatch(all: Row[], staff: { id: string; name: string }[]): Data[] {
+  const normalize = (s: string) => s.trim().toLowerCase().split(/\s+/).sort().join(' ');
+  const files = all.filter((x) => x.kind === 'Employee' && x.decision !== 'Declined');
+  return staff
+    .filter((s) => !files.some((x) => x.fields.login === s.id))
+    .map((s) => {
+      const candidates = files.filter(
+        (x) => normalize(x.fields.legalName || '') === normalize(s.name),
+      );
+      const ambiguous =
+        staff.filter((x) => normalize(x.name) === normalize(s.name)).length > 1 ||
+        candidates.length > 1;
+      return {
+        legalName: s.name,
+        login: s.id,
+        candidates: String(candidates.length),
+        number: ambiguous ? '' : (candidates[0]?.fields.number ?? ''),
+        next: ambiguous
+          ? 'Resolve names independently'
+          : candidates.length
+            ? 'Check existing file before linking'
+            : 'Stage a new file for approval',
+      };
+    });
+}

@@ -1,3 +1,4 @@
+import { migrationBatch } from './workforce-audit.js';
 import { readiness as operationalReadiness } from './workforce-audit.js';
 import { recoveryDrill } from './workforce-audit.js';
 import { recoveryAction } from './workforce-audit.js';
@@ -1416,6 +1417,12 @@ export async function workforce(
         area: 'QR Admin',
         title: 'Operational readiness · security, recovery and role training',
         rows: operationalReadiness(rows, hotel.today),
+      });
+    if (hr && enabled('Personnel files'))
+      sheets.push({
+        area: 'People',
+        title: 'Migration worklist · match existing staff before import',
+        rows: migrationBatch(all, staff),
       });
     if (hr && enabled('Personnel files'))
       sheets.push({
