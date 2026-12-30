@@ -73,6 +73,7 @@ type Data = {
   people: Person[];
   admin: boolean;
   entries: Entry[];
+  allowances?: { id: string; ceiling: number | null; used: number }[];
   config?: { perOrder: number; daily: number; revision: number; directors: string[] };
   accounts?: (Person & { state: 'Enabled' | 'Disabled' | 'Available' })[];
 };
@@ -501,6 +502,76 @@ function Accounts({ data, p, done }: { data: Data; p: Props; done: () => void })
         <div key={u.id} className="oo-row oo-member">
           <strong>{person(u)}</strong>
           <span>{u.state}</span>
+          {(() => {
+            const balance = data.allowances?.find((x) => x.id === u.id);
+            const limit = balance?.ceiling,
+              used = balance?.used ?? 0;
+            return (
+              <details key={data.config!.revision}>
+                <summary>
+                  Monthly cap · {limit == null ? 'Unlimited' : money(limit)} · Used {money(used)}
+                  {limit != null ? ' · Remaining ' + money(Math.max(0, limit - used)) : ''}
+                </summary>
+                <form
+                  className="oo-confirm"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const f = new FormData(e.currentTarget);
+                    void post({
+                      action: 'monthlyCap',
+                      user: u.id,
+                      revision: data.config!.revision,
+                      limit:
+                        f.get('mode') === 'limited'
+                          ? Math.round(Number(f.get('limit')) * 100)
+                          : null,
+                      reason: f.get('reason'),
+                    });
+                  }}
+                >
+                  <p>
+                    Hotel calendar month of request. Pending orders reserve funds. Zero blocks new
+                    orders. Lowering a cap keeps earlier orders.
+                  </p>
+                  <label>
+                    Allowance
+                    <select
+                      name="mode"
+                      defaultValue={limit == null ? 'unlimited' : 'limited'}
+                      onChange={(e) => {
+                        const field = e.currentTarget.form!.elements.namedItem(
+                          'limit',
+                        ) as HTMLInputElement;
+                        field.disabled = e.currentTarget.value !== 'limited';
+                      }}
+                    >
+                      <option value="unlimited">Unlimited</option>
+                      <option value="limited">Limited</option>
+                    </select>
+                  </label>
+                  <label>
+                    Monthly amount (₦)
+                    <input
+                      type="number"
+                      name="limit"
+                      min="0"
+                      step="0.01"
+                      max="21474836.47"
+                      disabled={limit == null}
+                      defaultValue={limit == null ? '' : limit / 100}
+                      required
+                    />
+                  </label>
+                  <label>
+                    Reason
+                    <input name="reason" required minLength={3} maxLength={400} />
+                  </label>
+                  <button disabled={busy}>Save monthly cap</button>
+                </form>
+              </details>
+            );
+          })()}
+
           <button
             disabled={busy}
             onClick={() =>

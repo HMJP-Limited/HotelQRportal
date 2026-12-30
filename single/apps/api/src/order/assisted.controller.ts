@@ -1,3 +1,4 @@
+import { related, repeatSelection, repeatWindow } from './repeat-orders.js';
 import { ForbiddenException } from '@nestjs/common';
 import { printRule } from '@hotelqr/contracts';
 import { outletRules } from '../printer/profiles.js';
@@ -458,6 +459,7 @@ export class AssistedOrderController {
         allowed.card &&
         allowed.provider !== 'stripe',
       tables,
+      duplicateMinutes: await repeatWindow(this.db, outlet.propertyId),
       currency: outlet.property.baseCurrency,
     };
   }
@@ -953,6 +955,15 @@ export class AssistedOrderController {
       throw new ConflictException('The payment provider returned an invalid checkout link');
     return { checkoutUrl: intent.checkoutUrl };
   }
+  @Get('related/:orderId')
+  async relatedOrders(@CurrentUser() actor: StaffUserData, @Param('orderId') id: string) {
+    const source = await this.db.order.findFirst({
+      where: { id, isSynthetic: false, retiredBatchId: null, outlet: assistedOutletScope(actor) },
+      select: repeatSelection,
+    });
+    if (!source) return [];
+    return related(this.db, source);
+  }
   @Post('review')
   @ScopedTask('waiter', 'orders.take')
   @HttpCode(200)
@@ -974,6 +985,10 @@ export class AssistedOrderController {
     @Body(
       new ZodValidationPipe(
         AssistedPlacementSchema.extend({
+          repeatCheck: z
+            .string()
+            .regex(/^[0-9a-f]{64}$/)
+            .optional(),
           pricingRevision: z.number().int().nonnegative().optional(),
         }),
       ),

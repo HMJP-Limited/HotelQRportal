@@ -1,3 +1,4 @@
+import { RepeatAlert } from './repeat-alert.js';
 import { PaidReversals } from './paid-reversals.js';
 import { OrderSearchHints } from './assisted-orders/order-label-search.js';
 import { ModifiedOrderLabel, OrderChangeHistory } from './assisted-orders/order-change-history.js';
@@ -238,14 +239,17 @@ function Register({
   };
   const review =
     active && data ? (
-      <OrderDetails
-        order={active}
-        property={property}
-        outlet={outletName(active)}
-        timeZone={data.timeZone}
-        manage={() => manageOrder(active)}
-        onSuccess={reportMove}
-      />
+      <>
+        <RepeatAlert key={active.id} property={property} id={active.id} number={active.number} />
+        <OrderDetails
+          order={active}
+          property={property}
+          outlet={outletName(active)}
+          timeZone={data.timeZone}
+          manage={() => manageOrder(active)}
+          onSuccess={reportMove}
+        />
+      </>
     ) : null;
 
   return (

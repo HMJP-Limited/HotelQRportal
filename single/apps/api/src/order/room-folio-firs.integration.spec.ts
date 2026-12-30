@@ -436,7 +436,7 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       }),
     ).rejects.toMatchObject({ response: { error: { code: 'TOTAL_CHANGED' } } });
     const placement = { ...draft, requestId: randomUUID(), expectedTotalMinor: 2_250_000 };
-    const result = await orders.assistedOrder(operator(), placement);
+    const result = await confirmedPlacement(placement);
     expect(result).toMatchObject({ totalMinor: 2_250_000, paymentMethod: 'cash_on_delivery' });
     expect(await orders.assistedOrder(operator(), placement)).toEqual(result);
     expect(await prisma.order.findMany({ where: { outletId, roomId } })).toMatchObject([
@@ -444,6 +444,26 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
     ]);
   });
 
+  async function confirmedPlacement(body: import('@hotelqr/contracts').AssistedPlacement) {
+    const actor = operator();
+    try {
+      return await orders.assistedOrder(actor, body);
+    } catch (error) {
+      if (!(error instanceof ConflictException)) throw error;
+      const issue = (error.getResponse() as { error: { code: string; details: { token: string } } })
+        .error;
+      expect(issue.code).toBe('CHECK_REPEAT');
+      const reviewed = { ...body, repeatCheck: issue.details.token };
+      const result = await orders.assistedOrder(actor, reviewed);
+      expect(await orders.assistedOrder(actor, body)).toEqual(result);
+      expect(
+        await prisma.auditLog.count({
+          where: { targetId: result.id, action: 'order.repeat_confirmed' },
+        }),
+      ).toBe(1);
+      return result;
+    }
+  }
   it('adds the same product repeatedly on one unpaid order and on another order', async () => {
     const item = {
       outletMenuItemId,
@@ -454,7 +474,7 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
     };
     const lineIds = new Set<string>();
     for (const count of [2, 1]) {
-      const placed = await orders.assistedOrder(operator(), {
+      const placed = await confirmedPlacement({
         outletId,
         destination: { kind: 'pickup' },
         items: [item],
@@ -517,7 +537,7 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       orders.assistedOrder(operator(), { ...draft, items: [{ ...base, scanSku: 'WRONG' }] }),
     ).rejects.toThrow(/assignment changed/);
     const placement = { ...draft, requestId: randomUUID(), expectedTotalMinor: 2150000 };
-    const placed = await orders.assistedOrder(operator(), placement);
+    const placed = await confirmedPlacement(placement);
     await prisma.$executeRaw`update sku_links set state='retired' where id=${link}`;
     await expect(orders.assistedOrder(operator(), placement)).resolves.toEqual(placed);
     await expect(
@@ -855,7 +875,7 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       total: '3425000',
       serviceCharge: '200000',
     });
-    await orders.assistedOrder(operator(), {
+    await confirmedPlacement({
       ...two,
       requestId: randomUUID(),
       expectedTotalMinor: 3425000,
@@ -973,7 +993,7 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       payment: { method: 'cash_on_delivery' as const },
     };
     const placement = { ...draft, requestId: randomUUID(), expectedTotalMinor: 1275000 };
-    const sale = await orders.assistedOrder(operator(), placement);
+    const sale = await confirmedPlacement(placement);
     expect(await orders.assistedOrder(operator(), placement)).toEqual(sale);
     const view = async () => (await prepBoard(prisma, propertyId, staff())).tickets;
     expect(await view()).toHaveLength(2);

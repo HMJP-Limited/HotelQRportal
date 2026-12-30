@@ -3,6 +3,7 @@ import { pos, vault } from '../desktop/bridge.js';
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { AssistedPlacement } from '@hotelqr/contracts';
+import { submitChecked } from './repeat-check.js';
 import { api, ApiError } from './api.js';
 import { currentUser } from './auth.js';
 import { inApp } from './mobile.js';
@@ -99,13 +100,14 @@ async function replay(user: string, only?: string) {
       continue;
     }
     try {
-      const result = await api<{ number: string; dailyNumber?: string }>(
-        '/api/v1/staff/assisted-orders',
-        {
-          method: 'POST',
-          body: JSON.stringify(row.body),
-          signal: AbortSignal.timeout(20000),
-        },
+      const result = await submitChecked(
+        (token) =>
+          api<{ number: string; dailyNumber?: string }>('/api/v1/staff/assisted-orders', {
+            method: 'POST',
+            body: JSON.stringify(token ? { ...row.body, repeatCheck: token } : row.body),
+            signal: AbortSignal.timeout(20000),
+          }),
+        !!only,
       );
       if (currentUser()?.id !== user) return;
       if (!result.number?.trim()) throw new Error('No order confirmation');

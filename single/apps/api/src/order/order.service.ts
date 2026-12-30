@@ -1,3 +1,4 @@
+import { checkPlacement } from './repeat-orders.js';
 import { ForbiddenException } from '@nestjs/common';
 import { takesOrders } from '@hotelqr/contracts';
 import { documentOrder } from '../finance/order-financials.js';
@@ -934,7 +935,9 @@ export class OrderService {
     const key = internal
       ? 'director:' + internal.reference
       : 'assisted:' + canonicalHash([actor.id, placement?.requestId ?? randomUUID()]);
-    const hash = canonicalHash(draft);
+    const stable = { ...draft } as typeof draft & { repeatCheck?: string };
+    delete stable.repeatCheck;
+    const hash = canonicalHash(stable);
     for (let attempt = 0; ; attempt++) {
       try {
         const result = await this.prisma.$transaction(
@@ -1103,6 +1106,7 @@ export class OrderService {
               {
                 actor,
                 internal: !!internal,
+                repeatDraft: internal ? undefined : (placement ?? undefined),
                 offline: draft.pricingRevision !== undefined,
                 waiverReason: draft.waiverReason,
                 expectedTotal: placement?.expectedTotalMinor,
@@ -1181,6 +1185,7 @@ export class OrderService {
       actor: StaffUserData;
       waiverReason?: string;
       internal?: boolean;
+      repeatDraft?: AssistedPlacement;
       offline?: boolean;
       expectedTotal: number | undefined;
       verification?: string;
@@ -1422,6 +1427,9 @@ export class OrderService {
       appliedVatRate: String(chargePolicy.vatRate),
       taxMinor: Number(totals.ofWhichVat),
     };
+    const confirmed = assisted?.repeatDraft
+      ? await checkPlacement(tx, cart.outlet.propertyId, assisted.actor.id, assisted.repeatDraft)
+      : undefined;
     const order = await tx.order.create({
       data: {
         propertyId: cart.outlet.propertyId,
@@ -1463,6 +1471,19 @@ export class OrderService {
       },
       include: { items: true },
     });
+    if (assisted && confirmed)
+      await tx.auditLog.create({
+        data: {
+          actorType: 'staff',
+          actorId: assisted.actor.id,
+          propertyId: cart.outlet.propertyId,
+          targetType: 'order',
+          targetId: order.id,
+          action: 'order.repeat_confirmed',
+          after: { related: confirmed },
+        },
+      });
+
     if (winner) await bookPromotion(tx, winner, order, channel);
     await routeItems(tx, order.id, undefined, assisted?.actor.id);
     if (assisted?.waiverReason)

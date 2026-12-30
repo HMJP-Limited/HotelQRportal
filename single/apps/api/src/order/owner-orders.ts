@@ -112,6 +112,13 @@ export const request = z.discriminatedUnion('action', [
         .max(100),
     })
     .strict(),
+  z.strictObject({
+    action: z.literal('monthlyCap'),
+    user: uuid,
+    limit: money.nullable(),
+    revision: money,
+    reason,
+  }),
 ]);
 type Input = z.infer<typeof request>;
 type RecordRow = {
@@ -203,6 +210,33 @@ async function executiveOutlet(tx: Tx, p: string, userId: string, site: string) 
 async function lock(tx: Tx, p: string) {
   await tx.$queryRaw`SELECT id FROM properties WHERE id=${p} FOR UPDATE`;
 }
+async function allowances(tx: Tx, p: string, when?: Date) {
+  return tx.$queryRaw<{ id: string; ceiling: number | null; used: number }[]>`
+ WITH period AS (
+ SELECT date_trunc('month',coalesce(${when ?? null}::timestamptz,now()) AT TIME ZONE "timeZone") AS m,"timeZone" AS tz FROM properties WHERE id=${p}
+ ), totals AS (
+ SELECT r.beneficiary, SUM(r.amount)::float8 AS used FROM active_owner_orders r CROSS JOIN period
+ LEFT JOIN orders o ON o.id=r.order_id
+ WHERE r.property_id=${p} AND r.created >= (m AT TIME ZONE tz) AND r.created < ((m+interval '1 month') AT TIME ZONE tz)
+ AND r.state NOT IN ('personal','rejected','replaced','correction','waste')
+ AND (o.status IS NULL OR o.status NOT IN ('cancelled','voided','expired','refunded'))
+ GROUP BY r.beneficiary)
+ SELECT COALESCE(c.beneficiary,t.beneficiary) AS id,c.cap_minor AS ceiling,COALESCE(t.used,0)::float8 AS used FROM
+ (SELECT * FROM executive_monthly_caps WHERE property_id=${p}) c FULL JOIN totals t USING(beneficiary)`;
+}
+async function reserveMonthly(tx: Tx, p: string, id: string, amount: number, when?: Date) {
+  // Force overlapping serializable transactions on the same capped account to retry.
+  const changed =
+    await tx.$executeRaw`UPDATE executive_monthly_caps SET cap_minor=cap_minor WHERE property_id=${p} AND beneficiary=${id}`;
+  if (!changed) return;
+  const balance = (await allowances(tx, p, when)).find((x) => x.id === id)!;
+  const left = Math.max(0, balance.ceiling! - balance.used);
+  check(
+    amount <= left,
+    'Monthly executive cap exceeded. Remaining for this order month: ₦' + (left / 100).toFixed(2),
+  );
+}
+
 async function cap(tx: Tx, p: string, amount: number) {
   const cfg = await policy(tx, p);
   const hotel = await tx.property.findUniqueOrThrow({
@@ -374,6 +408,7 @@ export async function executiveBreakfast(
       ...(admin ? { authority: 'group_admin' } : {}),
     },
   ];
+  await reserveMonthly(tx, p, person.id, q.totalMinor);
   await tx.$executeRaw`INSERT INTO owner_orders(id,property_id,outlet_id,creator,beneficiary,order_id,state,amount,snapshot,history) VALUES(${id},${p},${site},${a.id},${person.id},${order},${state},${q.totalMinor},${JSON.stringify(snapshot)}::jsonb,${JSON.stringify(history)}::jsonb)`;
   await record(tx, p, a, id, admin ? 'confirm' : 'request', reason);
 }
@@ -718,7 +753,11 @@ export class OwnerOrdersController {
           }),
       ),
       ...(admin && view === 'policy'
-        ? { config, accounts: await directory(this.db, p, config, true) }
+        ? {
+            config,
+            allowances: await allowances(this.db, p),
+            accounts: await directory(this.db, p, config, true),
+          }
         : {}),
     };
   }
@@ -782,7 +821,7 @@ export class OwnerOrdersController {
       );
       return this.decide(p, a, b);
     }
-    if (b.action === 'account') {
+    if (b.action === 'account' || b.action === 'monthlyCap') {
       allowed(admin);
       if (!this.auth.verifyStepUp(token, a.id))
         throw new ForbiddenException({
@@ -797,6 +836,29 @@ export class OwnerOrdersController {
         allowed(person);
         const active = (await directory(tx, p, prev)).some((u) => u.id === b.user);
         const paused = prev.disabled.includes(b.user);
+        if (b.action === 'monthlyCap') {
+          allowed(active || paused);
+          const before = (await allowances(tx, p)).find((x) => x.id === b.user)?.ceiling ?? null;
+          await tx.$executeRaw`INSERT INTO owner_order_policy(property_id,revision,per_order,daily) VALUES(${p},1,0,0) ON CONFLICT(property_id) DO UPDATE SET revision=owner_order_policy.revision+1`;
+          if (b.limit === null)
+            await tx.$executeRaw`DELETE FROM executive_monthly_caps WHERE property_id=${p} AND beneficiary=${b.user}`;
+          else
+            await tx.$executeRaw`INSERT INTO executive_monthly_caps(property_id,beneficiary,cap_minor) VALUES(${p},${b.user},${b.limit}) ON CONFLICT(property_id,beneficiary) DO UPDATE SET cap_minor=excluded.cap_minor`;
+          await tx.auditLog.create({
+            data: {
+              actorType: 'staff',
+              actorId: a.id,
+              propertyId: p,
+              targetType: 'user',
+              targetId: b.user,
+              action: 'executive.monthly_cap',
+              reason: b.reason,
+              before: { limit: before },
+              after: { limit: b.limit },
+            },
+          });
+          return { ok: true };
+        }
         check(
           b.operation === 'add'
             ? !active && !paused
@@ -1062,6 +1124,7 @@ export class OwnerOrdersController {
             ...(admin ? { authority: 'group_admin' } : {}),
           },
         ];
+        await reserveMonthly(tx, p, person.id, b.expected);
         await tx.$executeRaw`INSERT INTO owner_orders(id,property_id,outlet_id,creator,beneficiary,order_id,state,amount,snapshot,history,exception_at,exception_by) VALUES(${b.id},${p},${site},${a.id},${person.id},${order},${converting ? 'released' : 'requested'},${b.expected},${JSON.stringify(snapshot)}::jsonb,${JSON.stringify(history)}::jsonb,${exception ? new Date() : null},${exception ? a.id : null})`;
         await record(tx, p, a, b.id, action, b.action === 'convert' ? b.reason : undefined);
         return { id: b.id };
@@ -1180,6 +1243,7 @@ export class OwnerOrdersController {
           name: next.name,
           ...(admin && next.id === r.creator ? { adminTransferToCreator: r.creator } : {}),
         };
+        await reserveMonthly(tx, p, next.id, r.amount, r.created);
         await tx.$executeRaw`UPDATE owner_orders SET beneficiary=${next.id},snapshot=(snapshot-'adminTransferToCreator')||${JSON.stringify(patch)}::jsonb,history=history||${JSON.stringify([change])}::jsonb,state=${state},revision=revision+1,changed=now() WHERE id=${r.id}`;
         await tx.auditLog.create({
           data: {

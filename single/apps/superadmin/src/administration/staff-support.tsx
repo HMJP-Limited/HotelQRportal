@@ -23,6 +23,7 @@ type Settings = {
   reminders: boolean;
   voidRequests: boolean;
   executiveRequests: boolean;
+  duplicateMinutes?: number;
   reminderMinutes: number;
   voidRoles: Role[];
   executiveRoles: Role[];
@@ -122,6 +123,21 @@ export function StaffSupportSettings({ propertyId }: { propertyId: string }) {
                   </div>
                 ))}
               </div>
+              <label className="support-policy-delay">
+                Duplicate order window (minutes)
+                <input
+                  type="number"
+                  min={0}
+                  max={1440}
+                  required
+                  value={values.duplicateMinutes ?? 5}
+                  onChange={(event) => edit({ duplicateMinutes: event.target.valueAsNumber })}
+                />
+                <small>
+                  0 disables warnings. Check identical products across this outlet and related items
+                  at the same destination. Default 5 minutes.
+                </small>
+              </label>
               {values.reminders && (
                 <label className="support-policy-delay">
                   Show balances after (minutes)

@@ -1,3 +1,4 @@
+import { RepeatAlert } from '../repeat-alert.js';
 import { CollectionTools, ScanCheck, PaymentMonitor } from './collection.js';
 import { SplitSales } from '../split-sales.js';
 import { ModifiedOrderLabel } from '../assisted-orders/order-change-history.js';
@@ -274,6 +275,14 @@ export function ManualPayments({
               <SplitLabel bill={bill} />
               <OrderSavingsLabels bill={bill} />
             </h3>
+            {assignment && (
+              <RepeatAlert
+                key={bill.id}
+                property={assignment.propertyId}
+                id={bill.id}
+                number={bill.number}
+              />
+            )}
             <p>
               Outstanding {money(bill)} ·{' '}
               {bill.method === 'manual_pos'

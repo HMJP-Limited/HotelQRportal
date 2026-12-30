@@ -272,6 +272,18 @@ it.each([
           },
         });
       }
+      const limit = {
+        action: 'monthlyCap' as const,
+        user: director.id,
+        revision: 1,
+        limit: 49999,
+        reason: 'Verify cap',
+      };
+      await expect(service.change(p, manager, limit, 'verified')).rejects.toThrow();
+      await expect(service.change(p, owner, limit)).rejects.toThrow();
+      await service.change(p, owner, limit, 'verified');
+      await expect(service.change(p, manager, linked)).rejects.toThrow(/Monthly executive cap/);
+      await service.change(p, owner, { ...limit, revision: 2, limit: 50000 }, 'verified');
       await service.change(p, manager, linked);
       expect(await db.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({
         number: order.number,
@@ -355,11 +367,12 @@ it.each([
         actor: owner.id,
         reason: move.reason,
       });
+      await service.change(p, owner, { ...limit, revision: 3, limit: null }, 'verified');
       const control = {
         action: 'account' as const,
         user: owner.id,
         operation: 'disable' as const,
-        revision: 1,
+        revision: 4,
         reason: 'Pause benefit',
       };
       await expect(service.change(p, owner, control)).rejects.toThrow();
@@ -368,14 +381,15 @@ it.each([
       expect((await service.list(p, owner)).people.some((person) => person.id === owner.id)).toBe(
         false,
       );
-      await service.change(p, owner, { ...control, operation: 'enable', revision: 2 }, 'verified');
+      await service.change(p, owner, { ...control, operation: 'enable', revision: 5 }, 'verified');
       expect((await service.list(p, owner)).people.some((person) => person.id === owner.id)).toBe(
         true,
       );
-      await service.change(p, owner, { ...control, operation: 'remove', revision: 3 }, 'verified');
+      await service.change(p, owner, { ...control, operation: 'remove', revision: 6 }, 'verified');
       expect((await service.list(p, owner)).entries[0]!.beneficiaryId).toBe(owner.id);
     } finally {
       await db.$executeRaw`DELETE FROM owner_orders WHERE property_id=${p}`;
+      await db.$executeRaw`DELETE FROM executive_monthly_caps WHERE property_id=${p}`;
       await db.$executeRaw`DELETE FROM owner_order_policy WHERE property_id=${p}`;
       await db.orderEvent.deleteMany({ where: { order: { propertyId: p } } });
       await db.payment.deleteMany({ where: { order: { propertyId: p } } });

@@ -6,6 +6,11 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly repeat?: {
+      token: string;
+      count: number;
+      matches: import('./repeat-check.js').Match[];
+    },
   ) {
     super(message);
   }
@@ -144,7 +149,11 @@ async function apiResponse(path: string, init: RequestInit = {}): Promise<Respon
       clearSession();
       window.location.assign('/login');
     }
-    throw new ApiError(response.status, message);
+    throw new ApiError(
+      response.status,
+      message,
+      body?.error?.code === 'CHECK_REPEAT' ? body.error.details : undefined,
+    );
   }
   return response;
 }

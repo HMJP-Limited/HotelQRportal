@@ -1,3 +1,4 @@
+import { RepeatAlert } from '../features/repeat-alert.js';
 import { StockPrint } from './stock-print.js';
 import { cashierAccess } from '@hotelqr/contracts';
 import { ArrowLeftRight, WalletCards } from 'lucide-react';
@@ -494,6 +495,12 @@ export function MyOrders({
                 {place(order)} <Indicators order={order} />{' '}
                 <span className="history-badge">{label(order.status)}</span>
               </h3>
+              <RepeatAlert
+                key={order.id}
+                property={propertyId}
+                id={order.id}
+                number={order.number}
+              />
               <strong className="desk-id">#{order.number}</strong>
               {order.portion && (
                 <small>

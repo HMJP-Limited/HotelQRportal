@@ -68,6 +68,7 @@ const preferences = z.strictObject({
   voidRequests: z.boolean(),
   executiveRequests: z.boolean(),
   reminders: z.boolean(),
+  duplicateMinutes: z.int().min(0).max(1440).optional(),
   reminderMinutes: z.int().min(0).max(1440),
   voidRoles: roles,
   executiveRoles: roles,
@@ -342,9 +343,21 @@ export class SupportService {
     });
   }
 
-  private async reviewer(tx: Tx, actor: Actor, order: SupportOrder, type: Kind, current: Settings) {
+  private async reviewer(
+    tx: Tx,
+    actor: Actor,
+    order: SupportOrder,
+    type: Kind,
+    current: Settings,
+    reason: string,
+  ) {
     try {
       const scoped = await scopedRoles(tx, actor, order.propertyId, order.outletId);
+      if (
+        reason.startsWith('[Duplicate]') &&
+        !scoped.some((r) => [...leaders, 'supervisor', 'hotel_manager'].includes(r))
+      )
+        return false;
       const routing = type !== 'executive' ? current.voidRoles : current.executiveRoles;
       if (
         routing.length &&
@@ -413,7 +426,7 @@ export class SupportService {
         (row.state === 'open' || row.decided_by === actor.id) &&
         (order
           ? (ownerReview && inactive.includes(order.status)) ||
-            (await this.reviewer(this.db, actor, order, row.kind, current))
+            (await this.reviewer(this.db, actor, order, row.kind, current, row.reason))
           : !row.order_id && ownerReview);
       const review = !mine && row.state === 'open' && eligibleReviewer;
       const reviewedByMe = row.state !== 'open' && row.decided_by === actor.id && eligibleReviewer;
@@ -506,7 +519,7 @@ export class SupportService {
             ? (inactive.includes(order.status) &&
                 actor.mfaAt &&
                 (await ownsProperty(this.db, actor, p))) ||
-              (await this.reviewer(tx, actor, order, row.kind, current))
+              (await this.reviewer(tx, actor, order, row.kind, current, row.reason))
             : !row.order_id &&
               input.state === 'declined' &&
               actor.mfaAt &&
@@ -832,6 +845,7 @@ function supportPreferences(config: Settings) {
     voidRequests,
     executiveRequests,
     reminders,
+    duplicateMinutes,
     reminderMinutes,
     voidRoles,
     executiveRoles,
@@ -841,6 +855,7 @@ function supportPreferences(config: Settings) {
     voidRequests,
     executiveRequests,
     reminders,
+    duplicateMinutes,
     reminderMinutes,
     voidRoles,
     executiveRoles,
