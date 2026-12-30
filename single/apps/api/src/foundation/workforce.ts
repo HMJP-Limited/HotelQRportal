@@ -1,3 +1,4 @@
+import { fileReview } from './workforce-controls.js';
 import { filingControl } from './compliance.js';
 import { outletPool } from './commission.js';
 import { cycleRegister } from './period-pay.js';
@@ -1170,6 +1171,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (hr && enabled('Personnel files'))
+      sheets.push({
+        area: 'People',
+        title: 'File quality and possible duplicates',
+        rows: fileReview(rows, hotel.today),
+      });
     if (desk && review)
       sheets.push({
         area: 'Settlement',
