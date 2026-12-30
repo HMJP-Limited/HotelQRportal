@@ -2001,11 +2001,11 @@ it('settles NGN 98,000 including a prior shift advance, preserves current collec
       supervisor,
     );
   };
+  // Record the advance on the preceding open day. Posting dates are immutable.
+  await db.$executeRaw`insert into lodging_calendar(property_id,day,cutoff,automatic,enabled)
+    values (${p},(now() at time zone 'Africa/Lagos')::date-1,'04:00',false,true)`;
   await bank('ADV-01', '30000');
-  // Move only the fixture posting to the previous shift's business date.
-  expect(
-    await db.$executeRaw`update store_postings set created=created-interval '1 day' where property_id=${p} and event='reservation/adv-01'`,
-  ).toBe(1);
+  await db.$executeRaw`update lodging_calendar set enabled=false where property_id=${p}`;
   const cash = await claim('cash', 'CASH-01', '18000');
   const approval = uuid();
   await call({ ...cash, id: approval, op: 'approveCash' }, supervisor);

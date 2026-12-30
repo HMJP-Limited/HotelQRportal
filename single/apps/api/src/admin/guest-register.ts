@@ -1,3 +1,4 @@
+import { configureCalendar } from '../foundation/lodging-date.js';
 import { supplyRows } from '../foundation/registration-gate.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -124,6 +125,8 @@ export async function registerConfig(c: Ctx, page: GuestPage, x?: z.infer<typeof
   current(x.revision === revision);
   const result = policies[page].safeParse(x.value);
   requireThat(result.success, 'Check the approved rules, required values and effective date.');
+  if (page === 'business-date' || page === 'night-audit')
+    await configureCalendar(c, page, result.data);
   if (page === 'shifts') {
     const next = policies.shifts.parse(result.data);
     requireThat(!next.enabled || c.currency === 'NGN', 'Reception drawer control requires NGN.');

@@ -2,6 +2,8 @@ import { GREETING_TASKS, greetingOutletTask } from './greeting-access.js';
 /** Additive tasks. Each server handler must explicitly opt in. */
 export const STAFF_TASKS = {
   ...GREETING_TASKS,
+  'night.prepare': ['/management/hotel-controls','Prepare the lodging audit as finance staff'],
+  'night.approve': ['/management/hotel-controls','Approve lodging date advancement as finance staff'],
   'drawer.open': ['/management/hotel-controls','Receive a counted reception till'],
   'drawer.move': ['/management/hotel-controls','Request safe drops and payouts'],
   'drawer.close': ['/management/hotel-controls','Declare blind counts and hand over'],

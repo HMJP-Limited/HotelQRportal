@@ -180,9 +180,10 @@ export async function night(c: Ctx, day: string) {
   const rows = await tx.$queryRaw<
     { event: string; debit: string; credit: string; n: number; ref: string }[]
   >`
- select event,debit,credit,amount::float8 n,reference ref from store_effective24
- where property_id=${p} and (created at time zone ${zone})::date=${day}::date and
- (event like 'reservation/%' or event like 'departure/%' or event like 'folio/%') order by event`;
+ select j.event,j.debit,j.credit,j.amount::float8 n,j.reference ref from store_effective24 j
+ left join lodging_event_dates d on d.property_id=j.property_id and d.kind='store_postings' and d.event=j.event
+ where j.property_id=${p} and coalesce(case when ${zone}='Africa/Lagos' then d.business_day end,(j.created at time zone ${zone})::date)=${day}::date and
+ (j.event like 'reservation/%' or j.event like 'departure/%' or j.event like 'folio/%') order by j.event`;
   const net = (account: string) =>
     rows.reduce(
       (n, r) => n + (r.debit === account ? r.n : 0) - (r.credit === account ? r.n : 0),
