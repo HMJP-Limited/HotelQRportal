@@ -8,7 +8,7 @@ export function forecast(samples: { at: number; percent: number }[], free: numbe
   const rate =
     span >= 0.25 ? ((last!.percent - first.percent) * total) / (100 * span * 2 ** 30) : 0;
   return [
-    available < 6.5 ? 'Packaging suspended' : 'Packaging reserve available',
+    available < 6.5 ? "Packaging suspended" : available < 20 ? "Below 20 GiB operating target" : "Packaging reserve available",
     reserve.toFixed(1) + ' GiB above reserve',
     span < 0.25
       ? 'Waiting for six hours of samples'
