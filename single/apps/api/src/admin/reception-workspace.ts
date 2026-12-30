@@ -1,3 +1,4 @@
+import { compareOffers, compareQuery, roomBoard } from './reception-board.js';
 import { randomUUID } from 'node:crypto';
 import {
   Controller,
@@ -21,10 +22,14 @@ import { CurrentUser, type StaffUserData } from '../common/decorators/request.de
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { myTasks } from '../staff/tasks.js';
 import { lock } from '../foundation/finance.js';
-import { current, permit, save, type Tx, type Control } from '../foundation/model.js';
+import { context, current, permit, save, type Tx, type Control } from '../foundation/model.js';
 import { receptionWork } from './reception-queues.js';
 import { deskQueues, defaultDeskTiming, deskSections, type DeskBooking } from '@hotelqr/contracts';
 const query = z.strictObject({
+  start: z.iso
+    .date()
+    .refine((x) => x >= '1900-01-01' && x < '2200-01-01')
+    .optional(),
   queue: z.enum(deskQueues).optional(),
   page: z.coerce.number().int().min(0).max(100000).optional(),
   date: z.iso.date().optional(),
@@ -50,7 +55,15 @@ const timingSchema = z.strictObject({
   handoverMinutes: minutes,
 });
 const deadlines = choice.omit({ layout: true }).extend({ timing: timingSchema });
-type Choice = z.infer<typeof choice> | z.infer<typeof deadlines>;
+const calendarSchema = z.strictObject({
+  days: z.coerce
+    .number()
+    .int()
+    .refine((n) => [3, 7, 14].includes(n)),
+  order: z.enum(['floor', 'number']),
+});
+const calendarChoice = choice.omit({ layout: true }).extend({ calendar: calendarSchema });
+type Choice = z.infer<typeof calendarChoice> | z.infer<typeof choice> | z.infer<typeof deadlines>;
 async function access(tx: Tx, user: StaffUserData) {
   permit(user.familyId && !user.lockedStation && !user.roles.some((r) => r.role === 'director'));
   const assignments = await tx.roleAssignment.findMany({
@@ -102,6 +115,7 @@ async function setting(tx: Tx, p: string, kind = 'ReceptionLayout') {
   const layout = record?.data.layout;
   return {
     layout: layout === '08' || layout === '12' ? layout : null,
+    calendar: calendarSchema.catch({ days: 7, order: 'number' }).parse(record?.data),
     timing: timingSchema.catch(defaultDeskTiming).parse(record?.data),
     revision: record?.revision ?? 0,
     record,
@@ -112,16 +126,17 @@ export async function configureDesk(
   user: StaffUserData,
   p: string,
   input?: Choice,
-  kind: 'ReceptionLayout' | 'ReceptionTiming' = 'ReceptionLayout',
+  kind: 'ReceptionCalendar' | 'ReceptionLayout' | 'ReceptionTiming' = 'ReceptionLayout',
 ) {
   if (input) await lock(tx, p);
   permit((await access(tx, user)).get(p)?.configure);
-  const { layout, timing, revision, record } = await setting(tx, p, kind);
+  const { layout, calendar, timing, revision, record } = await setting(tx, p, kind);
   if (!input)
     return {
       layout,
       revision,
       timing,
+      calendar,
       history: await tx.auditLog.findMany({
         where: { propertyId: p, targetType: kind },
         select: { actorId: true, reason: true, createdAt: true, after: true },
@@ -130,7 +145,12 @@ export async function configureDesk(
       }),
     };
   current(input.revision === revision);
-  const values = 'timing' in input ? input.timing : { layout: input.layout };
+  const values =
+    'calendar' in input
+      ? input.calendar
+      : 'timing' in input
+        ? input.timing
+        : { layout: input.layout };
   await save(
     { tx, p, who: user.id, controls: record ? [record] : [] },
     kind,
@@ -143,11 +163,23 @@ export async function configureDesk(
     data: {
       actorType: 'staff',
       actorId: user.id,
-      action: kind === 'ReceptionLayout' ? 'reception.layout' : 'reception.timing',
+      action:
+        kind === 'ReceptionCalendar'
+          ? 'reception.calendar'
+          : kind === 'ReceptionLayout'
+            ? 'reception.layout'
+            : 'reception.timing',
       targetType: kind,
       targetId: p,
       propertyId: p,
-      before: { ...(kind === 'ReceptionLayout' ? { layout } : timing), revision },
+      before: {
+        ...(kind === 'ReceptionCalendar'
+          ? calendar
+          : kind === 'ReceptionLayout'
+            ? { layout }
+            : timing),
+        revision,
+      },
       after,
       reason: input.reason,
     },
@@ -178,7 +210,13 @@ export async function receptionDesk(tx: Tx, user: StaffUserData, input: z.infer<
     select: { startsAt: true, endsAt: true, role: true },
     orderBy: { startsAt: 'desc' },
   });
+  const grid =
+    layout && !input.q && !input.queue && (input.tab === 'Rooms' || input.tab === 'Calendar');
+  const settings = grid ? (await setting(tx, p, 'ReceptionCalendar')).calendar : null;
   const base = {
+    board: settings
+      ? await roomBoard(tx, p, input.start ?? today, settings.days, settings.order, today)
+      : undefined,
     properties,
     property: p,
     operator: user.name,
@@ -255,6 +293,21 @@ export class ReceptionWorkspaceController {
     private db: PrismaClient,
     private auth: AuthService,
   ) {}
+  @Get('staff/reception/quotes/:propertyId')
+  @Header('Cache-Control', 'private, no-store')
+  compare(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Query(new ZodValidationPipe(compareQuery)) q: z.infer<typeof compareQuery>,
+  ) {
+    return this.db.$transaction(
+      async (tx) => {
+        permit((await access(tx, user)).get(p)?.manage && (await setting(tx, p)).layout);
+        return compareOffers(await context(tx, p, user), q);
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
+  }
   @Get('staff/reception/workspace')
   @Header('Cache-Control', 'private, no-store')
   show(
@@ -272,6 +325,32 @@ export class ReceptionWorkspaceController {
     return this.db.$transaction((tx) => receptionDesk(tx, user, input), {
       isolationLevel: 'RepeatableRead',
     });
+  }
+  @Get('admin/reception-calendar/:propertyId')
+  @Header('Cache-Control', 'private, no-store')
+  calendar(@CurrentUser() user: StaffUserData, @Param('propertyId', ParseUUIDPipe) p: string) {
+    return this.db.$transaction(
+      (tx) => configureDesk(tx, user, p, undefined, 'ReceptionCalendar'),
+      {
+        isolationLevel: 'RepeatableRead',
+      },
+    );
+  }
+  @Post('admin/reception-calendar/:propertyId')
+  publishCalendar(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(calendarChoice)) input: z.infer<typeof calendarChoice>,
+    @Headers('x-step-up-token') step?: string,
+  ) {
+    if (!this.auth.verifyStepUp(step, user.id))
+      throw new ForbiddenException({
+        error: {
+          code: 'STEP_UP_REQUIRED',
+          message: 'Verify your identity to change calendar settings.',
+        },
+      });
+    return this.db.$transaction((tx) => configureDesk(tx, user, p, input, 'ReceptionCalendar'));
   }
   @Get('admin/reception-timing/:propertyId')
   @Header('Cache-Control', 'private, no-store')

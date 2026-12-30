@@ -1,3 +1,13 @@
+import { BookingPreview } from './BookingPreview';
+import { randomUUID } from 'expo-crypto';
+import {
+  holdClock,
+  roomLabel,
+  eventLabel,
+  shiftDay,
+  quoteTarget,
+  type QuoteTarget,
+} from '../../../packages/contracts/src/reception';
 import React, { useState, useEffect } from 'react';
 import { View, AppState } from 'react-native';
 import { Text } from './locale';
@@ -36,7 +46,9 @@ export function ReceptionDeskScreen({
     [error, fail] = useState(false);
   const [work, filter] = useState<QueueQuery>({}),
     [date, enterDate] = useState('');
-  const path = deskPath(o.propertyId, tab, selected, work),
+  const [first, move] = useState('');
+  const [quote, launch] = useState<{ walk: boolean; target?: QuoteTarget }>();
+  const path = deskPath(o.propertyId, tab, selected, work, first),
     key = JSON.stringify([path, search, refresh]);
   useEffect(() => {
     const clock = setInterval(() => tick(Date.now()), 1000);
@@ -142,11 +154,36 @@ export function ReceptionDeskScreen({
         <Text>Online · Updated {deskDate(data.now, true)}</Text>
         {retry}
       </View>
-      {!data.layout ? (
+      {data.layout && data.manage && quote ? (
+        <BookingPreview
+          {...quote}
+          property={o.propertyId}
+          today={data.today}
+          uuid={randomUUID}
+          get={(path) => client.api(path)}
+          save={(path, body) => client.api(path, body, 'POST')}
+          close={() => launch(undefined)}
+          done={(id) => {
+            launch(undefined);
+            open('Today');
+            edit('');
+            find('');
+            filter({});
+            pick(id);
+            bump((v) => v + 1);
+          }}
+        />
+      ) : !data.layout ? (
         <Text>Management must first select the reception layout in QR Admin.</Text>
       ) : (
         <>
           <View style={s.row}>
+            {data.manage && (
+              <>
+                <Button title="Enquiry and quote" onPress={() => launch({ walk: false })} />
+                <Button light title="Walk-in today" onPress={() => launch({ walk: true })} />
+              </>
+            )}
             {deskSections
               .filter((t) => t !== 'Guests' || data.guestAccess)
               .map((t) => (
@@ -252,6 +289,13 @@ export function ReceptionDeskScreen({
               <Text>
                 {b.arrival} → {b.departure} · {b.state} {b.guest}
               </Text>
+              {b.detail?.expires && <Text>{holdClock(b.detail.expires, clock)}</Text>}
+              {data.manage && quoteTarget(b) && (
+                <Button
+                  title="Preview room or date change"
+                  onPress={() => launch({ walk: false, target: quoteTarget(b) })}
+                />
+              )}
               {b.detail &&
                 detailLines(b.detail).map((line, i) => (
                   <Text key={i}>
@@ -265,7 +309,51 @@ export function ReceptionDeskScreen({
           {data.manage && (
             <Button title="Hotel controls" onPress={() => controls(deskOperation(b))} />
           )}
-          {data.more && <Text>First 50 matches. Narrow your search.</Text>}
+          {data.board && (
+            <>
+              {tab === 'Calendar' && (
+                <>
+                  <Text>
+                    {data.board.start} → {data.board.end} · WAT · End exclusive
+                  </Text>
+                  <View style={s.row}>
+                    <Button
+                      title="Previous"
+                      onPress={() => move(shiftDay(data.board!.start, -data.board!.days))}
+                    />
+                    <Button title="Today" onPress={() => move('')} />
+                    <Button title="Next" onPress={() => move(data.board!.end)} />
+                  </View>
+                </>
+              )}
+              {data.board.rooms.map((r) => (
+                <View key={r.id} style={s.card}>
+                  <Text style={s.cap}>{roomLabel(r)}</Text>
+                  {tab === 'Rooms' && r.next?.booking && (
+                    <Button
+                      title={'Open ' + r.next.reference}
+                      onPress={() => pick(r.next!.booking!)}
+                    />
+                  )}
+                  {r.events.map((e, i) =>
+                    e.booking ? (
+                      <Button
+                        light
+                        title={
+                          eventLabel(e) + (e.expires ? ' · ' + holdClock(e.expires, clock) : '')
+                        }
+                        key={i}
+                        onPress={() => pick(e.booking!)}
+                      />
+                    ) : (
+                      <Text key={i}>{eventLabel(e)}</Text>
+                    ),
+                  )}
+                </View>
+              ))}
+            </>
+          )}
+          {!data.board && data.more && <Text>First 50 matches. Narrow your search.</Text>}
           {list && (
             <>
               <Text style={s.cap}>
@@ -303,25 +391,26 @@ export function ReceptionDeskScreen({
               )}
             </>
           )}
-          {!list && !data.bookings.length && (search || tab !== 'Shift') && (
+          {!data.board && !list && !data.bookings.length && (search || tab !== 'Shift') && (
             <Text>No matching reservations.</Text>
           )}
-          {data.bookings.map((r) => (
-            <Button
-              light={r.id !== selected}
-              key={r.id}
-              title={[
-                r.reference,
-                'Room ' + r.number,
-                r.arrival + ' → ' + r.departure,
-                r.state,
-                r.guest,
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-              onPress={() => pick(r.id)}
-            />
-          ))}
+          {!data.board &&
+            data.bookings.map((r) => (
+              <Button
+                light={r.id !== selected}
+                key={r.id}
+                title={[
+                  r.reference,
+                  'Room ' + r.number,
+                  r.arrival + ' → ' + r.departure,
+                  r.state,
+                  r.guest,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+                onPress={() => pick(r.id)}
+              />
+            ))}
         </>
       )}
     </>

@@ -1,7 +1,12 @@
-import { useState, useEffect } from 'react';
+import { Board, QuoteDesk } from './reception-board.js';
+import { useRef, useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   deskPath,
+  holdClock,
+  quoteTarget,
+  type QuoteTarget,
+  type DeskQuote,
   visibleQueues,
   deskOperation,
   deskFilters,
@@ -62,7 +67,10 @@ function Desk({
     };
   }, [user]);
   const [work, filter] = useState<QueueQuery>({});
-  const path = deskPath(hotel, tab, selected, work);
+  const [first, move] = useState('');
+  const [quote, launch] = useState<{ walk: boolean; target?: QuoteTarget }>();
+  const restore = useRef('');
+  const path = deskPath(hotel, tab, selected, work, first);
   const state = useQuery({
     queryKey: ['reception', user, path, search, generation],
     queryFn: ({ signal }) =>
@@ -77,6 +85,15 @@ function Desk({
     gcTime: 0,
   });
   const data = state.data;
+  useEffect(() => {
+    if (restore.current && data && !quote) {
+      const node = document.getElementById(restore.current);
+      if (node) {
+        node.focus();
+        restore.current = '';
+      }
+    }
+  }, [data, quote]);
   const property = data?.properties.find((p) => p.id === data.property);
   useEffect(() => {
     if (!hotel && property && data?.operatorId === user) choose(property.id);
@@ -179,229 +196,300 @@ function Desk({
         </p>
       ) : (
         <>
-          <nav aria-label="Reception">
-            {deskSections
-              .filter((t) => t !== 'Guests' || data.guestAccess)
-              .map((t) => (
-                <button
-                  key={t}
-                  aria-pressed={t === tab}
-                  onClick={() => {
-                    open(t);
-                    filter({});
-                    edit('');
-                    find('');
-                  }}
-                >
-                  {t}
-                </button>
-              ))}
-          </nav>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              filter({});
-              find(input.trim());
-            }}
-          >
-            <input
-              aria-label="Search reservations"
-              maxLength={160}
-              placeholder={
-                data.guestAccess
-                  ? 'Booking, room or last 3 contact reference characters'
-                  : 'Booking reference or room number'
+          {data.manage && quote ? (
+            <QuoteDesk
+              {...quote}
+              property={data.property}
+              today={data.today}
+              get={(path) => api<DeskQuote>('/api/v1' + path, { cache: 'no-store' })}
+              save={(path, body) =>
+                api('/api/v1' + path, { method: 'POST', body: JSON.stringify(body) })
               }
-              value={input}
-              onChange={(e) => edit(e.target.value)}
+              uuid={() => crypto.randomUUID()}
+              close={() => {
+                restore.current = quote.target ? 'rx-change' : quote.walk ? 'rx-walk' : 'rx-new';
+                launch(undefined);
+              }}
+              done={(id) => {
+                restore.current = 'rx-drawer';
+                launch(undefined);
+                pick(id);
+                find('');
+                edit('');
+                filter({});
+                open('Today');
+                recheck((n) => n + 1);
+              }}
             />
-            <button>Search</button>
-            {(search || input) && (
-              <button
-                type="button"
-                onClick={() => {
-                  edit('');
-                  find('');
+          ) : (
+            <>
+              {data.manage && (
+                <div className="rx-period">
+                  <button id="rx-new" onClick={() => launch({ walk: false })}>
+                    Enquiry and quote
+                  </button>
+                  <button id="rx-walk" onClick={() => launch({ walk: true })}>
+                    Walk-in today
+                  </button>
+                </div>
+              )}
+              <nav aria-label="Reception">
+                {deskSections
+                  .filter((t) => t !== 'Guests' || data.guestAccess)
+                  .map((t) => (
+                    <button
+                      key={t}
+                      id={'rx-tab-' + t}
+                      aria-pressed={t === tab}
+                      onClick={() => {
+                        restore.current = 'rx-tab-' + t;
+                        open(t);
+                        filter({});
+                        edit('');
+                        find('');
+                      }}
+                    >
+                      {t}
+                    </button>
+                  ))}
+              </nav>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  filter({});
+                  find(input.trim());
                 }}
               >
-                Clear
-              </button>
-            )}
-          </form>
-          {tab === 'Today' && (
-            <div className="rx-filters">
-              <label>
-                Work queue
-                <select
-                  value={work.queue || ''}
-                  onChange={(e) => {
-                    edit('');
-                    find('');
-                    filter(e.target.value ? { queue: e.target.value as DeskQueue } : {});
-                  }}
-                >
-                  <option value="">Today’s diary</option>
-                  {visibleQueues(data.manage).map((q) => (
-                    <option key={q}>{q}</option>
-                  ))}
-                </select>
-              </label>
-              {list && (
-                <>
-                  {deskFilters.map((k) =>
-                    k === 'date' ? (
-                      <label key={k}>
-                        {dateLabel(work.queue)}
-                        <input
-                          type="date"
-                          value={work.date || ''}
-                          onChange={(e) => filter({ ...work, date: e.target.value, page: 0 })}
-                        />
-                      </label>
-                    ) : list.choices[k].length || work[k] ? (
-                      <label key={k}>
-                        {k === 'clerk' ? 'Assigned clerk' : k[0]!.toUpperCase() + k.slice(1)}
-                        <select
-                          value={work[k] || ''}
-                          onChange={(e) => filter({ ...work, [k]: e.target.value, page: 0 })}
-                        >
-                          <option value="">All</option>
-                          {work[k] && !list.choices[k].some((o) => o.value === work[k]) && (
-                            <option value={work[k]}>Unavailable</option>
-                          )}
-                          {list.choices[k].map((o) => (
-                            <option key={o.value} value={o.value}>
-                              {o.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    ) : null,
-                  )}
-                  <button onClick={() => filter({ queue: work.queue })}>Reset filters</button>
-                </>
-              )}
-            </div>
-          )}
-          <div className="rx-content">
-            <section>
-              {list ? (
-                <>
-                  <h2>
-                    {work.queue} · {list.total}
-                  </h2>
-                  <p>Overdue first · All times WAT</p>
-                  {!list.total && <p>No matching work.</p>}
-                  {list.rows.map((r) =>
-                    r.booking ? (
-                      <button
-                        className="rx-task"
-                        key={r.id}
-                        data-late={r.overdue}
-                        aria-pressed={r.booking === booking?.id}
-                        onClick={() => pick(r.booking!)}
-                      >
-                        <strong>{r.title}</strong>
-                        <span>{queueLine(r)}</span>
-                      </button>
-                    ) : (
-                      <article className="rx-task" key={r.id} data-late={r.overdue}>
-                        <strong>{r.title}</strong>
-                        <span>{queueLine(r)}</span>
-                      </article>
-                    ),
-                  )}
-                  {list.total > 50 && (
-                    <div>
-                      <button
-                        disabled={!list.page}
-                        onClick={() => filter({ ...work, page: list.page - 1 })}
-                      >
-                        Previous
-                      </button>{' '}
-                      Page {list.page + 1}{' '}
-                      <button
-                        disabled={(list.page + 1) * 50 >= list.total}
-                        onClick={() => filter({ ...work, page: list.page + 1 })}
-                      >
-                        Next
-                      </button>
-                    </div>
-                  )}
-                </>
-              ) : (
-                <>
-                  <h2>
-                    {active}
-                    {tab !== 'Shift' || search
-                      ? ' · ' + data.bookings.length + (data.more ? '+' : '')
-                      : ''}
-                  </h2>
-                  {tab === 'Shift' && !search ? (
-                    <p>
-                      {data.operator} · {shiftLabel}
-                    </p>
-                  ) : (
-                    <>
-                      {data.more && (
-                        <p>First 50 matches. Narrow your search to find another booking.</p>
-                      )}
-                      {!data.bookings.length && <p>No matching reservations.</p>}
-                      {data.bookings.map((b) => (
-                        <button
-                          className="rx-row"
-                          key={b.id}
-                          aria-pressed={booking?.id === b.id}
-                          onClick={() => pick(b.id)}
-                        >
-                          <strong>
-                            {tab === 'Rooms'
-                              ? 'Room ' + b.number
-                              : tab === 'Calendar'
-                                ? b.arrival
-                                : tab === 'Guests'
-                                  ? b.guest || 'No contact reference'
-                                  : b.reference}
-                          </strong>
-                          <span>
-                            {tab !== 'Today' ? b.reference + ' · ' : ''}Room {b.number}
-                            {search && b.guest ? ' · ' + b.guest : ''}
-                          </span>
-                          <span>
-                            {b.arrival} → {b.departure}
-                          </span>
-                          <b>{b.state}</b>
-                        </button>
+                <input
+                  aria-label="Search reservations"
+                  maxLength={160}
+                  placeholder={
+                    data.guestAccess
+                      ? 'Booking, room or last 3 contact reference characters'
+                      : 'Booking reference or room number'
+                  }
+                  value={input}
+                  onChange={(e) => edit(e.target.value)}
+                />
+                <button>Search</button>
+                {(search || input) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      edit('');
+                      find('');
+                    }}
+                  >
+                    Clear
+                  </button>
+                )}
+              </form>
+              {tab === 'Today' && (
+                <div className="rx-filters">
+                  <label>
+                    Work queue
+                    <select
+                      value={work.queue || ''}
+                      onChange={(e) => {
+                        edit('');
+                        find('');
+                        filter(e.target.value ? { queue: e.target.value as DeskQueue } : {});
+                      }}
+                    >
+                      <option value="">Today’s diary</option>
+                      {visibleQueues(data.manage).map((q) => (
+                        <option key={q}>{q}</option>
                       ))}
+                    </select>
+                  </label>
+                  {list && (
+                    <>
+                      {deskFilters.map((k) =>
+                        k === 'date' ? (
+                          <label key={k}>
+                            {dateLabel(work.queue)}
+                            <input
+                              type="date"
+                              value={work.date || ''}
+                              onChange={(e) => filter({ ...work, date: e.target.value, page: 0 })}
+                            />
+                          </label>
+                        ) : list.choices[k].length || work[k] ? (
+                          <label key={k}>
+                            {k === 'clerk' ? 'Assigned clerk' : k[0]!.toUpperCase() + k.slice(1)}
+                            <select
+                              value={work[k] || ''}
+                              onChange={(e) => filter({ ...work, [k]: e.target.value, page: 0 })}
+                            >
+                              <option value="">All</option>
+                              {work[k] && !list.choices[k].some((o) => o.value === work[k]) && (
+                                <option value={work[k]}>Unavailable</option>
+                              )}
+                              {list.choices[k].map((o) => (
+                                <option key={o.value} value={o.value}>
+                                  {o.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        ) : null,
+                      )}
+                      <button onClick={() => filter({ queue: work.queue })}>Reset filters</button>
                     </>
                   )}
-                </>
+                </div>
               )}
-            </section>
-            <aside aria-label="Booking drawer" aria-live="polite">
-              <small>Selected reservation</small>
-              {booking ? (
-                <>
-                  <h2>{booking.reference}</h2>
-                  <p>
-                    Room {booking.number} · {booking.state}
-                  </p>
-                  <p>
-                    {booking.arrival} → {booking.departure}
-                  </p>
-                  {booking.guest && <p>Guest reference {booking.guest}</p>}
-                  {booking.detail &&
-                    detailLines(booking.detail).map((line, i) =>
-                      i === 0 ? <h3 key={i}>Next · {line}</h3> : <p key={i}>{line}</p>,
-                    )}
-                  <button onClick={() => pick('')}>Clear selection</button>
-                </>
-              ) : (
-                <p>Select a reservation to keep it in view across sections.</p>
-              )}
-              {data.manage && <a href={controls}>Open reservation controls →</a>}
-            </aside>
-          </div>
+              <div className="rx-content">
+                <section>
+                  {data.board ? (
+                    <Board
+                      board={data.board}
+                      calendar={tab === 'Calendar'}
+                      clock={clock}
+                      move={(v) => {
+                        restore.current = 'rx-board-heading';
+                        move(v);
+                      }}
+                      pick={(id) => {
+                        if (selected === id) document.getElementById('rx-drawer')?.focus();
+                        else {
+                          restore.current = 'rx-drawer';
+                          pick(id);
+                        }
+                      }}
+                    />
+                  ) : list ? (
+                    <>
+                      <h2>
+                        {work.queue} · {list.total}
+                      </h2>
+                      <p>Overdue first · All times WAT</p>
+                      {!list.total && <p>No matching work.</p>}
+                      {list.rows.map((r) =>
+                        r.booking ? (
+                          <button
+                            className="rx-task"
+                            key={r.id}
+                            data-late={r.overdue}
+                            aria-pressed={r.booking === booking?.id}
+                            onClick={() => pick(r.booking!)}
+                          >
+                            <strong>{r.title}</strong>
+                            <span>{queueLine(r)}</span>
+                          </button>
+                        ) : (
+                          <article className="rx-task" key={r.id} data-late={r.overdue}>
+                            <strong>{r.title}</strong>
+                            <span>{queueLine(r)}</span>
+                          </article>
+                        ),
+                      )}
+                      {list.total > 50 && (
+                        <div>
+                          <button
+                            disabled={!list.page}
+                            onClick={() => filter({ ...work, page: list.page - 1 })}
+                          >
+                            Previous
+                          </button>{' '}
+                          Page {list.page + 1}{' '}
+                          <button
+                            disabled={(list.page + 1) * 50 >= list.total}
+                            onClick={() => filter({ ...work, page: list.page + 1 })}
+                          >
+                            Next
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <h2>
+                        {active}
+                        {tab !== 'Shift' || search
+                          ? ' · ' + data.bookings.length + (data.more ? '+' : '')
+                          : ''}
+                      </h2>
+                      {tab === 'Shift' && !search ? (
+                        <p>
+                          {data.operator} · {shiftLabel}
+                        </p>
+                      ) : (
+                        <>
+                          {data.more && (
+                            <p>First 50 matches. Narrow your search to find another booking.</p>
+                          )}
+                          {!data.bookings.length && <p>No matching reservations.</p>}
+                          {data.bookings.map((b) => (
+                            <button
+                              className="rx-row"
+                              key={b.id}
+                              aria-pressed={booking?.id === b.id}
+                              onClick={() => pick(b.id)}
+                            >
+                              <strong>
+                                {tab === 'Rooms'
+                                  ? 'Room ' + b.number
+                                  : tab === 'Calendar'
+                                    ? b.arrival
+                                    : tab === 'Guests'
+                                      ? b.guest || 'No contact reference'
+                                      : b.reference}
+                              </strong>
+                              <span>
+                                {tab !== 'Today' ? b.reference + ' · ' : ''}Room {b.number}
+                                {search && b.guest ? ' · ' + b.guest : ''}
+                              </span>
+                              <span>
+                                {b.arrival} → {b.departure}
+                              </span>
+                              <b>{b.state}</b>
+                            </button>
+                          ))}
+                        </>
+                      )}
+                    </>
+                  )}
+                </section>
+                <aside aria-label="Booking drawer" aria-live="polite">
+                  <small>Selected reservation</small>
+                  {booking ? (
+                    <>
+                      <h2 id="rx-drawer" tabIndex={-1}>
+                        {booking.reference}
+                      </h2>
+                      {booking.detail?.expires && (
+                        <strong role="timer">{holdClock(booking.detail.expires, clock)}</strong>
+                      )}
+                      {data.manage && quoteTarget(booking) && (
+                        <button
+                          id="rx-change"
+                          onClick={() => launch({ walk: false, target: quoteTarget(booking) })}
+                        >
+                          Preview room or date change
+                        </button>
+                      )}
+                      <p>
+                        Room {booking.number} · {booking.state}
+                      </p>
+                      <p>
+                        {booking.arrival} → {booking.departure}
+                      </p>
+                      {booking.guest && <p>Guest reference {booking.guest}</p>}
+                      {booking.detail &&
+                        detailLines(booking.detail).map((line, i) =>
+                          i === 0 ? <h3 key={i}>Next · {line}</h3> : <p key={i}>{line}</p>,
+                        )}
+                      <button onClick={() => pick('')}>Clear selection</button>
+                    </>
+                  ) : (
+                    <p>Select a reservation to keep it in view across sections.</p>
+                  )}
+                  {data.manage && <a href={controls}>Open reservation controls →</a>}
+                </aside>
+              </div>
+            </>
+          )}
         </>
       )}
     </main>

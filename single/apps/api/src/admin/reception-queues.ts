@@ -30,6 +30,7 @@ type Room = {
   blockStart: Date | null;
 };
 type Reservation = {
+  partySize: number | null;
   id: string;
   room: string;
   reference: string;
@@ -247,7 +248,7 @@ export async function receptionWork(
     }
     if (bookings || selected) {
       const list = await tx.$queryRaw<Reservation[]>`
- select b.id,b.reference,b.revision,b.source,b.room,b.arrival::text,b.departure::text,b.expires,
+ select b.id,b.reference,b.revision,b.party_size as "partySize",b.source,b.room,b.arrival::text,b.departure::text,b.expires,
  coalesce(b.responsible,e.actor) clerk,u.name owner,
  case when s."checkedOutAt" is not null then 'Departed' when s.id is not null then 'In house'
  when b.state='Held' and b.expires<=${now} then 'Expired' else b.state end state,
@@ -315,6 +316,7 @@ export async function receptionWork(
             explanation,
             owner: b.owner,
             revision: b.revision,
+            partySize: b.partySize,
             source: b.source,
             readiness: r.cleaning + (r.maintenance || r.blockStart ? ' · Repair block' : ''),
             transfer: manage && !!b.due,

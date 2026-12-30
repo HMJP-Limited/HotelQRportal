@@ -511,7 +511,7 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                 recovery ? 'Save recovery codes' : verify ? 'Verify your sign-in' : 'Staff sign in',
               )}
             </Text>
-            <Text style={s.small}>HotelQR Staff · Pilot 34 · v{appVersion} (41)</Text>
+            <Text style={s.small}>HotelQR Staff · Pilot 35 · v{appVersion} (42)</Text>
             {saved !== 'none' && !verify && !recovery && (
               <View style={s.row}>
                 <Button

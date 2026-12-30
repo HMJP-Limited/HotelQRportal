@@ -149,3 +149,150 @@
     top: 12px;
   }
 }
+.rx .rx-period,
+.rx .rx-quote label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.rx .rx-quote fieldset,
+.rx .rx-split > div,
+.rx .rx-content > section,
+.rx .rx-board {
+  min-width: 0;
+}
+.rx .rx-quote fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.rx .rx-split,
+.rx .rx-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 14px;
+  margin-block: 12px;
+}
+.rx .rx-board article,
+.rx .rx-split > div {
+  border: 1px solid #82979185;
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 12px;
+}
+.rx .rx-board h3 {
+  margin: 0 0 6px;
+}
+.rx .rx-quote button,
+.rx .rx-board button {
+  margin-bottom: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  text-align: left;
+}
+.rx .rx-period input,
+.rx .rx-quote :is(input, select) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+.rx :is(button, input, select, [tabindex]):focus-visible {
+  outline: 3px solid #ba6105;
+  outline-offset: 2px;
+}
+.rx .rx-days {
+  container-type: inline-size;
+}
+.rx .rx-track {
+  display: grid;
+  gap: 5px;
+}
+.rx .rx-track > div {
+  background: #187b6d18;
+  border-inline-start: 4px solid #187b6d;
+  padding: 5px;
+  min-width: 0;
+}
+.rx .rx-track > div[data-kind='Held'] {
+  border-color: #b76b06;
+  background: #b76b061a;
+}
+.rx .rx-track > div[data-kind='Occupied'] {
+  border-color: #4269b5;
+  background: #4269b51a;
+}
+.rx .rx-track > div[data-kind='Blocked'] {
+  border-color: #a23119;
+  background: #a231191a;
+}
+
+.rx h1 {
+  font-size: 1.55rem;
+  font-weight: 700;
+}
+.rx h2 {
+  font-size: 1.18rem;
+  font-weight: 650;
+}
+.rx h3 {
+  font-weight: 650;
+}
+.rx .rx-track {
+  gap: 3px;
+  margin: 10px 0 14px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.rx .rx-track small {
+  background: #728d9016;
+  border-radius: 4px;
+  padding-block: 5px;
+}
+.rx .rx-track > div {
+  border-radius: 5px;
+  font-weight: 700;
+  padding: 2px 0;
+}
+.rx .rx-event {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 7px 0;
+}
+.rx .rx-event b {
+  font-variant-numeric: tabular-nums;
+}
+.rx .rx-event button {
+  flex: 1;
+  margin: 0;
+}
+.rx aside [role='timer'] {
+  display: block;
+  margin-bottom: 10px;
+}
+.rx aside button {
+  margin-bottom: 10px;
+}
+.rx aside p {
+  margin: 6px 0;
+}
+.rx .rx-quote [role='alert'] {
+  margin-top: 8px;
+  padding: 12px;
+  border-left: 4px solid #b25129;
+}
+.rx .rx-quote button {
+  margin-right: 6px;
+}
+@container (max-width:380px) {
+  .rx .rx-track {
+    gap: 1px;
+    font-size: 12px;
+  }
+  .rx .rx-track > div {
+    border-width: 2px;
+  }
+}

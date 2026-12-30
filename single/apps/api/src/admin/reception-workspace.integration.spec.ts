@@ -360,3 +360,46 @@ it('offers only supported actions after inventory, inspection, payment and repai
   expect((await open(desk, { queue: 'Repairs' })).work?.rows[0]?.overdue).toBe(true);
   expect((await detail())?.operation).toBeUndefined();
 });
+it('includes vacant rooms and clips a calendar at exclusive boundaries without disclosing guest data', async () => {
+  const { p, open, owner, desk, room, booking, setup } = await fixture();
+  await setup();
+  await db.room.create({ data: { propertyId: p, number: '002' } });
+  const today = (await open()).today;
+  await db.$executeRaw`insert into hotel_bookings(property_id,id,room,reference,arrival,departure,plan,nightly,state,expires)
+ select property_id,gen_random_uuid()::text,room,'HOLD-'||n,arrival+n,arrival+n+1,plan,nightly,'Held',now()+case when n=3 then interval '-1 hour' else interval '1 hour' end from hotel_bookings cross join unnest(array[-1,2,3,7]) n where id=${booking}`;
+  const calendar = (await open(desk, { tab: 'Calendar', start: today })).board!;
+  expect(calendar.rooms).toHaveLength(2);
+  expect(calendar.rooms[0]?.events.map((e) => e.kind)).toEqual(['Confirmed', 'Held']);
+  expect(calendar.rooms[0]?.events[0]?.end).toBe(calendar.rooms[0]?.events[1]?.start);
+  expect(calendar.rooms[1]?.events).toHaveLength(0);
+  expect(calendar.rooms[0]?.next?.booking).toBe(booking);
+  expect(JSON.stringify(calendar)).not.toContain('PRIVATE');
+  const publish = (user: StaffUserData) =>
+    db.$transaction((tx) =>
+      configureDesk(
+        tx,
+        user,
+        p,
+        { revision: 0, calendar: { days: 3, order: 'floor' }, reason: 'Desk choice' },
+        'ReceptionCalendar',
+      ),
+    );
+  await expect(publish(desk)).rejects.toMatchObject({ status: 403 });
+  await publish(owner);
+  await expect(publish(owner)).rejects.toMatchObject({ status: 409 });
+  await db.$executeRaw`insert into hotel_controls(property_id,id,kind,code,data,author)values(${p},${uuid()},'RoomBlock',${room},'{"condition":"Maintenance"}',${owner.id})`;
+  await db.roomStay.create({
+    data: {
+      id: booking,
+      roomId: room,
+      guestNameDigest: 'do-not-display',
+      folioRef: 'SECRET',
+      source: 'desk_pilot',
+    },
+  });
+  const grid = (await open(desk, { tab: 'Rooms' })).board!;
+  expect(grid.days).toBe(3);
+  expect(grid.rooms[0]).toMatchObject({ occupied: true, blocked: true });
+  expect(grid.rooms[0]?.events.map((e) => e.kind).sort()).toEqual(['Blocked', 'Held', 'Occupied']);
+  expect(JSON.stringify(grid)).not.toContain('SECRET');
+});

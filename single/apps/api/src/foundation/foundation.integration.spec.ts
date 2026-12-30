@@ -1,3 +1,4 @@
+import { compareOffers } from '../admin/reception-board.js';
 import { ConfigService } from '@nestjs/config';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -2668,4 +2669,62 @@ it('shared diary rejects an exact interval across a live hold but releases expir
   await expect(
     configure('block', 3, { starts: dayOffset(today, 2), ends: null }),
   ).rejects.toThrow();
+});
+
+it('reception previews exclude only the selected claim and revalidate versions before amendment', async () => {
+  const { p, desk, reserve, readBooking, post, amend, today, claims } = await lifecycleFixture();
+  const booking = await reserve(1, 3);
+  const preview = (n: number, revision = 2) =>
+    db.$transaction(async (tx) =>
+      compareOffers(await context(tx, p, desk), {
+        start: dayOffset(today, 1),
+        end: dayOffset(today, n),
+        guests: 2,
+        booking,
+        revision,
+      }),
+    );
+  const first = await preview(4);
+  expect(first.original).toBe(4000000);
+  expect(first.offers[0]?.total).toBe(6000000);
+  expect((await claims()).length).toBe(2);
+  await expect(
+    post(desk, 'Amend', { ...amend(booking, 1, 4), quoteVersion: 'invalid' }),
+  ).rejects.toMatchObject({ status: 409 });
+  const second = await preview(5);
+  expect(second.offers[0]?.total).toBe(8000000);
+  await reserve(4, 6);
+  expect((await preview(5)).offers).toEqual([]);
+  await expect(
+    post(desk, 'Amend', { ...amend(booking, 1, 5), quoteVersion: second.offers[0]!.version }),
+  ).rejects.toThrow();
+  expect((await readBooking(booking)).revision).toBe(2);
+  await post(desk, 'Amend', { ...amend(booking, 1, 4), quoteVersion: first.offers[0]!.version });
+  expect((await readBooking(booking)).total).toBe(6000000);
+  await expect(preview(4)).rejects.toMatchObject({ status: 409 });
+});
+it('validates a walk-in estimate without blocking inventory until an explicit hold', async () => {
+  const { p, desk, fields, meta, post, claims, today } = await lifecycleFixture();
+  const preview = await db.$transaction(async (tx) =>
+    compareOffers(await context(tx, p, desk), {
+      start: today,
+      end: dayOffset(today, 1),
+      guests: 1,
+    }),
+  );
+  const data = {
+    ...fields(0, 1),
+    ...meta,
+    bookingSource: 'Walk-in',
+    quoteVersion: preview.offers[0]!.version,
+  };
+  const { minutes, ...enquiry } = data;
+  await expect(post(desk, 'Enquiry', { ...enquiry, quoteVersion: 'stale' })).rejects.toMatchObject({
+    status: 409,
+  });
+  await post(desk, 'Enquiry', enquiry);
+  expect(await claims()).toHaveLength(0);
+  await post(desk, 'Hold', { ...enquiry, reference: uuid(), minutes });
+  expect(await claims()).toHaveLength(1);
+  await expect(post(desk, 'Hold', { ...data, reference: uuid() })).rejects.toThrow();
 });

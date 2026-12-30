@@ -746,7 +746,7 @@ export class Client {
       const result = await send(path, this.token, data, method, file, proof, key, receptionSearch);
       if (this.closed) throw Error('Signed out');
       if (data != null) this.queues.clear();
-      if (!file && !data && !path.startsWith('/staff/reception/workspace')) this.storeFeed(path, result);
+      if (!file && !data && !path.startsWith('/staff/reception/')) this.storeFeed(path, result);
       if (path.startsWith(orders + '/outlets/') && !file && !data) this.menus.set(path, result);
       return result;
     };

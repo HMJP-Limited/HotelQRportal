@@ -60,9 +60,10 @@ export async function newBooking(c: Ctx, k: string, v: Data, id: string) {
   const enquiry = k === 'Enquiry';
   // An enquiry is a price indication for a preferred room. It makes no claim.
   if (!enquiry) await expireHolds(tx, p);
-  const offers = enquiry
-    ? pricedRooms(c, [{ id: v.room, number: '' }], v.start, v.end, +v.guests)
-    : await quotes(c, { start: v.start, end: v.end, guests: +v.guests }, v.room);
+  const offers =
+    enquiry && !v.quoteVersion
+      ? pricedRooms(c, [{ id: v.room, number: '' }], v.start, v.end, +v.guests)
+      : await quotes(c, { start: v.start, end: v.end, guests: +v.guests }, v.room);
   const offer = offers.find((x) => x.plan === v.plan);
   requireThat(
     offer,
@@ -72,7 +73,7 @@ export async function newBooking(c: Ctx, k: string, v: Data, id: string) {
     enquiry || !offer.price.requiresApproval,
     'Create an enquiry for independent eligibility review.',
   );
-  if (!enquiry && (v.quoteVersion || offer.managed)) current(v.quoteVersion === offer.quoteVersion);
+  if (v.quoteVersion || (!enquiry && offer.managed)) current(v.quoteVersion === offer.quoteVersion);
   const state = enquiry ? 'Enquiry' : 'Held';
   requireThat(
     await tx.$executeRaw`
