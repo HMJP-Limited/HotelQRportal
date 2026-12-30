@@ -5,7 +5,7 @@ export function attendanceLab(v: Data): Data[] {
   const selected = devices.filter((m) => v.model === 'All' || v.model === m);
   requireThat(selected.length > 0, 'Choose a model');
   return selected.flatMap((model) =>
-    ['Normal', 'Overnight', 'Duplicate', 'Missing exit', 'Offline replay', 'Clock drift','Late start','Extended shift'].map(
+    ['Normal', 'Overnight', 'Duplicate', 'Missing exit', 'Offline replay', 'Clock drift','Late start','Extended shift','Reconnect','Corrected clock','Delayed punch'].map(
       (scenario) => {
         const start = scenario==='Late start'?'2026-05-01T09:30':scenario === 'Overnight' ? '2026-05-01T21:00' : '2026-05-01T09:00';
         const stop = scenario==='Extended shift'?'2026-05-01T19:00':scenario === 'Overnight' ? '2026-05-02T05:00' : '2026-05-01T17:00';
@@ -13,7 +13,15 @@ export function attendanceLab(v: Data): Data[] {
         let duplicate = 0,
           issue = '',
           worked = 0;
-        for (const direction of scenario === 'Missing exit'
+        const recovered=scenario==='Corrected clock'||scenario==='Delayed punch'
+        let staleRejected=false
+        if(recovered){
+          try{simulateClock(model,start,'IN',420000)}catch{staleRejected=true}
+        }
+        const reconnect=scenario==='Reconnect'
+        const pending:string[]=[]
+        if(reconnect)pending.push('IN','OUT','OUT')
+        for (const direction of reconnect?pending:scenario === 'Missing exit'
           ? ['IN']
           : scenario === 'Duplicate'
             ? ['IN', 'IN', 'OUT']
@@ -42,7 +50,7 @@ export function attendanceLab(v: Data): Data[] {
           model,
           scenario,
           transport:
-            scenario === 'Offline replay' ? 'Queued · re-signed on reconnect' : 'Immediate',
+            reconnect?'Disconnected · upload and retry on reconnect':recovered?'Reject stale envelope · re-sign original event':scenario === 'Offline replay' ? 'Queued · re-signed on reconnect' : 'Immediate',
           result: issue || (worked ? 'Paired' : 'Review missing exit'),
           duplicates: String(duplicate),
           minutes: String(worked),
@@ -52,7 +60,7 @@ export function attendanceLab(v: Data): Data[] {
           payAt600PerHour: money(worked * 1000),
           check:
             worked === expected &&
-            duplicate === Number(scenario === 'Duplicate') &&
+            staleRejected===recovered && duplicate === Number(reconnect||scenario === 'Duplicate') &&
             (issue === 'Rejected') === (scenario === 'Clock drift')
               ? 'Pass'
               : 'Investigate',
