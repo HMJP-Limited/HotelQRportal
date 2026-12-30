@@ -1,5 +1,5 @@
 import { sandbox, attendanceLab } from './rehearsal.js';
-import { readiness } from './workforce-readiness.js';
+import { journalControl, readiness } from './workforce-readiness.js';
 import { acceptance } from './workforce-launch.js';
 import { controlExceptions } from './workforce-launch.js';
 import { ledgerBridge } from './workforce-launch.js';
@@ -93,6 +93,7 @@ const gates: Data = {
   CloseTrial: 'preview',
   ParallelLedger: 'preview',
   LedgerCheck: 'preview',
+  PayMapping: 'preview',
   ParallelSignoff: 'preview',
   CostCentre: 'preview',
   Recurring: 'preview',
@@ -1250,6 +1251,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if ((pay || review) && policy?.preview === 'Enabled')
+      sheets.push({
+        area: 'Payroll',
+        title: 'Journal reconciliation by liability and account',
+        rows: journalControl(rows, reconciled),
+      });
     if (hr && enabled('Personnel files'))
       sheets.push({
         area: 'People',
@@ -3168,6 +3175,13 @@ export async function workforce(
     );
   }
 
+  if (k === 'PayMapping') {
+    unique('payAccount', 'start');
+    requireThat(
+      v.start.endsWith('-01') && /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(v.code),
+      'Use the first day of the month and a valid account code',
+    );
+  }
   if (k === 'LedgerCheck') {
     unique('reference');
     requireThat(

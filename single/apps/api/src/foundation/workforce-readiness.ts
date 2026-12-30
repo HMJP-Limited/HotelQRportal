@@ -39,3 +39,40 @@ export function readiness(rows: Entry[], staff: Member[], today: string): Data[]
     };
   });
 }
+
+import { amount } from './model.js';
+import { money } from './pay-engine.js';
+import { creditors } from './payroll-settlement.js';
+type Run = Entry & { lines?: { employee: string; details: Data }[] };
+export function journalControl(rows: Entry[], runs: Run[]): Data[] {
+  const mappings = rows
+    .filter((r) => r.kind === 'PayMapping')
+    .sort((a, b) => b.fields.start.localeCompare(a.fields.start));
+  return runs.flatMap((run) => {
+    const { period } = run.fields;
+    const code = (name: string) =>
+      mappings.find((m) => m.fields.payAccount === name && m.fields.start <= period + '-01')?.fields
+        .code;
+    const sum = (field: string) =>
+      (run.lines ?? []).reduce((n, l) => n + amount(l.details[field] || '0'), 0);
+    const cost = sum('employerCost'),
+      deb = code('Payroll expense');
+    const parts = Object.entries({ Salary: ['net'], ...creditors })
+      .map(([name, fields]) => ({ name, value: fields.reduce((n, f) => n + sum(f), 0) }))
+      .filter((x) => x.value > 0);
+    const delta = cost - parts.reduce((n, x) => n + x.value, 0);
+    return (parts.length ? parts : [{ name: 'Salary', value: 0 }]).map(({ name, value }) => ({
+      period,
+      liability: name,
+      debit: deb || 'Unmapped',
+      credit: code(name) || 'Unmapped',
+      amount: money(value),
+      variance: money(delta),
+      check: delta
+        ? 'Investigate imbalance'
+        : !deb || !code(name) || deb === code(name)
+          ? 'Review accounts'
+          : 'Balanced',
+    }));
+  });
+}

@@ -1728,3 +1728,12 @@ form(
   'outlet start weekendRate value minutes reference',
   'Weekend supplement in NGN per hour on Saturday and Sunday, prorated for breaks. Split duty value is paid once per outlet per arrival day after the minimum unpaid gap in minutes. Both stack with shift premiums. Set either amount to zero to disable it.',
 );
+choices.payAccount = ['Payroll expense', 'Salary', ...Object.keys(creditors)];
+form(
+  'PayMapping',
+  'Payroll chart of accounts',
+  'Payroll',
+  'pay',
+  'payAccount code start reference',
+  'Map payroll expense and payable balances to your external account codes. Effective from the first day of a month. Existing postings are unchanged.',
+);
