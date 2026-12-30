@@ -29,7 +29,7 @@ type Schedule = {
   staging: boolean;
   development: boolean;
   minimum: number;
-  targetGiB: number;
+  rollbackVersions:number; workspaceBudget:number; targetGiB: number;
   emergency90: boolean;
   emergency95: boolean;
   postBuild: boolean;
@@ -37,6 +37,7 @@ type Schedule = {
   idleMinutes: number;
 };
 type Report = {
+  inventory?:{at:number;duplicates:string[][];rows:{name:string;bytes:number;dependencies:number;shared:number;held:boolean;errors:number}[]}|null;
   revision: number;
   settings: Schedule;
   next: number | null;
@@ -359,6 +360,13 @@ export function Resources({ propertyId }: { propertyId: string }) {
             reclaimed in recorded cleanup jobs · {size(total)} in current preview
           </p>
           <p role="status">{forecast(d.samples, disk.free, disk.total)}</p>
+          <details><summary>Release storage and duplicate dependencies</summary>
+          {d.inventory ? <>
+          <p>{stamp(d.inventory.at)} · {d.inventory.rows.length} workspaces · {d.inventory.duplicates.length} matching lockfile groups. Shared hard links counted once. Budget per workspace {d.settings.workspaceBudget} GiB.</p>
+          <div style={{overflow:'auto',maxHeight:400}}><table><thead><tr>{['Workspace','Disk','Dependencies','Shared links','Review'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>
+          {d.inventory.rows.map(x=><tr key={x.name}><td>{x.name}</td><td>{size(x.bytes)}</td><td>{size(x.dependencies)}</td><td>{size(x.shared)}</td><td>{x.held?'Hold':x.errors?'Incomplete':x.bytes>d.settings.workspaceBudget*2**30?'Over budget':'Within budget'}</td></tr>)}</tbody></table></div>
+          {d.inventory.duplicates.map((group,i)=><details key={i}><summary>Matching dependencies · {group.length} workspaces</summary>{group.join(', ')}</details>)}
+          </>:<p>Waiting for the first nightly inventory.</p>}</details>
           <p>Target shortfall · {size(Math.max(0,(d.settings.targetGiB??80)*2**30-disk.free))}</p>
           <table><thead><tr><th>Period ending</th><th>Available</th><th>Net change</th><th>Archive savings</th></tr></thead>
           <tbody>{d.samples.filter((_,i)=>i>0 && (i%24===0||i===d.samples.length-1)).map(x=>{
@@ -521,6 +529,8 @@ export function Resources({ propertyId }: { propertyId: string }) {
                   </select>
                 </label>
               )}
+              <label>Rollback versions per image (3–30)<input type="number" min={3} max={30} disabled={busy} value={s.rollbackVersions??3} onChange={e=>update('rollbackVersions', Number(e.target.value))}/></label>
+              <label>Workspace budget in GiB<input type="number" min={1} max={100} disabled={busy} value={s.workspaceBudget??4} onChange={e=>update('workspaceBudget',Number(e.target.value))}/></label>
               <label>
                 Free space target (GiB)
                 <input type="number" min={40} max={512} disabled={busy} value={s.targetGiB ?? 80} onChange={e=>update({targetGiB:Number(e.target.value)})}/>

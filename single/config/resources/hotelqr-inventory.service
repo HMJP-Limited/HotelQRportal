@@ -1,0 +1,14 @@
+[Unit]
+Description=Measure HotelQR deployment storage without modifying builds
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/hotelqr-workspace-audit.py
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=30%
+MemoryMax=450M
+PrivateNetwork=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/hotelqr-resources
+NoNewPrivileges=true

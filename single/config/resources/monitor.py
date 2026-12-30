@@ -20,7 +20,7 @@ ZONE = ZoneInfo("Africa/Lagos")
 STATE = Path("/var/lib/hotelqr-resources/state.json")
 SOCKET = Path("/run/hotelqr-resources/admin.sock")
 LEVELS = [80, 90, 95]
-DEFAULT = dict(targetGiB=80, enabled=True, time="03:45", frequency="daily", weekday=0, days=30, minimum=80)
+DEFAULT = dict(rollbackVersions=3,workspaceBudget=4,targetGiB=80, enabled=True, time="03:45", frequency="daily", weekday=0, days=30, minimum=80)
 EXTRA = dict(buildDays=3, builds=True, duplicates=True, development=True)
 AUTOMATION = dict(emergency90=True, emergency95=True, postBuild=True, testing=True, idleMinutes=60)
 DEFAULT.update(EXTRA, **AUTOMATION, staging=True)
@@ -52,6 +52,8 @@ def validate(s):
             or type(s["time"]) is not str or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", s["time"])
             or type(s["weekday"]) is not int or not 0 <= s["weekday"] <= 6
             or type(s["days"]) is not int or not 7 <= s["days"] <= 180
+            or type(s["rollbackVersions"]) is not int or not 3<=s["rollbackVersions"]<=30
+            or type(s["workspaceBudget"]) is not int or not 1<=s["workspaceBudget"]<=100
             or type(s["targetGiB"]) is not int or not 40 <= s["targetGiB"] <= 512
             or type(s["minimum"]) is not int or s["minimum"] not in [0, *LEVELS]):
         raise ValueError("Invalid schedule")
@@ -202,6 +204,10 @@ def save(state):
         os.fsync(f.fileno())
     os.replace(f.name, STATE)
 
+
+def inventory():
+    try:return json.loads((STATE.parent/"workspaces.json").read_text())
+    except (OSError,ValueError):return None
 
 def archive_report():
     try:
@@ -417,7 +423,7 @@ def command(body, actor):
     enabled = any(state["settings"][k] for k in BUILD_GROUPS)
     status = worker if enabled else dict(status="off", at=None)
     return json.dumps(dict(**state, metrics=current, preview=preview, thresholds=LEVELS,
-                           scanning=refreshing, archive=archive_report(), worker=status)).encode()
+                           scanning=refreshing, inventory=inventory(), archive=archive_report(), worker=status)).encode()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -464,6 +470,8 @@ def upgrade(state, now):
         record(state, now, "settings", "Added verified installer cleanup using the duplicate staging preference")
     state.setdefault("emergencyAfter", {})
     state["settings"].setdefault("targetGiB",80)
+    state["settings"].setdefault("workspaceBudget",4)
+    state["settings"].setdefault("rollbackVersions",3)
     validate(state["settings"])
 
 

@@ -8,7 +8,8 @@ check_space() {
 check_space / 41943040 40
 for path do
   if [ "$(stat -c %d "$path")" = "$(stat -c %d /)" ]; then
-    check_space "$path" 43515904 41.5
+    target=$(python3 -c 'import json;print(json.load(open("/var/lib/hotelqr-resources/state.json"))["settings"].get("targetGiB",80))' 2>/dev/null || echo 80)
+    check_space "$path" "$((target*1048576+1572864))" "$target plus 1.5"
   else
     check_space "$path" 6815744 6.5
   fi

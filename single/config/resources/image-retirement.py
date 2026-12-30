@@ -18,7 +18,7 @@ def run(apply):
     keep=set(docker('inspect','-f','{{.Image}}',*refs).split())
     for app in ['api','edge']:
         names=docker('image','ls','--format','{{.Repository}}:{{.Tag}}','hotelqrportal-'+app).split()
-        for tag in [t for t in names if ':people' in t][3:]:
+        for tag in [t for t in names if ':people' in t][max(3,policy.get("rollbackVersions",3)):]:
             info=json.loads(docker('image','inspect',tag))[0]
             age=time.time()-datetime.datetime.fromisoformat(info['Created'].replace('Z','+00:00')).timestamp()
             if not eligible(tag,info,keep,age):continue
