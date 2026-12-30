@@ -1,3 +1,4 @@
+import { riskReview } from './workforce-controls.js';
 import { costBook } from './workforce-controls.js';
 import { followUp } from './workforce-controls.js';
 import { earnings } from './workforce-controls.js';
@@ -1177,6 +1178,13 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+
+    if (desk)
+      sheets.push({
+        area: 'Settlement',
+        title: 'Payee risk review · masked evidence',
+        rows: riskReview(rows, hotel.today),
+      });
 
     if ((pay || review) && policy?.preview === 'Enabled')
       sheets.push({
@@ -2590,6 +2598,7 @@ export async function workforce(
         amount(v.net) <= amount(policy.fields.value),
       'Verify net and batch limit',
     );
+    const batchAccounts = new Set<string>();
     const instructions = run.lines
       .filter((l) => amount(l.details.net) > 0 && (!old || old.employee === l.employee))
       .map((l) => {
@@ -2609,6 +2618,12 @@ export async function workforce(
             amount(l.details.net) <= c.limitMinor,
           'Review payout destination and per-transfer limit for ' + l.number,
         );
+        const account = JSON.stringify([d.fields.bankCode, d.fields.accountNo]);
+        requireThat(
+          !batchAccounts.has(account),
+          'Multiple salaries target the same bank account. Review payout destinations.',
+        );
+        batchAccounts.add(account);
         const i = {
           bank: d.fields.bankCode,
           number: d.fields.accountNo,

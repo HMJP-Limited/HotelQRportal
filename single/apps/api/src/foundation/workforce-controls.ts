@@ -294,3 +294,44 @@ export function costBook(run: Ledger, rows: Entry[]): Data[] {
       });
   });
 }
+
+type Audit = Entry & { author?: string; reviewer?: string | null };
+export function riskReview(rows: Audit[], today: string): Data[] {
+  const active = rows.filter(
+    (r, i) =>
+      r.kind === 'Destination' &&
+      rows.findIndex(
+        (x) =>
+          x.kind === r.kind &&
+          x.fields.employee === r.fields.employee &&
+          x.fields.gateway === r.fields.gateway,
+      ) === i,
+  );
+  return active.flatMap((r) => {
+    const f = r.fields;
+    const bank = rows.find((b) => b.kind === 'Bank' && b.fields.employee === f.employee);
+    const issues = [
+      active.some(
+        (x) =>
+          x.fields.employee !== f.employee &&
+          x.fields.bankCode === f.bankCode &&
+          x.fields.accountNo === f.accountNo,
+      ) && 'Shared account',
+      (!bank || !f.accountNo.endsWith(bank.fields.lastFour)) && 'Check bank evidence',
+      (f.verifiedThrough < today || (bank && bank.fields.verifiedThrough < today)) &&
+        'Expired verification',
+      r.author && r.author === r.reviewer && 'Review independence',
+    ].filter(Boolean);
+    return issues.length
+      ? [
+          {
+            staff: rows.find((e) => e.id === f.employee)?.fields.number || '—',
+            gateway: f.gateway,
+            reference: f.reference,
+            flags: issues.join(', '),
+            action: 'Verify independently before settlement',
+          },
+        ]
+      : [];
+  });
+}

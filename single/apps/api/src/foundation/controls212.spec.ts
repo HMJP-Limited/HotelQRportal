@@ -132,3 +132,20 @@ it('balances multi-outlet rounding and isolates missing assignments', () => {
   );
   expect(costBook(run, [])[0].outlet).toBe('Unallocated');
 });
+import { riskReview } from './workforce-controls.js';
+
+it('flags shared accounts across gateways and excludes superseded evidence and bank numbers', () => {
+  const f = {
+    bankCode: '01',
+    employee: 'a',
+    gateway: 'x',
+    accountNo: '1234567890',
+    verifiedThrough: today,
+  };
+  const items = [r('Destination', f), r('Destination', { ...f, employee: 'b', gateway: 'y' })];
+  expect(riskReview(items, today)[0].flags).toContain('Shared');
+  expect(JSON.stringify(riskReview(items, today))).not.toContain(f.accountNo);
+  expect(
+    riskReview([r('Destination', { ...f, accountNo: '9999999999' }), ...items], today)[0].flags,
+  ).not.toContain('Shared');
+});
