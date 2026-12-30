@@ -339,9 +339,15 @@ export async function workforce(
       return teamScope(r.fields) || (!!me && me.id === r.fields.employee);
     if (k === 'Policy' || k === 'Grade' || k === 'Calendar') return admin || hr || pay || review;
     if (
-      ['LabourPlan', 'TeamPool', 'CyclePay', 'CycleReceipt', 'ExitEstimate', 'SalesBonus'].includes(
-        k,
-      )
+      [
+        'LabourPlan',
+        'TeamPool',
+        'CyclePay',
+        'CycleReceipt',
+        'ExitEstimate',
+        'ExitSignoff',
+        'SalesBonus',
+      ].includes(k)
     )
       return pay || review;
     if (k === 'Run' || k === 'Supplement') return pay || review;
@@ -381,9 +387,15 @@ export async function workforce(
     )
       return false;
     if (
-      ['LabourPlan', 'TeamPool', 'CyclePay', 'CycleReceipt', 'ExitEstimate', 'SalesBonus'].includes(
-        r.kind,
-      )
+      [
+        'LabourPlan',
+        'TeamPool',
+        'CyclePay',
+        'CycleReceipt',
+        'ExitEstimate',
+        'ExitSignoff',
+        'SalesBonus',
+      ].includes(r.kind)
     )
       return review;
     if (r.kind === 'FilingStage') return review;
@@ -1156,6 +1168,36 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (pay || review)
+      sheets.push({
+        area: 'Payroll',
+        title: 'Exit settlement · compare before sign-off',
+        rows: rows
+          .filter((r) => r.kind === 'ExitEstimate')
+          .flatMap((r) =>
+            (r.lines ?? []).map((l) => {
+              const run = reconciled.find((t) => t.fields.period === r.fields.period);
+              const final = run?.lines?.find((f) => f.employee === l.employee);
+              const certified = rows.find(
+                (t) => t.kind === 'ExitSignoff' && t.fields.employee === l.employee,
+              );
+              return {
+                staff: l.number,
+                period: r.fields.period,
+                leave: l.details.leaveValue,
+                estimate: l.details.net,
+                monthlyNet: final?.details.net ?? 'Pending',
+                variance: final ? money(amount(final.details.net) - amount(l.details.net)) : '—',
+                clearance: rows.some(
+                  (t) => t.kind === 'Clearance' && t.fields.employee === l.employee,
+                )
+                  ? 'Checked'
+                  : 'Pending',
+                signoff: certified?.fields.reference ?? 'Pending',
+              };
+            }),
+          ),
+      });
     if (pay || review)
       sheets.push({
         area: 'Payroll',
@@ -3576,6 +3618,52 @@ export async function workforce(
         },
       ];
     }
+  }
+  if (k === 'ExitSignoff') {
+    unique('employee');
+    unique('reference');
+    const estimate = rows.find(
+      (r) =>
+        r.kind === 'ExitEstimate' &&
+        r.fields.employee === v.employee &&
+        r.fields.period === v.period,
+    );
+    const run = reconciled.find((r) => r.fields.period === v.period);
+    const final = run?.lines?.find((l) => l.employee === v.employee);
+    const clearance = rows.find((r) => r.kind === 'Clearance' && r.fields.employee === v.employee);
+    requireThat(
+      estimate?.lines?.[0] &&
+        run &&
+        final &&
+        clearance &&
+        v.day >= clearance.fields.day &&
+        v.day <= hotel.today,
+      'Complete HR clearance and reconcile the exit month first',
+    );
+    const net = amount(final.details.net);
+    const cleared = position(run, rows).payees.find((l) => l.number === final.number);
+    requireThat(
+      net === amount(estimate.lines[0].details.net) &&
+        (!net ||
+          (cleared?.status === 'Cleared' &&
+            rows.some(
+              (r) => r.kind === 'Statement' && r.fields.run === run.id && r.fields.day <= v.day,
+            ))),
+      'Resolve final net variance and match the cleared bank statement',
+    );
+    lines = [
+      {
+        employee: v.employee,
+        number: final.number,
+        details: {
+          ...estimate.lines[0].details,
+          payroll: run.fields.reference,
+          bank: cleared?.reference || 'No balance',
+          assets: clearance.fields.returned,
+          access: clearance.fields.accessClosed,
+        },
+      },
+    ];
   }
   if (k === 'CyclePay') {
     permit(policy?.preview === 'Enabled' && hotel.currency === 'NGN');

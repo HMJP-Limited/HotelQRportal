@@ -1554,3 +1554,11 @@ form(
   'dutyRef day reference',
   'Check the approved interval against the duty, including site, late arrival and early departure. A second reviewer must confirm your evidence reference. This does not add hours.',
 );
+form(
+  'ExitSignoff',
+  'Certify final payroll settlement',
+  'Payroll',
+  'pay',
+  'employee period day reference',
+  'Confirm the exit worksheet matches the reconciled final monthly net, cleared bank evidence and approved HR clearance. This records sign-off only. Never pay the worksheet separately.',
+);
