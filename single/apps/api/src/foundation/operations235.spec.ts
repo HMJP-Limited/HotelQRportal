@@ -64,3 +64,10 @@ it('prevents private agenda leakage and excludes expired duties', () => {
   expect(myAgenda(a, 'e', '2026-01-02')).toHaveLength(1);
   expect(myAgenda(a, 'e', '2026-01-03')).toEqual([]);
 });
+import { departmentScores } from './workforce-launch.js';
+it('scores time and sales in opposite directions', () => {
+  const data = ['Sales', 'Service minutes'].map((serviceMetric) =>
+    row('DepartmentResult', { units: '8', goalUnits: '10', serviceMetric, owner: 'Lead' }),
+  );
+  expect(departmentScores(data).map((s) => s.next)).toEqual(['Review with Lead', 'Complete']);
+});

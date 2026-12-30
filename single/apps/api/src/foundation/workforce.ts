@@ -1,3 +1,4 @@
+import { departmentScores, departmentMetrics } from './workforce-launch.js';
 import { myAgenda } from './workforce-launch.js';
 import { comparePeriod } from './workforce-launch.js';
 import { shiftLoad } from './workforce-launch.js';
@@ -317,6 +318,7 @@ export async function workforce(
     KioskEvent: 'Station',
     SalesBonus: 'Hospitality',
     TeamPool: 'Hospitality',
+    DepartmentResult: 'Hospitality',
     LabourPlan: 'Executive intelligence',
     CloseTrial: 'Executive intelligence',
     CostCentre: 'Executive intelligence',
@@ -1212,6 +1214,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (hr && enabled('Hospitality'))
+      sheets.push({
+        area: 'Hospitality',
+        title: 'Department scorecards',
+        rows: departmentScores(rows),
+      });
     if (me && rights.self && enabled('My workspace'))
       sheets.push({
         area: 'Self service',
@@ -3082,6 +3090,13 @@ export async function workforce(
       'Unknown employee',
     );
   if (k === 'Incident') unique('reference');
+  if (k === 'DepartmentResult') {
+    requireThat(
+      departmentMetrics[v.serviceTeam]?.includes(v.serviceMetric),
+      'Use a metric for this department',
+    );
+    unique('serviceTeam', 'period', 'outlet', 'serviceMetric');
+  }
 
   if (k === 'ParallelSignoff') {
     unique('reference');

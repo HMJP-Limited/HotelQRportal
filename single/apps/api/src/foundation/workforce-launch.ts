@@ -193,3 +193,33 @@ export function myAgenda(rows: Entry[], id: string, today: string): Data[] {
     .filter((r) => r.date && (!r.until || r.until.slice(0, 10) >= today))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
+export const departmentMetrics: Record<string, string[]> = {
+  Restaurant: ['Sales', 'Covers', 'Service minutes', 'Incorrect orders'],
+  Bar: ['Sales', 'Stock variance', 'Waste'],
+  Housekeeping: ['Rooms serviced', 'Turnaround minutes', 'Passed inspections'],
+  Reception: ['Check-ins', 'Booking errors', 'Guest satisfaction'],
+  Kitchen: ['Preparation minutes', 'Waste', 'Incorrect orders'],
+  Maintenance: ['Response minutes', 'Outstanding repairs'],
+  Security: ['Attendance', 'Incidents', 'Response minutes'],
+  Accounts: ['Reconciliation exceptions', 'Accounts matched'],
+  Stores: ['Stock accuracy', 'Replenishment minutes'],
+  Supervision: ['Attendance', 'Compliance'],
+};
+export function departmentScores(rows: Entry[]): Data[] {
+  return of(rows, 'DepartmentResult').map((f) => {
+    const down = /minutes|variance|Waste|Incorrect|errors|Outstanding|Incidents|exceptions/.test(
+      f.serviceMetric,
+    );
+    const delta = (+f.units - Number(f.goalUnits)) * (down ? -1 : 1);
+    return {
+      department: f.serviceTeam,
+      period: f.period,
+      outlet: f.outlet,
+      measure: f.serviceMetric,
+      actual: f.units,
+      target: f.goalUnits,
+      goal: down ? 'At most' : 'At least',
+      next: delta >= 0 ? 'Complete' : 'Review with ' + f.owner,
+    };
+  });
+}

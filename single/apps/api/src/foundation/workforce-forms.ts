@@ -1688,3 +1688,14 @@ choices.requestType.push(
   'Incentive dispute',
   'Separation clearance',
 );
+import { departmentMetrics } from './workforce-launch.js';
+choices.serviceTeam = Object.keys(departmentMetrics);
+choices.serviceMetric = [...new Set(Object.values(departmentMetrics).flat())];
+form(
+  'DepartmentResult',
+  'Department scorecard',
+  'Hospitality',
+  'hr',
+  'serviceTeam outlet period serviceMetric units goalUnits owner reference',
+  'Use the approved department register. Enter amounts in NGN, accuracy and satisfaction as percentages. Review missed targets before separate incentive approval.',
+);
