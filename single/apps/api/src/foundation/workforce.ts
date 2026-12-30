@@ -1,3 +1,4 @@
+import { cycleRegister } from './period-pay.js';
 import { attendanceReview } from './workforce-planning.js';
 import { allocate, exceptions, staffingPlan } from './workforce-planning.js';
 import { quote } from './treasury-rehearsal.js';
@@ -1034,7 +1035,11 @@ export async function workforce(
     const options = (k: string, key: string) => {
       if (key === 'dutyRef' || key === 'secondDuty')
         return duties(rows)
-          .filter((d) => (['AttendanceCase','AttendanceCheck'].includes(k) ? d.arrival <= hotel.now : d.arrival > hotel.now))
+          .filter((d) =>
+            ['AttendanceCase', 'AttendanceCheck'].includes(k)
+              ? d.arrival <= hotel.now
+              : d.arrival > hotel.now,
+          )
           .map((d) => [d.reference, d.reference + ' · ' + d.arrival + ' · ' + d.outlet]);
       if (key === 'vacancy')
         return rows
@@ -1151,6 +1156,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (pay || review)
+      sheets.push({
+        area: 'Payroll',
+        title: 'Cycle ledger · net remaining after monthly credits',
+        rows: cycleRegister(rows),
+      });
     if (hr && policy?.timekeeping === 'Enabled' && enabled('Roster planner'))
       sheets.push({
         area: 'Attendance',
@@ -3570,6 +3581,11 @@ export async function workforce(
     permit(policy?.preview === 'Enabled' && hotel.currency === 'NGN');
     unique('reference');
     lines = [calculateCycle(rows, v)];
+    requireThat(
+      !reconciled.some((r) => r.fields.period === lines![0].details.period) &&
+        lines[0].details.end <= hotel.today,
+      'Select a completed cycle in an open pay month',
+    );
     if (deciding)
       requireThat(
         JSON.stringify(lines) === JSON.stringify(target!.lines),

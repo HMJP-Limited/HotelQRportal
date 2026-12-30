@@ -15,3 +15,21 @@ it('requires approval at the duty outlet', () => {
     'Matched',
   );
 });
+import { cycleRegister } from './period-pay.js';
+it('credits only matched receipts in the same period', () => {
+  const fields = { period: '2026-11', employee: 'a', reference: 'r' };
+  const item = {
+    id: 'x',
+    kind: 'CyclePay',
+    fields,
+    lines: [{ employee: 'a', number: '7', details: { period: fields.period, net: '12.34' } }],
+  };
+  const receipt = {
+    id: 't',
+    kind: 'CycleReceipt',
+    fields: { ...fields, cycleReference: 'r', value: '12.34' },
+  };
+  expect(
+    cycleRegister([item, receipt, { ...item, fields: { ...fields, reference: 's' } }])[0],
+  ).toMatchObject({ cycles: '2', credited: '12.34', unconfirmed: '12.34' });
+});
