@@ -1,3 +1,4 @@
+import { earnings } from './workforce-controls.js';
 import { payBridge } from './workforce-controls.js';
 import { timeQueue } from './workforce-controls.js';
 import { coverage } from './workforce-controls.js';
@@ -1174,6 +1175,13 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+
+    if ((pay || review) && enabled('Hospitality') && policy?.servicePool === 'Enabled')
+      sheets.push({
+        area: 'Payroll',
+        title: 'Hospitality earnings · source to payee',
+        rows: earnings(rows),
+      });
 
     if ((pay || review) && policy?.preview === 'Enabled')
       sheets.push({
@@ -3617,6 +3625,10 @@ export async function workforce(
           splitBills: source.splits,
         });
     requireThat(lines.length, 'No approved shifts');
+    requireThat(
+      earnings([{ kind: k, id: 'draft', fields: v, lines }]).every((x) => x.unallocated === '0.00'),
+      'Incentive shares must match the source',
+    );
     if (deciding)
       requireThat(
         JSON.stringify(lines) === JSON.stringify(target!.lines),

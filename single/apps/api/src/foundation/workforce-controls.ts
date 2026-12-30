@@ -173,3 +173,40 @@ export function payBridge(run: Ledger, history: Ledger[]): Data[] {
     };
   });
 }
+
+export function earnings(rows: Ledger[]): Data[] {
+  return rows
+    .filter((r) => r.kind === 'TeamPool')
+    .flatMap(({ fields: f, lines = [] }) => {
+      const run = rows.find((r) => r.kind === 'Run' && r.fields.period === f.period);
+      const source = lines[0]?.details.posPool || f.amount;
+      const difference = amount(source) - lines.reduce((n, l) => n + amount(l.details.share), 0);
+      return lines.map((l) => {
+        const pay = run?.lines?.find((a) => a.employee === l.employee);
+        return {
+          period: f.period,
+          outlet: f.outlet,
+          pool: f.reference,
+          incentive: f.incentive,
+          method: f.distribution,
+          source,
+          bills: l.details.bills || 'Manual',
+          splitBills: l.details.splitBills || '—',
+          staff: l.number,
+          weight: l.details.weight,
+          share: l.details.share,
+          unallocated: money(difference),
+          payrollServiceTotal: pay?.details.serviceShare || '—',
+          status: difference
+            ? 'Allocation mismatch'
+            : !run
+              ? 'Await payroll'
+              : !pay
+                ? 'Missing recipient'
+                : amount(pay.details.serviceShare) < amount(l.details.share)
+                  ? 'Check share'
+                  : 'Included in service total',
+        };
+      });
+    });
+}

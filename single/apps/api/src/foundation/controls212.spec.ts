@@ -94,3 +94,12 @@ it('rebuilds payroll including employer costs and catches one kobo drift', () =>
       .check,
   ).toMatch(/Check/);
 });
+import { earnings } from './workforce-controls.js';
+
+it('reconciles POS source ahead of manual value and detects residuals', () => {
+  const pool = {
+    ...r('TeamPool', { period: '2026-12', amount: '10' }),
+    lines: [{ employee: 'a', number: '1', details: { posPool: '12', share: '11.99' } }],
+  };
+  expect(earnings([pool])[0].unallocated).toBe('0.01');
+});
