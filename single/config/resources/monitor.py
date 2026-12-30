@@ -20,7 +20,7 @@ ZONE = ZoneInfo("Africa/Lagos")
 STATE = Path("/var/lib/hotelqr-resources/state.json")
 SOCKET = Path("/run/hotelqr-resources/admin.sock")
 LEVELS = [80, 90, 95]
-DEFAULT = dict(enabled=True, time="03:45", frequency="daily", weekday=0, days=30, minimum=80)
+DEFAULT = dict(targetGiB=80, enabled=True, time="03:45", frequency="daily", weekday=0, days=30, minimum=80)
 EXTRA = dict(buildDays=3, builds=True, duplicates=True, development=True)
 AUTOMATION = dict(emergency90=True, emergency95=True, postBuild=True, testing=True, idleMinutes=60)
 DEFAULT.update(EXTRA, **AUTOMATION, staging=True)
@@ -52,6 +52,7 @@ def validate(s):
             or type(s["time"]) is not str or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", s["time"])
             or type(s["weekday"]) is not int or not 0 <= s["weekday"] <= 6
             or type(s["days"]) is not int or not 7 <= s["days"] <= 180
+            or type(s["targetGiB"]) is not int or not 40 <= s["targetGiB"] <= 512
             or type(s["minimum"]) is not int or s["minimum"] not in [0, *LEVELS]):
         raise ValueError("Invalid schedule")
 
@@ -176,6 +177,10 @@ def record(state, now, kind, message, **extra):
     print(json.dumps(item), flush=True)
 
 
+def available():
+    fs=os.statvfs("/")
+    return fs.f_bavail * fs.f_frsize
+
 def evaluate(state, percent, now):
     level = max([0] + [n for n in LEVELS if percent >= n])
     changed = False
@@ -185,7 +190,7 @@ def evaluate(state, percent, now):
         record(state, now, "alert" if level else "recovery", text, percent=percent, level=level)
         changed = True
     if not state["samples"] or now//3600 > state["samples"][-1]["at"]//3600:
-        state["samples"] = [*state["samples"][-23:], dict(at=now, percent=percent)]
+        state["samples"] = [*state["samples"][-167:], dict(at=now, percent=percent, free=available(), compacted=(archive_report() or {}).get("total_bytes"))]
         changed = True
     return changed
 
@@ -380,7 +385,7 @@ def due(now, percent):
     if state["pending"] or not state["next"] or now < state["next"]:
         return
     state["next"] = next_run(state["settings"], now)
-    if percent >= state["settings"]["minimum"]:
+    if percent >= state["settings"]["minimum"] or available() < state["settings"]["targetGiB"] * 2**30:
         start(now, True, "scheduler")
     else:
         record(state, now, "skipped", "Below the scheduled cleanup threshold", percent=percent)
@@ -458,6 +463,7 @@ def upgrade(state, now):
         state["revision"] += 1
         record(state, now, "settings", "Added verified installer cleanup using the duplicate staging preference")
     state.setdefault("emergencyAfter", {})
+    state["settings"].setdefault("targetGiB",80)
     validate(state["settings"])
 
 

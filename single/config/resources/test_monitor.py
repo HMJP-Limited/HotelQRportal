@@ -40,12 +40,19 @@ class Tests(unittest.TestCase):
         self.assertIsNone(m.next_run(dict(m.DEFAULT,enabled=False),self.now))
 
     def test_skipped_and_overdue(self):
-        m.due(self.now+60,79.8)
+        with patch.object(m,'available',return_value=90*2**30):m.due(self.now+60,79.8)
         self.assertEqual(m.state['history'][0]['kind'],'skipped')
         with patch.object(m,'start') as start:
             m.due(self.now+86400*3,80)
             m.due(self.now+86400*3,90)
             start.assert_called_once()
+
+    def test_free_space_target(self):
+        with patch.object(m,'available',return_value=60*2**30), patch.object(m,'start') as start:
+            m.due(self.now+60,70)
+            start.assert_called_once()
+        for bad in (39,513,True,'40'):
+            with self.assertRaises(ValueError):m.validate(dict(m.DEFAULT,targetGiB=bad))
 
     def test_cleanup(self):
         def old(p):

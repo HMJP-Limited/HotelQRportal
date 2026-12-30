@@ -29,6 +29,7 @@ type Schedule = {
   staging: boolean;
   development: boolean;
   minimum: number;
+  targetGiB: number;
   emergency90: boolean;
   emergency95: boolean;
   postBuild: boolean;
@@ -93,7 +94,7 @@ type Report = {
     skipped?: number;
     percent?: number;
   }[];
-  samples: { at: number; percent: number }[];
+  samples: { at: number; percent: number; free?:number; compacted?:number|null }[];
 };
 const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 function size(bytes: number) {
@@ -316,10 +317,10 @@ export function Resources({ propertyId }: { propertyId: string }) {
           </p>
           <p>
             Packaging reserve ·{' '}
-            {disk.free < 6.5 * 2 ** 30 || (disk.scratch ?? Infinity) < 6.5 * 2 ** 30
+            {disk.free < 40 * 2 ** 30 || (disk.scratch ?? Infinity) < 6.5 * 2 ** 30
               ? 'Below minimum'
               : 'Check build volume before packaging'}{' '}
-            · 6.5 GiB minimum · 20 GiB operating target
+            · 6.5 GiB minimum · 40 GiB host minimum · {d.settings.targetGiB ?? 80} GiB target
           </p>
           {disk.scratch !== undefined && <p>Temporary storage · {size(disk.scratch)} free</p>}
           {disk.audit && (
@@ -358,11 +359,17 @@ export function Resources({ propertyId }: { propertyId: string }) {
             reclaimed in recorded cleanup jobs · {size(total)} in current preview
           </p>
           <p role="status">{forecast(d.samples, disk.free, disk.total)}</p>
+          <p>Target shortfall · {size(Math.max(0,(d.settings.targetGiB??80)*2**30-disk.free))}</p>
+          <table><thead><tr><th>Period ending</th><th>Available</th><th>Net change</th><th>Archive savings</th></tr></thead>
+          <tbody>{d.samples.filter((_,i)=>i>0 && (i%24===0||i===d.samples.length-1)).map(x=>{
+            const prev=d.samples[Math.max(0,d.samples.indexOf(x)-24)]!
+            const delta=x.free!=null&&prev.free!=null?x.free-prev.free:null
+            return <tr key={x.at}><td>{stamp(x.at)}</td><td>{x.free==null?'—':size(x.free)}</td><td>{delta==null?'—':(delta<0?'−':'+')+size(Math.abs(delta))}</td><td>{x.compacted!=null&&prev.compacted!=null&&x.compacted>=prev.compacted?size(x.compacted-prev.compacted):'—'}</td></tr>})}</tbody></table>
           {d.samples.length > 1 && (
             <div className="host-samples">
               <small>Hourly samples · last {d.samples.length} readings</small>
               <div>
-                {d.samples.map((x) => (
+                {d.samples.slice(-24).map((x) => (
                   <span
                     key={x.at}
                     title={stamp(x.at) + ' · ' + pct(x.percent)}
@@ -514,6 +521,11 @@ export function Resources({ propertyId }: { propertyId: string }) {
                   </select>
                 </label>
               )}
+              <label>
+                Free space target (GiB)
+                <input type="number" min={40} max={512} disabled={busy} value={s.targetGiB ?? 80} onChange={e=>update({targetGiB:Number(e.target.value)})}/>
+                <small>Scheduled cleanup runs below this target or at the usage threshold.</small>
+              </label>
               <label>
                 Minimum disk usage
                 <select
