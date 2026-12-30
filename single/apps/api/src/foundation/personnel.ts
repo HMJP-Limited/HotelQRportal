@@ -101,18 +101,29 @@ export async function personnelPDF(e: Entry, rows: Entry[], card: boolean, photo
     }
   return Buffer.from(await pdf.save()).toString('base64');
 }
-export async function cardSheet(employees:Entry[],rows:Entry[],photo:(id:string)=>Promise<string|undefined>){
- const pdf=await PDFDocument.create()
- pdf.setAuthor('LadyLynx POS')
- for(let i=0;i<employees.length;i+=8){
- const page=pdf.addPage([595,842])
- for(const [j,e] of employees.slice(i,i+8).entries()){
- const own=rows.filter(r=>r.fields.employee===e.id)
- const image=own.find(r=>r.kind==='Document'&&r.fields.documentType==='Staff photograph')
- const data=await personnelPDF(e,own,true,image?await photo(image.id):undefined)
- const [card]=await pdf.embedPdf(Buffer.from(data,'base64'))
- page.drawPage(card,{x:29+(j%2)*278,y:650-Math.floor(j/2)*197,width:255,height:157.5})
- }
- }
- return Buffer.from(await pdf.save()).toString('base64')
+export async function cardSheet(
+  employees: Entry[],
+  rows: Entry[],
+  photo: (id: string) => Promise<string | undefined>,
+) {
+  const pdf = await PDFDocument.create();
+  pdf.setAuthor('LadyLynx POS');
+  for (let i = 0; i < employees.length; i += 8) {
+    const page = pdf.addPage([595, 842]);
+    for (const [j, e] of employees.slice(i, i + 8).entries()) {
+      const own = rows.filter((r) => r.fields.employee === e.id);
+      const image = own.find(
+        (r) => r.kind === 'Document' && r.fields.documentType === 'Staff photograph',
+      );
+      const data = await personnelPDF(e, own, true, image ? await photo(image.id) : undefined);
+      const [card] = await pdf.embedPdf(Buffer.from(data, 'base64'));
+      page.drawPage(card, {
+        x: 29 + (j % 2) * 278,
+        y: 650 - Math.floor(j / 2) * 197,
+        width: 255,
+        height: 157.5,
+      });
+    }
+  }
+  return Buffer.from(await pdf.save()).toString('base64');
 }

@@ -1,4 +1,4 @@
-import {sheetDownload} from './spreadsheet';
+import { sheetDownload } from './spreadsheet';
 import { useState } from 'react';
 import { unzipSync, strFromU8 } from 'fflate';
 type Fields = Record<string, string>;
@@ -72,18 +72,32 @@ export function Batch({ form, post }: { form: Form; post: (rows: Fields[]) => Pr
           }),
         );
       });
-      const seen=new Set<string>()
-      rows.forEach((r,i)=>{const key=form.kind==='Employee'?r.number:form.kind==='Salary'?r.employee+'|'+r.start:r.reference
-      if(!key||seen.has(key))throw Error('Duplicate or missing identifier on row '+(i+1))
-      seen.add(key)})
-      let sent=0
-      while(sent<rows.length){
-       let end=Math.min(sent+25,rows.length)
-       while(end>sent&&JSON.stringify(rows.slice(sent,end)).length>11900)end--
-       if(end===sent)throw Error('Row too large')
-       try{await post(rows.slice(sent,end))}catch(e){throw Error(sent+' submitted. Check review history before retrying. '+(e as Error).message)}
-       sent=end
-       set(lines.slice(sent).join('\n'))
+      const seen = new Set<string>();
+      rows.forEach((r, i) => {
+        const key =
+          form.kind === 'Employee'
+            ? r.number
+            : form.kind === 'Salary'
+              ? r.employee + '|' + r.start
+              : r.reference;
+        if (!key || seen.has(key)) throw Error('Duplicate or missing identifier on row ' + (i + 1));
+        seen.add(key);
+      });
+      let sent = 0;
+      while (sent < rows.length) {
+        let end = Math.min(sent + 25, rows.length);
+        while (end > sent && JSON.stringify(rows.slice(sent, end)).length > 11900) end--;
+        if (end === sent) throw Error('Row too large');
+        try {
+          await post(rows.slice(sent, end));
+        } catch (e) {
+          throw Error(
+            sent + ' submitted. Check review history before retrying. ' + (e as Error).message,
+            { cause: e },
+          );
+        }
+        sent = end;
+        set(lines.slice(sent).join('\n'));
       }
       set('');
     } catch (e) {
@@ -97,10 +111,31 @@ export function Batch({ form, post }: { form: Form; post: (rows: Fields[]) => Pr
       <summary>Import {form.title.toLowerCase()} from Excel</summary>
       <p>
         Use the first sheet or paste tab-separated rows. Format dates as text (YYYY-MM-DD). Enter
-        the staff number for employee and exact names for supervisors. Limit 500 rows. Each group of up to 25 is submitted separately. Only unsent rows remain after an interruption.
+        the staff number for employee and exact names for supervisors. Limit 500 rows. Each group of
+        up to 25 is submitted separately. Only unsent rows remain after an interruption.
       </p>
-      <button type="button" onClick={()=>sheetDownload(form.title+' template',[Object.fromEntries(keys.map(k=>[k,'']))],'xlsx')}>Excel template</button>
-      {error&&<button type="button" onClick={()=>sheetDownload('Import review',[{error,remaining:String(lines.length)}],'csv')}>Download error</button>}
+      <button
+        type="button"
+        onClick={() =>
+          sheetDownload(
+            form.title + ' template',
+            [Object.fromEntries(keys.map((k) => [k, '']))],
+            'xlsx',
+          )
+        }
+      >
+        Excel template
+      </button>
+      {error && (
+        <button
+          type="button"
+          onClick={() =>
+            sheetDownload('Import review', [{ error, remaining: String(lines.length) }], 'csv')
+          }
+        >
+          Download error
+        </button>
+      )}
       <pre>{keys.join('\t')}</pre>
       <input
         type="file"

@@ -240,9 +240,57 @@
   width: 100%;
   margin: 12px 0;
 }
-.pp-month{display:grid;grid-template-columns:repeat(7,minmax(115px,1fr));gap:1px;background:#ccd8db;margin:14px 0;min-width:812px}
-.pp-month>div,.pp-month>strong{background:white;padding:7px;color:#173043}
-.pp-month>strong{background:#154c48;color:white}
-.pp-month>div{min-height:76px;overflow-wrap:anywhere}
-.pp-month p{background:#dcf5ed;border-left:3px solid #107965;padding:4px;font-size:12px;margin:4px 0}
-@media print{body:has(.pp-calendar) *{visibility:hidden}.pp-calendar,.pp-calendar *{visibility:visible!important}.pp-calendar{position:absolute;top:0;left:0;width:100%}.pp-calendar button{display:none}.pp-month{min-width:0;grid-template-columns:repeat(7,1fr)}.pp-month>div{break-inside:avoid}}
+.pp-month {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(115px, 1fr));
+  gap: 1px;
+  background: #ccd8db;
+  margin: 14px 0;
+  min-width: 812px;
+}
+.pp-month > div,
+.pp-month > strong {
+  background: white;
+  padding: 7px;
+  color: #173043;
+}
+.pp-month > strong {
+  background: #154c48;
+  color: white;
+}
+.pp-month > div {
+  min-height: 76px;
+  overflow-wrap: anywhere;
+}
+.pp-month p {
+  background: #dcf5ed;
+  border-left: 3px solid #107965;
+  padding: 4px;
+  font-size: 12px;
+  margin: 4px 0;
+}
+@media print {
+  body:has(.pp-calendar) * {
+    visibility: hidden;
+  }
+  .pp-calendar,
+  .pp-calendar * {
+    visibility: visible !important;
+  }
+  .pp-calendar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+  }
+  .pp-calendar button {
+    display: none;
+  }
+  .pp-month {
+    min-width: 0;
+    grid-template-columns: repeat(7, 1fr);
+  }
+  .pp-month > div {
+    break-inside: avoid;
+  }
+}

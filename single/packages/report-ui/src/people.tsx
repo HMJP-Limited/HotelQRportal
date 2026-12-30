@@ -1,5 +1,5 @@
-import {zipSync,strToU8} from 'fflate'
-import {Calendar} from './calendar'
+import { zipSync, strToU8 } from 'fflate';
+import { Calendar } from './calendar';
 import { sheetDownload } from './spreadsheet';
 import { Batch, Planner, Estimate } from './batch';
 import { GuideLibrary } from './guides';
@@ -400,7 +400,7 @@ export function People({
     [epoch, reload] = useState(0),
     [busy, wait] = useState(false),
     [error, fail] = useState(''),
-    [cards,setCards]=useState<string[]>([]),
+    [cards, setCards] = useState<string[]>([]),
     [area, choose] = useState(admin ? 'QR Admin' : 'Overview'),
     [subject, setSubject] = useState(''),
     [edit, editForm] = useState(''),
@@ -428,24 +428,60 @@ export function People({
     view('');
     search('');
   }
-  async function filingBundle(item:Item){
-    if(busy)return
-    wait(true);fail('')
-    try{
-      const files:Record<string,Uint8Array>={}
-      const parts=[...['FilingPack','AnnualRegister','RemittanceEvidence','Liabilities','SupplementRegister','NHFSchedule','HealthSchedule','NSITFSchedule','ITFSchedule'].map(kind=>({kind,group:''})),...(item.filingGroups??[])]
-      const contents=['LadyLynx POS — '+item.fields.period,'Confidential working papers. Verify registration details and the authority template before submission. Keep filing receipts and payment evidence separately.']
-      for(const [i,{kind,group}] of parts.entries()){
-        const {content}=await api<{content:string}>(url,{method:'POST',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),kind,fields:{id:item.id,group},reason:'Monthly filing bundle'})})
-        const file=String(i+1).padStart(2,'0')+'-'+kind+(kind==='FilingPack'?'.pdf':'.csv')
-        files[file]=Uint8Array.from(atob(content),c=>c.charCodeAt(0))
-        contents.push(file+' '+group)
+  async function filingBundle(item: Item) {
+    if (busy) return;
+    wait(true);
+    fail('');
+    try {
+      const files: Record<string, Uint8Array> = {};
+      const parts = [
+        ...[
+          'FilingPack',
+          'AnnualRegister',
+          'RemittanceEvidence',
+          'Liabilities',
+          'SupplementRegister',
+          'NHFSchedule',
+          'HealthSchedule',
+          'NSITFSchedule',
+          'ITFSchedule',
+        ].map((kind) => ({ kind, group: '' })),
+        ...(item.filingGroups ?? []),
+      ];
+      const contents = [
+        'LadyLynx POS — ' + item.fields.period,
+        'Confidential working papers. Verify registration details and the authority template before submission. Keep filing receipts and payment evidence separately.',
+      ];
+      for (const [i, { kind, group }] of parts.entries()) {
+        const { content } = await api<{ content: string }>(url, {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            id: crypto.randomUUID(),
+            kind,
+            fields: { id: item.id, group },
+            reason: 'Monthly filing bundle',
+          }),
+        });
+        const file =
+          String(i + 1).padStart(2, '0') + '-' + kind + (kind === 'FilingPack' ? '.pdf' : '.csv');
+        files[file] = Uint8Array.from(atob(content), (c) => c.charCodeAt(0));
+        contents.push(file + ' ' + group);
       }
-      files['Readme.txt']=strToU8(contents.join('\r\n'))
-      const a=document.createElement('a')
-      a.href=URL.createObjectURL(new Blob([new Uint8Array(zipSync(files))],{type:'application/zip'}))
-      a.download='LadyLynx-POS-Statutory-'+item.fields.period+'.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
-    }catch(e){fail('Bundle incomplete. No archive downloaded. '+(e as Error).message)}finally{wait(false)}
+      files['Readme.txt'] = strToU8(contents.join('\r\n'));
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(
+        new Blob([new Uint8Array(zipSync(files))], { type: 'application/zip' }),
+      );
+      a.download = 'LadyLynx-POS-Statutory-' + item.fields.period + '.zip';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    } catch (e) {
+      fail('Bundle incomplete. No archive downloaded. ' + (e as Error).message);
+    } finally {
+      wait(false);
+    }
   }
   async function download(kind: string, fields: Fields) {
     if (busy) return;
@@ -466,7 +502,8 @@ export function People({
       const [type, extension] =
         kind === 'PensionDraft'
           ? ['application/json', 'json']
-          : kind === 'CardSheet' || kind === 'PersonnelPDF' ||
+          : kind === 'CardSheet' ||
+              kind === 'PersonnelPDF' ||
               kind === 'StaffCard' ||
               kind === 'FilingPack' ||
               kind === 'TaxStatement' ||
@@ -665,8 +702,23 @@ export function People({
                 Setup and onboarding · {state.setup.filter((s) => s.status !== 'Complete').length}{' '}
                 to review
               </summary>
-              <progress style={{width:'100%'}} max={state.setup.length} value={state.setup.filter(s=>s.status==='Complete').length}/>
-              <button type="button" onClick={()=>sheetDownload('Implementation checklist',state.setup!.map(({task,status})=>({task,status})),'xlsx')}>Download checklist</button>
+              <progress
+                style={{ width: '100%' }}
+                max={state.setup.length}
+                value={state.setup.filter((s) => s.status === 'Complete').length}
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  sheetDownload(
+                    'Implementation checklist',
+                    state.setup!.map(({ task, status }) => ({ task, status })),
+                    'xlsx',
+                  )
+                }
+              >
+                Download checklist
+              </button>
               <div className="pp-scroll">
                 <table>
                   <thead>
@@ -721,7 +773,8 @@ export function People({
           {forms
             .filter(
               (f) =>
-                f.area === area && ['Employee', 'Salary', 'Adjustment', 'Duty', 'Time'].includes(f.kind),
+                f.area === area &&
+                ['Employee', 'Salary', 'Adjustment', 'Duty', 'Time'].includes(f.kind),
             )
             .map((f) => (
               <Batch
@@ -738,7 +791,9 @@ export function People({
                       reason: 'Reviewed spreadsheet import',
                     }),
                   });
-                  notify(rows.length+' submitted for independent review. Refresh to see new records.');
+                  notify(
+                    rows.length + ' submitted for independent review. Refresh to see new records.',
+                  );
                 }}
               />
             ))}
@@ -802,8 +857,21 @@ export function People({
               ))}
             </div>
           )}
-          {area==='People'&&cards.length>0&&<button type="button" disabled={busy} onClick={()=>download('CardSheet',{id:cards.join(',')})}>Download {cards.length} staff cards</button>}
-          {area==='Roster'&&<Calendar today={state.today} rows={state.sheets?.find(s=>s.title==='Duty calendar')?.rows??[]}/>}
+          {area === 'People' && cards.length > 0 && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => download('CardSheet', { id: cards.join(',') })}
+            >
+              Download {cards.length} staff cards
+            </button>
+          )}
+          {area === 'Roster' && (
+            <Calendar
+              today={state.today}
+              rows={state.sheets?.find((s) => s.title === 'Duty calendar')?.rows ?? []}
+            />
+          )}
           {state.sheets
             ?.filter((s) => s.area === area && s.rows.length)
             .map((s) => (
@@ -1365,7 +1433,21 @@ export function People({
                                 >
                                   Staff ID card
                                 </button>
-                                <label><input type="checkbox" checked={cards.includes(r.id)} disabled={!cards.includes(r.id)&&cards.length>=24} onChange={()=>setCards(prev=>prev.includes(r.id)?prev.filter(id=>id!==r.id):[...prev,r.id])}/>Include in A4 sheet</label>
+                                <label>
+                                  <input
+                                    type="checkbox"
+                                    checked={cards.includes(r.id)}
+                                    disabled={!cards.includes(r.id) && cards.length >= 24}
+                                    onChange={() =>
+                                      setCards((prev) =>
+                                        prev.includes(r.id)
+                                          ? prev.filter((id) => id !== r.id)
+                                          : [...prev, r.id],
+                                      )
+                                    }
+                                  />
+                                  Include in A4 sheet
+                                </label>
                               </>
                             )}
                           {r.kind === 'FilingImage' && r.decision !== 'Declined' && (
@@ -1422,7 +1504,10 @@ export function People({
                           )}
                           {state.canExport && r.reconciled && (
                             <details>
-                              <summary>Pension provider and statutory returns</summary><button type="button" disabled={busy} onClick={()=>filingBundle(r)}>Download filing bundle ZIP</button>
+                              <summary>Pension provider and statutory returns</summary>
+                              <button type="button" disabled={busy} onClick={() => filingBundle(r)}>
+                                Download filing bundle ZIP
+                              </button>
                               <p>
                                 Download the reconciled schedule for the approved provider. Check
                                 its current template before upload. Record the receipt in

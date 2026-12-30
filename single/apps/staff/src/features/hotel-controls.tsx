@@ -126,7 +126,8 @@ function Accounts({
             {(
               [
                 ['Month to date by department', f.management.profit],
-                ['Payroll and departmental budgets',f.management.comparison??[]],['Payroll ledger · last 12 months by posting location',f.management.payroll??[]],
+                ['Payroll and departmental budgets', f.management.comparison ?? []],
+                ['Payroll ledger · last 12 months by posting location', f.management.payroll ?? []],
                 ['Month to date cash flow by counter-account', f.management.cashflow ?? []],
                 ['Prepaid expenses', f.management.prepayments ?? []],
                 ['Invoices and scheduled payments', f.management.bills],

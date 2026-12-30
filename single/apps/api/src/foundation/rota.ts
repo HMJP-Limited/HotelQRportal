@@ -42,7 +42,8 @@ export function rotaCheck(k: string, v: Data, rows: Entry[], now: string) {
       !plan.some((d) => d.employee === v.employee && overlap(job, d)) &&
         !own.some(
           (x) =>
-            (x.kind === 'Leave'||(x.kind==='Availability'&&x.fields.availability!=='Available')) &&
+            (x.kind === 'Leave' ||
+              (x.kind === 'Availability' && x.fields.availability !== 'Available')) &&
             job.arrival < dayOffset(x.fields.end, 1) &&
             job.departure > x.fields.start + 'T00:00',
         ),

@@ -796,11 +796,47 @@ const toggle: Record<string, string[]> = Object.fromEntries(
   features.map((k) => [k, ['Disabled', 'Enabled']]),
 );
 const choices: Record<string, string[]> = {
-  filingStep:['Prepared','Reviewed','Approved','Submitted','Rejected','Acknowledged','Verified','Closed'],
-  metric:['Room nights','Room upgrades','Housekeeping inspections','Meals served','Kitchen output','Laundry units','Restaurant sales','Bar sales','Guest recoveries','Breakfast service'],award:['Guest compliment','Service recovery','Employee of the month','Training achievement','Team contribution'],
-  frequency:['Monthly','Weekly','Fortnightly','Daily'],basis:['Hourly','Daily'],
-  availability:['Available','Unavailable','Rest day'],
-  careerEvent:['Confirmation','Promotion','Transfer','Resignation','Termination','Retirement','Clearance'],
+  filingStep: [
+    'Prepared',
+    'Reviewed',
+    'Approved',
+    'Submitted',
+    'Rejected',
+    'Acknowledged',
+    'Verified',
+    'Closed',
+  ],
+  metric: [
+    'Room nights',
+    'Room upgrades',
+    'Housekeeping inspections',
+    'Meals served',
+    'Kitchen output',
+    'Laundry units',
+    'Restaurant sales',
+    'Bar sales',
+    'Guest recoveries',
+    'Breakfast service',
+  ],
+  award: [
+    'Guest compliment',
+    'Service recovery',
+    'Employee of the month',
+    'Training achievement',
+    'Team contribution',
+  ],
+  frequency: ['Monthly', 'Weekly', 'Fortnightly', 'Daily'],
+  basis: ['Hourly', 'Daily'],
+  availability: ['Available', 'Unavailable', 'Rest day'],
+  careerEvent: [
+    'Confirmation',
+    'Promotion',
+    'Transfer',
+    'Resignation',
+    'Termination',
+    'Retirement',
+    'Clearance',
+  ],
   featureName: [
     'Personnel files',
     'Roster planner',
@@ -870,7 +906,10 @@ const choices: Record<string, string[]> = {
   ),
   purpose: ['Final pay', 'Irregular bonus', 'Back pay', 'Supplemental pay'],
   documentType: [
-    'Identification','Guarantor evidence','Promotion letter','Clearance evidence',
+    'Identification',
+    'Guarantor evidence',
+    'Promotion letter',
+    'Clearance evidence',
     'Staff photograph',
     'Contract',
     'Training certificate',
@@ -911,7 +950,13 @@ const choices: Record<string, string[]> = {
   scheme: [...schemes, 'Group life'],
   employment: ['Permanent', 'Part time', 'Fixed term', 'Casual', 'Trainee', 'Agency', 'Contractor'],
   category: [
-    'Transport allowance','Performance bonus','Thirteenth month','Leave allowance','Tips','Holiday allowance','Feeding allowance',
+    'Transport allowance',
+    'Performance bonus',
+    'Thirteenth month',
+    'Leave allowance',
+    'Tips',
+    'Holiday allowance',
+    'Feeding allowance',
     'Acting',
     'Gratuity',
     'Commission',
@@ -950,8 +995,18 @@ const choices: Record<string, string[]> = {
   leaveType: ['Annual', 'Sick', 'Maternity', 'Compassionate', 'Unpaid', 'Other'],
   outcome: ['Rejected', 'Unknown', 'Cleared'],
   requestType: [
-    'Loan application','Bank detail review','Salary statement','Leave balance dispute','Policy acknowledgement','Reference letter','Document renewal','Performance appeal',
-    'Roster acknowledgement','Missed shift','Overtime approval','Attendance dispute',
+    'Loan application',
+    'Bank detail review',
+    'Salary statement',
+    'Leave balance dispute',
+    'Policy acknowledgement',
+    'Reference letter',
+    'Document renewal',
+    'Performance appeal',
+    'Roster acknowledgement',
+    'Missed shift',
+    'Overtime approval',
+    'Attendance dispute',
     'Profile correction',
     'Hours correction',
     'Pay dispute',
@@ -1164,18 +1219,123 @@ form(
   'percent reference',
   'Flag reconciled employer costs above this share of revenue in Insights.',
 );
-form('ContactRecord','Additional contacts and references','People','hr','employee relationship legalName contact residence verifiedThrough reference','Verify consent and use a separate reference per contact.')
-form('LifeEvent','Employment changes and clearance','People','hr','employee careerEvent day department position instructions reference','Record the approved event and supporting evidence. Changes to salary or system access need separate approval.')
-form('Revalidation','Annual personnel verification','People','hr','employee verifiedThrough reference','Verify identity, addresses, emergency contacts and qualifications against supporting evidence.')
-form('ClockRule','Attendance tolerance','QR Admin','admin','outlet minutes activation reference','Minutes allowed for late arrivals and early departures. Live requires a current station PIN for new employee clock-ins at this outlet.')
-form('Availability','Availability and rest days','Roster','hr','employee start end availability reference','Block roster proposals for approved unavailable dates. Review existing duties separately.')
-form('PublishDuty','Publish roster period','Roster','hr','outlet start end reference','Confirm the duty schedule for this period and ask staff to acknowledge its reference.')
-form('Cycle','Payroll calendar and group','QR Admin','admin','code period frequency start end deadline day reference','Record service dates, cut-off and pay day per group. Salary and statutory reporting still consolidate monthly.')
-form('Recurring','Recurring pay instruction','Payroll','pay','employee category start end value reference','Enter the monthly NGN amount. Only whole payroll months. Use documented consent for recoveries. End by superseding the instruction through review.')
-form('StopRecurring','End recurring instruction','Payroll','pay','employee originalRef period reference','Identify the approved instruction. The selected month is the first month without payment.')
-form('PayReview','Salary review campaign','Payroll','pay','grade start percent reference','Model a grade increase. Check the budget and approve a dated grade change separately.')
-form('WorkRate','Hourly and daily earnings','Payroll','pay','employee period basis units hourlyRate reference','Additional approved work only. Verify hours or days and enter the NGN rate per unit. Do not repeat hours covered by salary or overtime.')
-form('HotelKPI','Departmental incentive assessment','Hospitality','hr','employee outlet period metric units goalUnits value reference','Enter completed units, target and incentive at target. Proposals are capped at target and require separate payroll approval.')
-form('TeamAward','Recognition and guest feedback','Hospitality','hr','employee day award reference','Use a redacted operational reference. Retain confidential complaint evidence in the protected case file.')
-form('FilingStage','Filing control register','Compliance','pay','calendar filingStep day reference','Record each milestone in order. Rejections return to preparation. Acknowledgement needs a portal receipt, and closure requires independently approved filing evidence.')
-form('TransferWindow','Gateway dispatch window','QR Admin','admin','gateway activation arrival reference','Pause a gateway or schedule the earliest new dispatch in hotel time. Requires second approval. Already leased instructions and status enquiries continue. Existing merchant and payout restrictions remain in force.')
+form(
+  'ContactRecord',
+  'Additional contacts and references',
+  'People',
+  'hr',
+  'employee relationship legalName contact residence verifiedThrough reference',
+  'Verify consent and use a separate reference per contact.',
+);
+form(
+  'LifeEvent',
+  'Employment changes and clearance',
+  'People',
+  'hr',
+  'employee careerEvent day department position instructions reference',
+  'Record the approved event and supporting evidence. Changes to salary or system access need separate approval.',
+);
+form(
+  'Revalidation',
+  'Annual personnel verification',
+  'People',
+  'hr',
+  'employee verifiedThrough reference',
+  'Verify identity, addresses, emergency contacts and qualifications against supporting evidence.',
+);
+form(
+  'ClockRule',
+  'Attendance tolerance',
+  'QR Admin',
+  'admin',
+  'outlet minutes activation reference',
+  'Minutes allowed for late arrivals and early departures. Live requires a current station PIN for new employee clock-ins at this outlet.',
+);
+form(
+  'Availability',
+  'Availability and rest days',
+  'Roster',
+  'hr',
+  'employee start end availability reference',
+  'Block roster proposals for approved unavailable dates. Review existing duties separately.',
+);
+form(
+  'PublishDuty',
+  'Publish roster period',
+  'Roster',
+  'hr',
+  'outlet start end reference',
+  'Confirm the duty schedule for this period and ask staff to acknowledge its reference.',
+);
+form(
+  'Cycle',
+  'Payroll calendar and group',
+  'QR Admin',
+  'admin',
+  'code period frequency start end deadline day reference',
+  'Record service dates, cut-off and pay day per group. Salary and statutory reporting still consolidate monthly.',
+);
+form(
+  'Recurring',
+  'Recurring pay instruction',
+  'Payroll',
+  'pay',
+  'employee category start end value reference',
+  'Enter the monthly NGN amount. Only whole payroll months. Use documented consent for recoveries. End by superseding the instruction through review.',
+);
+form(
+  'StopRecurring',
+  'End recurring instruction',
+  'Payroll',
+  'pay',
+  'employee originalRef period reference',
+  'Identify the approved instruction. The selected month is the first month without payment.',
+);
+form(
+  'PayReview',
+  'Salary review campaign',
+  'Payroll',
+  'pay',
+  'grade start percent reference',
+  'Model a grade increase. Check the budget and approve a dated grade change separately.',
+);
+form(
+  'WorkRate',
+  'Hourly and daily earnings',
+  'Payroll',
+  'pay',
+  'employee period basis units hourlyRate reference',
+  'Additional approved work only. Verify hours or days and enter the NGN rate per unit. Do not repeat hours covered by salary or overtime.',
+);
+form(
+  'HotelKPI',
+  'Departmental incentive assessment',
+  'Hospitality',
+  'hr',
+  'employee outlet period metric units goalUnits value reference',
+  'Enter completed units, target and incentive at target. Proposals are capped at target and require separate payroll approval.',
+);
+form(
+  'TeamAward',
+  'Recognition and guest feedback',
+  'Hospitality',
+  'hr',
+  'employee day award reference',
+  'Use a redacted operational reference. Retain confidential complaint evidence in the protected case file.',
+);
+form(
+  'FilingStage',
+  'Filing control register',
+  'Compliance',
+  'pay',
+  'calendar filingStep day reference',
+  'Record each milestone in order. Rejections return to preparation. Acknowledgement needs a portal receipt, and closure requires independently approved filing evidence.',
+);
+form(
+  'TransferWindow',
+  'Gateway dispatch window',
+  'QR Admin',
+  'admin',
+  'gateway activation arrival reference',
+  'Pause a gateway or schedule the earliest new dispatch in hotel time. Requires second approval. Already leased instructions and status enquiries continue. Existing merchant and payout restrictions remain in force.',
+);

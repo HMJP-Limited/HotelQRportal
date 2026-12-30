@@ -387,6 +387,7 @@ it('separates employee records, approvals, previews, provider totals and self-se
     ['publishing', 3],
     [handbook, 13],
     ['staff-self-service', 3],
+    ['operations-172', 16],
     ['operations-162', 5],
     ['guide-library', 2],
   ] as const) {
@@ -575,6 +576,60 @@ it('separates employee records, approvals, previews, provider totals and self-se
     deadline: '2026-02-01',
     owner: 'Payroll',
     reference,
+  });
+  const filing = { calendar, day: '2026-01-31', reference: 'stage1', filingStep: 'Prepared' };
+  await expect(create(pay, 'FilingStage', { ...filing, filingStep: 'Closed' })).rejects.toThrow();
+  await submit(pay, reviewer, 'FilingStage', filing);
+  const cycle = {
+    code: 'A1',
+    period,
+    frequency: 'Monthly',
+    start,
+    end: '2026-01-31',
+    day: '2026-01-31',
+    deadline: '2026-01-27',
+    reference,
+  };
+  await submit(admin, manager, 'Cycle', cycle);
+  await expect(create(admin, 'Cycle', cycle)).rejects.toThrow();
+  const unavailable = {
+    employee,
+    start: '2027-01-01',
+    end: '2027-01-02',
+    availability: 'Unavailable',
+    reference: 'rest1',
+  };
+  await submit(a, b, 'Availability', unavailable);
+  await expect(create(worker, 'Availability', unavailable)).rejects.toThrow();
+  const kpi = {
+    employee,
+    outlet: 'Bar',
+    period: '2026-02',
+    metric: 'Bar sales',
+    units: '8',
+    goalUnits: '6',
+    value: '1000',
+    reference: 'kpi1',
+  };
+  await submit(a, b, 'HotelKPI', kpi);
+  await expect(
+    create(a, 'HotelKPI', { ...kpi, goalUnits: '0', reference: 'kpi2' }),
+  ).rejects.toThrow();
+  const recurring = {
+    employee,
+    category: 'Meal allowance',
+    start: '2027-01-01',
+    end: '2027-03-31',
+    value: '1500',
+    reference: 'meal1',
+  };
+  await submit(pay, peer, 'Recurring', recurring);
+  await expect(create(pay, 'Recurring', { ...recurring, reference: 'meal2' })).rejects.toThrow();
+  await submit(pay, peer, 'StopRecurring', {
+    employee,
+    period: '2027-02',
+    originalRef: 'meal1',
+    reference: 'end1',
   });
   const receipt = { calendar, channelName: 'PenCentral', day: '2026-01-31', reference };
   await expect(
@@ -787,7 +842,7 @@ it('separates employee records, approvals, previews, provider totals and self-se
   if (!('records' in check)) throw Error('Missing preview');
   expect(check.records.find((x) => x.id === next)?.lines?.[0].details.gross).toBe('121000.00');
   await expect(create(outsider, 'ClockIn', {})).rejects.toThrow();
-  for (const kind of ['PersonnelPDF', 'StaffCard']) {
+  for (const kind of ['PersonnelPDF', 'StaffCard', 'CardSheet']) {
     await expect(fetchFile(worker, kind, { id: employee })).rejects.toThrow();
     expect(
       (await PDFDocument.load(await fetchFile(a, kind, { id: employee }))).getPageCount(),
@@ -966,11 +1021,22 @@ it('separates employee records, approvals, previews, provider totals and self-se
         },
       });
     };
-    const windowFields={gateway,arrival:'2026-01-01T08:00',activation:'Paused',reference:'hold-01'};
-    await submit(admin,manager,'TransferWindow',windowFields);
+    const windowFields = {
+      gateway,
+      arrival: '2026-01-01T08:00',
+      activation: 'Paused',
+      reference: 'hold-01',
+    };
+    await submit(admin, manager, 'TransferWindow', windowFields);
     await service.tick(mock);
-    expect(await db.$queryRaw`select status from payroll_dispatch where property_id=${propertyId}`).toEqual([{status:'queued'}]);
-    await submit(admin,manager,'TransferWindow',{...windowFields,activation:'Live',reference:'resume-02'});
+    expect(
+      await db.$queryRaw`select status from payroll_dispatch where property_id=${propertyId}`,
+    ).toEqual([{ status: 'queued' }]);
+    await submit(admin, manager, 'TransferWindow', {
+      ...windowFields,
+      activation: 'Live',
+      reference: 'resume-02',
+    });
     await service.tick(mock);
     await db.$executeRaw`update payroll_dispatch set due=now() where property_id=${propertyId}`;
     await Promise.all([service.tick(mock), service.tick(mock)]);

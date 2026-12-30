@@ -1,4 +1,4 @@
-import {centre,workforceTrends} from './centre.js'
+import { centre, workforceTrends } from './centre.js';
 import { insights } from './insights.js';
 import { operations } from './hospitality.js';
 import { rehearsal } from './treasury-rehearsal.js';
@@ -6,7 +6,7 @@ import { changes, estimate } from './payroll-lab.js';
 import { randomInt } from 'node:crypto';
 import QRCode from 'qrcode';
 import { propose } from './rota.js';
-import { directory, personnelPDF,cardSheet } from './personnel.js';
+import { directory, personnelPDF, cardSheet } from './personnel.js';
 import { comparison, mapping, providerFile, obligations } from './compliance.js';
 import { csv } from './annual.js';
 import { pensionDraft, filingPack, annualStatement, register, schedule } from './annual.js';
@@ -52,8 +52,13 @@ type RecordRow = Entry & {
 };
 type Stored = Omit<RecordRow, 'fields' | 'reason'> & { sealed: string; reason: string | null };
 const gates: Data = {
-  Recurring:'preview',StopRecurring:'preview',WorkRate:'preview',PayReview:'preview',
-  Availability:'timekeeping',PublishDuty:'timekeeping',ClockRule:'timekeeping',
+  Recurring: 'preview',
+  StopRecurring: 'preview',
+  WorkRate: 'preview',
+  PayReview: 'preview',
+  Availability: 'timekeeping',
+  PublishDuty: 'timekeeping',
+  ClockRule: 'timekeeping',
   ...Object.fromEntries(rosterKinds.map((k) => [k, 'timekeeping'])),
   Vacancy: 'recruitment',
   Selection: 'recruitment',
@@ -254,13 +259,16 @@ export async function workforce(
       .activation !== 'Paused';
   const modules: Data = {
     Personnel: 'Personnel files',
-    ContactRecord:'Personnel files',LifeEvent:'Personnel files',Revalidation:'Personnel files',
+    ContactRecord: 'Personnel files',
+    LifeEvent: 'Personnel files',
+    Revalidation: 'Personnel files',
     QualificationRecord: 'Personnel files',
     ProbationReview: 'Personnel files',
     SharePage: 'My workspace',
     Rehearsal: 'Treasury rehearsal',
     HotelOutput: 'Hospitality',
-    HotelKPI:'Hospitality',TeamAward:'Hospitality',
+    HotelKPI: 'Hospitality',
+    TeamAward: 'Hospitality',
     LossCase: 'Hospitality',
     ServiceLog: 'Hospitality',
   };
@@ -281,7 +289,7 @@ export async function workforce(
   const teamScope = (v: Data) => hr || team.some((x) => x.id === v.employee);
   const canSee = (r: RecordRow) => {
     const k = r.kind;
-    if(k==='FilingStage')return pay||review
+    if (k === 'FilingStage') return pay || review;
     if (k === 'Rehearsal') return review || treasury;
     if (settlementKinds.includes(k)) return review || (treasury && k !== 'PayrollClose');
     if (['Exchange', 'Receipt'].includes(k)) return review || treasury;
@@ -327,7 +335,7 @@ export async function workforce(
       mine.some((a) => a.assignment === v.assignment)
     )
       return false;
-    if(r.kind==='FilingStage')return review
+    if (r.kind === 'FilingStage') return review;
     if (r.kind === 'Rehearsal') return review;
     if (settlementKinds.includes(r.kind)) return review && !treasury;
     if (['Exchange', 'Receipt'].includes(r.kind)) return review && !treasury;
@@ -354,16 +362,29 @@ export async function workforce(
   };
   const audit = async (action: string) =>
     tx.$executeRaw`insert into workforce_access(property_id,actor,action) values(${p},${who},${action})`;
-  if(input?.kind==='CardSheet'){
-    permit(hr&&enabled('Personnel files')&&tools?.documents==='Enabled')
-    const ids=input.fields.id.split(',')
-    const selected=employees.filter(e=>ids.includes(e.id)&&!rows.some(x=>x.kind==='Exit'&&x.fields.employee===e.id&&x.fields.day<hotel.today))
-    requireThat(selected.length>0&&selected.length===ids.length&&ids.length<=24,'Select up to 24 active employees')
-    await audit('Staff cards '+selected.length)
-    return {content:await cardSheet(selected,rows,async id=>{
-      const [photo]=await tx.$queryRaw<{sealed:string}[]>`select sealed from workforce_scans where property_id=${p} and record_id=${id}`
-      return photo?crypto.decrypt(photo.sealed):undefined
-    })}
+  if (input?.kind === 'CardSheet') {
+    permit(hr && enabled('Personnel files') && tools?.documents === 'Enabled');
+    const ids = input.fields.id.split(',');
+    const selected = employees.filter(
+      (e) =>
+        ids.includes(e.id) &&
+        !rows.some(
+          (x) => x.kind === 'Exit' && x.fields.employee === e.id && x.fields.day < hotel.today,
+        ),
+    );
+    requireThat(
+      selected.length > 0 && selected.length === ids.length && ids.length <= 24,
+      'Select up to 24 active employees',
+    );
+    await audit('Staff cards ' + selected.length);
+    return {
+      content: await cardSheet(selected, rows, async (id) => {
+        const [photo] = await tx.$queryRaw<
+          { sealed: string }[]
+        >`select sealed from workforce_scans where property_id=${p} and record_id=${id}`;
+        return photo ? crypto.decrypt(photo.sealed) : undefined;
+      }),
+    };
   }
   if (input && ['PersonnelPDF', 'StaffCard'].includes(input.kind)) {
     const employee = employees.find((x) => x.id === input!.fields.id);
@@ -374,7 +395,9 @@ export async function workforce(
         [
           'Profile',
           'Personnel',
-          'ContactRecord','LifeEvent','Revalidation',
+          'ContactRecord',
+          'LifeEvent',
+          'Revalidation',
           'QualificationRecord',
           'ProbationReview',
           'Contract',
@@ -915,7 +938,11 @@ export async function workforce(
         }),
       );
       await tx.$executeRaw`insert into workforce_clock(property_id,employee,sealed) values(${p},${me.id},${sealed})`;
-      const rule=rows.find(r=>r.kind==='ClockRule'&&r.fields.outlet===work.fields.outlet);if(rule?.fields.activation==='Live')requireThat(station,'This outlet requires a station PIN');
+      const rule = rows.find(
+        (r) => r.kind === 'ClockRule' && r.fields.outlet === work.fields.outlet,
+      );
+      if (rule?.fields.activation === 'Live')
+        requireThat(station, 'This outlet requires a station PIN');
       if (station) permit(work.fields.outlet === station.outlet);
       await audit((station ? 'Kiosk check in ' : 'Clock in ') + input.id);
       return { ok: true };
@@ -1060,24 +1087,87 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
-    if(enabled('Executive intelligence')&&(admin||has('director')||hr||pay||review||has('accountant')))sheets.push(...workforceTrends(rows,reconciled,hotel.today))
-if(desk||admin){
- const windows=await tx.$queryRaw<Data[]>`select gateway,case when paused then 'Paused' when earliest>now() then 'Scheduled' else 'Policy controlled' end as dispatch,to_char(earliest at time zone 'UTC','YYYY-MM-DD HH24:MI') as "earliestUTC" from payroll_window where property_id=${p}`
- sheets.push({area:admin?'QR Admin':'Settlement',title:'Dispatch windows · queued instructions',rows:windows})
- if(desk){
- const queue=await tx.$queryRaw<{gateway:string;sealed:string;status:string;monitor:string;checks:string;reference:string;due:string}[]>`select gateway,sealed,status,monitor,checks::text,reference,to_char(due at time zone 'UTC','YYYY-MM-DD HH24:MI') due from payroll_dispatch where property_id=${p} order by updated desc`
- const totals=new Map<string,{gateway:string;status:string;count:number;value:number}>()
- for(const r of queue){
- const status=r.monitor==='normal'?r.status:r.monitor
- const key=r.gateway+'/'+status
- const t=totals.get(key)??{gateway:r.gateway,status,count:0,value:0}
- t.value+=(JSON.parse(crypto.decrypt(r.sealed)) as Instruction).minor;t.count++;totals.set(key,t)
- }
- sheets.push({area:'Settlement',title:'Treasury · all transfer instructions by outcome',rows:[...totals.values()].map(t=>({gateway:t.gateway,status:t.status,count:String(t.count),amountNGN:money(t.value)}))},{area:'Settlement',title:'Pending instructions and investigations',rows:queue.filter(r=>r.monitor!=='normal'||!['cleared','rejected'].includes(r.status)).map(({gateway,status,reference,checks,due,monitor})=>({gateway,reference,status,checks,monitor,nextUTC:due,action:status==='queued'?'Verify dispatch window':'Query original reference'}))})
- }
-}
+    if (
+      enabled('Executive intelligence') &&
+      (admin || has('director') || pay || review || has('accountant'))
+    )
+      sheets.push(...workforceTrends(rows, reconciled, hotel.today));
+    if (desk || admin) {
+      const windows = await tx.$queryRaw<
+        Data[]
+      >`select gateway,case when paused then 'Paused' when earliest>now() then 'Scheduled' else 'Policy controlled' end as dispatch,to_char(earliest at time zone 'UTC','YYYY-MM-DD HH24:MI') as "earliestUTC" from payroll_window where property_id=${p}`;
+      sheets.push({
+        area: admin ? 'QR Admin' : 'Settlement',
+        title: 'Dispatch windows · queued instructions',
+        rows: windows,
+      });
+      if (desk) {
+        const queue = await tx.$queryRaw<
+          {
+            gateway: string;
+            sealed: string;
+            status: string;
+            monitor: string;
+            checks: string;
+            reference: string;
+            due: string;
+          }[]
+        >`select gateway,sealed,status,monitor,checks::text,reference,to_char(due at time zone 'UTC','YYYY-MM-DD HH24:MI') due from payroll_dispatch where property_id=${p} order by updated desc`;
+        const totals = new Map<
+          string,
+          { gateway: string; status: string; count: number; value: number }
+        >();
+        for (const r of queue) {
+          const status = r.monitor === 'normal' ? r.status : r.monitor;
+          const key = r.gateway + '/' + status;
+          const t = totals.get(key) ?? { gateway: r.gateway, status, count: 0, value: 0 };
+          t.value += (JSON.parse(crypto.decrypt(r.sealed)) as Instruction).minor;
+          t.count++;
+          totals.set(key, t);
+        }
+        sheets.push(
+          {
+            area: 'Settlement',
+            title: 'Treasury · all transfer instructions by outcome',
+            rows: [...totals.values()].map((t) => ({
+              gateway: t.gateway,
+              status: t.status,
+              count: String(t.count),
+              amountNGN: money(t.value),
+            })),
+          },
+          {
+            area: 'Settlement',
+            title: 'Pending instructions and investigations',
+            rows: queue
+              .filter((r) => r.monitor !== 'normal' || !['cleared', 'rejected'].includes(r.status))
+              .map(({ gateway, status, reference, checks, due, monitor }) => ({
+                gateway,
+                reference,
+                status,
+                checks,
+                monitor,
+                nextUTC: due,
+                action: status === 'queued' ? 'Verify dispatch window' : 'Query original reference',
+              })),
+          },
+        );
+      }
+    }
 
-    sheets.push(...centre(rows,reconciled,hotel.today,{admin,hr,pay,review,treasury,team:team.map(e=>e.id),me:rights.self&&enabled('My workspace')?me?.id:undefined,now:hotel.now,lead:admin||has('director')||has('accountant')}))
+    sheets.push(
+      ...centre(rows, reconciled, hotel.today, {
+        admin,
+        hr,
+        pay,
+        review,
+        treasury,
+        team: team.map((e) => e.id),
+        me: rights.self && enabled('My workspace') ? me?.id : undefined,
+        now: hotel.now,
+        lead: admin || has('director') || has('accountant'),
+      }),
+    );
     if (enabled('Executive intelligence'))
       sheets.push(
         ...insights(
@@ -1091,7 +1181,20 @@ if(desk||admin){
       );
     if (me && rights.self && enabled('My workspace')) {
       const own = rows.filter((x) => x.fields.employee === me.id);
-      sheets.push({area:'Self service',title:'My HR requests',rows:all.filter(r=>r.kind==='Request'&&r.author===who).map(r=>({request:r.fields.requestType,from:r.fields.start,to:r.fields.end,reference:r.fields.reference,status:r.decision??'Awaiting review',response:r.comment??'—'}))})
+      sheets.push({
+        area: 'Self service',
+        title: 'My HR requests',
+        rows: all
+          .filter((r) => r.kind === 'Request' && r.author === who)
+          .map((r) => ({
+            request: r.fields.requestType,
+            from: r.fields.start,
+            to: r.fields.end,
+            reference: r.fields.reference,
+            status: r.decision ?? 'Awaiting review',
+            response: r.comment ?? '—',
+          })),
+      });
       const expose = (title: string, kinds: string[], keys: string[]) =>
         sheets.push({
           area: 'Self service',
@@ -1810,7 +1913,18 @@ if(desk||admin){
     permit(desk);
     dryRun(v);
   }
-  if(k==='ModuleSwitch'&&v.featureName==='Station'&&v.activation==='Paused')requireThat(!rows.some((r,i)=>r.kind==='ClockRule'&&r.fields.activation==='Live'&&!rows.slice(0,i).some(s=>s.kind==='ClockRule'&&s.fields.outlet===r.fields.outlet)),'Disable mandatory station checks before pausing stations');
+  if (k === 'ModuleSwitch' && v.featureName === 'Station' && v.activation === 'Paused')
+    requireThat(
+      !rows.some(
+        (r, i) =>
+          r.kind === 'ClockRule' &&
+          r.fields.activation === 'Live' &&
+          !rows
+            .slice(0, i)
+            .some((s) => s.kind === 'ClockRule' && s.fields.outlet === r.fields.outlet),
+      ),
+      'Disable mandatory station checks before pausing stations',
+    );
   if (k === 'ClockModel') {
     requireThat(
       rows.some((x) => x.kind === 'ClockDevice' && x.fields.deviceCode === v.deviceCode),
@@ -2448,41 +2562,126 @@ if(desk||admin){
       employees.some((x) => x.id === v.employee),
       'Unknown employee',
     );
-  if(['ContactRecord','LifeEvent','Revalidation'].includes(k))unique('employee','reference')
-  if(k==='ClockRule')requireThat(Number.isInteger(+v.minutes)&&+v.minutes<=180&&(v.activation!=='Live'||enabled('Station')&&tools?.clock==='Enabled'),'Enable stations and check tolerance (0–180 minutes)');
-  if(k==='PublishDuty'||k==='Availability')unique('reference')
-if(k==='Cycle'){
- requireThat(v.start<=v.deadline&&v.deadline<=v.day&&v.end<=v.day&&v.day.startsWith(v.period),'Check payroll dates and pay month')
- requireThat(!same.some(s=>s.code===v.code&&s.start<=v.end&&s.end>=v.start),'Overlapping group period')
-}
-if(k==='Recurring'||k==='WorkRate'||k==='StopRecurring'){
- unique('reference')
- const month=v.period||v.start.slice(0,7)
- requireThat(!reconciled.some(r=>r.fields.period>=month),'Use a month after the latest reconciliation')
- if(k==='Recurring'){
- requireThat(['Transport allowance','Meal allowance','Accommodation allowance','Feeding allowance','Welfare','Dues','Acting'].includes(v.category)&&amount(v.value)>0&&v.start.endsWith('-01')&&dayOffset(v.end,1).endsWith('-01'),'Use eligible recurring components and whole months')
- requireThat(!same.some(s=>s.employee===v.employee&&s.category===v.category&&s.start<=v.end&&s.end>=v.start&&!rows.some(t=>t.kind==='StopRecurring'&&t.fields.originalRef===s.reference&&t.fields.period<=month)),'Overlapping pay components')
- }
- if(k==='WorkRate')requireThat(+v.units>0&&+v.units<=(v.basis==='Hourly'?744:31)&&amount(v.hourlyRate)>0,'Check units and rate')
- if(k==='StopRecurring'){
- unique('originalRef')
- requireThat(rows.some(r=>r.kind==='Recurring'&&r.fields.employee===v.employee&&r.fields.reference===v.originalRef&&r.fields.start.slice(0,7)<=month&&r.fields.end.slice(0,7)>=month),'Select an active instruction')
- }
-}
-if(k==='FilingStage'){
- const flow:Record<string,string[]>={Start:['Prepared'],Prepared:['Reviewed'],Reviewed:['Approved'],Approved:['Submitted'],Submitted:['Rejected','Acknowledged'],Rejected:['Prepared'],Acknowledged:['Verified'],Verified:['Closed'],Closed:[]}
- const last=same.find(s=>s.calendar===v.calendar)?.filingStep??'Start'
- const receipt=rows.find(x=>x.kind==='PortalReceipt'&&x.fields.calendar===v.calendar)?.fields
- unique('reference')
- requireThat(rows.some(x=>x.kind==='Calendar'&&x.id===v.calendar)&&v.day<=hotel.today&&flow[last].includes(v.filingStep)&&!same.some(s=>s.calendar===v.calendar&&s.day>v.day),'Check calendar and filing sequence')
- if(v.filingStep==='Acknowledged')requireThat(receipt&&receipt.response==='Accepted','Attach accepted portal evidence first')
- if(['Verified','Closed'].includes(v.filingStep))requireThat(rows.some(x=>x.kind==='Filing'&&x.fields.calendar===v.calendar),'Verify independent evidence first')
-}
+  if (['ContactRecord', 'LifeEvent', 'Revalidation'].includes(k)) unique('employee', 'reference');
+  if (k === 'ClockRule')
+    requireThat(
+      Number.isInteger(+v.minutes) &&
+        +v.minutes <= 180 &&
+        (v.activation !== 'Live' || (enabled('Station') && tools?.clock === 'Enabled')),
+      'Enable stations and check tolerance (0–180 minutes)',
+    );
+  if (k === 'PublishDuty' || k === 'Availability') unique('reference');
+  if (k === 'Cycle') {
+    requireThat(
+      v.start <= v.deadline && v.deadline <= v.day && v.end <= v.day && v.day.startsWith(v.period),
+      'Check payroll dates and pay month',
+    );
+    requireThat(
+      !same.some((s) => s.code === v.code && s.start <= v.end && s.end >= v.start),
+      'Overlapping group period',
+    );
+  }
+  if (k === 'Recurring' || k === 'WorkRate' || k === 'StopRecurring') {
+    unique('reference');
+    const month = v.period || v.start.slice(0, 7);
+    requireThat(
+      !reconciled.some((r) => r.fields.period >= month),
+      'Use a month after the latest reconciliation',
+    );
+    if (k === 'Recurring') {
+      requireThat(
+        [
+          'Transport allowance',
+          'Meal allowance',
+          'Accommodation allowance',
+          'Feeding allowance',
+          'Welfare',
+          'Dues',
+          'Acting',
+        ].includes(v.category) &&
+          amount(v.value) > 0 &&
+          v.start.endsWith('-01') &&
+          dayOffset(v.end, 1).endsWith('-01'),
+        'Use eligible recurring components and whole months',
+      );
+      requireThat(
+        !same.some(
+          (s) =>
+            s.employee === v.employee &&
+            s.category === v.category &&
+            s.start <= v.end &&
+            s.end >= v.start &&
+            !rows.some(
+              (t) =>
+                t.kind === 'StopRecurring' &&
+                t.fields.originalRef === s.reference &&
+                t.fields.period <= month,
+            ),
+        ),
+        'Overlapping pay components',
+      );
+    }
+    if (k === 'WorkRate')
+      requireThat(
+        +v.units > 0 && +v.units <= (v.basis === 'Hourly' ? 744 : 31) && amount(v.hourlyRate) > 0,
+        'Check units and rate',
+      );
+    if (k === 'StopRecurring') {
+      unique('originalRef');
+      requireThat(
+        rows.some(
+          (r) =>
+            r.kind === 'Recurring' &&
+            r.fields.employee === v.employee &&
+            r.fields.reference === v.originalRef &&
+            r.fields.start.slice(0, 7) <= month &&
+            r.fields.end.slice(0, 7) >= month,
+        ),
+        'Select an active instruction',
+      );
+    }
+  }
+  if (k === 'FilingStage') {
+    const flow: Record<string, string[]> = {
+      Start: ['Prepared'],
+      Prepared: ['Reviewed'],
+      Reviewed: ['Approved'],
+      Approved: ['Submitted'],
+      Submitted: ['Rejected', 'Acknowledged'],
+      Rejected: ['Prepared'],
+      Acknowledged: ['Verified'],
+      Verified: ['Closed'],
+      Closed: [],
+    };
+    const last = same.find((s) => s.calendar === v.calendar)?.filingStep ?? 'Start';
+    const receipt = rows.find(
+      (x) => x.kind === 'PortalReceipt' && x.fields.calendar === v.calendar,
+    )?.fields;
+    unique('reference');
+    requireThat(
+      rows.some((x) => x.kind === 'Calendar' && x.id === v.calendar) &&
+        v.day <= hotel.today &&
+        flow[last].includes(v.filingStep) &&
+        !same.some((s) => s.calendar === v.calendar && s.day > v.day),
+      'Check calendar and filing sequence',
+    );
+    if (v.filingStep === 'Acknowledged')
+      requireThat(
+        receipt && receipt.response === 'Accepted',
+        'Attach accepted portal evidence first',
+      );
+    if (['Verified', 'Closed'].includes(v.filingStep))
+      requireThat(
+        rows.some((x) => x.kind === 'Filing' && x.fields.calendar === v.calendar),
+        'Verify independent evidence first',
+      );
+  }
 
-if(k==='TransferWindow'){
- unique('reference')
- if(deciding)await tx.$executeRaw`insert into payroll_window(property_id,gateway,paused,earliest) select ${p},${v.gateway},${v.activation==='Paused'},${v.arrival}::timestamp at time zone "timeZone" from properties where id=${p} on conflict(property_id,gateway) do update set paused=excluded.paused,earliest=excluded.earliest`
-}
+  if (k === 'TransferWindow') {
+    unique('reference');
+    if (deciding)
+      await tx.$executeRaw`insert into payroll_window(property_id,gateway,paused,earliest) select ${p},${v.gateway},${v.activation === 'Paused'},${v.arrival}::timestamp at time zone "timeZone" from properties where id=${p} on conflict(property_id,gateway) do update set paused=excluded.paused,earliest=excluded.earliest`;
+  }
   if (v.login || v.supervisor)
     for (const id of [v.login, v.supervisor].filter(Boolean))
       permit(staff.some((x) => x.id === id));
@@ -2525,8 +2724,11 @@ if(k==='TransferWindow'){
         !rows.some((x) => x.kind === 'Dispose' && x.fields.scanId === v.scanId),
       'Check owner, document and expiry',
     );
-  if(k==='HotelKPI'){unique('employee','outlet','period','metric');requireThat(/^\d{1,8}$/.test(v.goalUnits)&&+v.goalUnits>0,'Check target units')}
-  if(k==='TeamAward')unique('reference')
+  if (k === 'HotelKPI') {
+    unique('employee', 'outlet', 'period', 'metric');
+    requireThat(/^\d{1,8}$/.test(v.goalUnits) && +v.goalUnits > 0, 'Check target units');
+  }
+  if (k === 'TeamAward') unique('reference');
   if (k === 'HotelOutput') {
     requireThat(
       /^\d{1,8}$/.test(v.goalUnits) && +v.goalUnits > 0 && amount(v.percent) <= 10000,
