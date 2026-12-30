@@ -20,7 +20,7 @@ def scan(base,busy,age):
             if p.resolve()!=p or q.resolve()!=q or not p.is_file() or not q.is_file():continue
             if any((d/'HOLD').exists() for d in p.parents):continue
             st=p.lstat()
-            if st.st_nlink!=1 or str(p) in busy or str(q) in busy or st.st_uid or st.st_mode&0o022:continue
+            if st.st_nlink!=1 or str(p) in busy or str(q) in busy or st.st_uid!=os.geteuid() or st.st_mode&0o022:continue
             if time.time()-max(st.st_ctime,st.st_mtime)<age or st.st_size!=q.stat().st_size:continue
             h=digest(q)
             if digest(p)==h and p.lstat()==st:yield p,q,h,st

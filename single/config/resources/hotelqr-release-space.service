@@ -4,10 +4,11 @@ After=docker.service
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/python3 -I /usr/local/libexec/hotelqr-release-space.py --apply
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/hotelqr-release-audit.py
 Nice=15
 IOSchedulingClass=idle
 ProtectSystem=strict
-ReadWritePaths=/srv/hotelqr-provisioning
+ReadWritePaths=/srv/hotelqr-provisioning /var/lib/hotelqr-resources
 ReadOnlyPaths=/srv/hotelqr-provisioning/20261218-rc21/artifacts
 NoNewPrivileges=yes
 PrivateTmp=yes
