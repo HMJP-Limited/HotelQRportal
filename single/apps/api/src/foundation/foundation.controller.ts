@@ -30,6 +30,7 @@ import { inventoryPlan } from './inventory-onboarding.js';
 import { context, input, type Input } from './model.js';
 import { rollout, rolloutAccess, rolloutRequest, type RolloutInput } from './rollout.js';
 import { lock } from './finance.js';
+import { quotes, quoteQuery } from './availability.js';
 import { command, read } from './controls.js';
 
 @Controller('api/v1/staff/hotel-controls')
@@ -306,6 +307,17 @@ export class FoundationController {
       },
       { isolationLevel: 'Serializable', timeout: 20000 },
     );
+  }
+  @Get(':propertyId/availability')
+  @Header('Cache-Control', 'no-store')
+  availability(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Query(new ZodValidationPipe(quoteQuery)) query: z.infer<typeof quoteQuery>,
+  ) {
+    return this.db.$transaction(async (tx) => quotes(await context(tx, p, actor), query), {
+      isolationLevel: 'RepeatableRead',
+    });
   }
   @Get(':propertyId')
   @Header('Cache-Control', 'no-store')

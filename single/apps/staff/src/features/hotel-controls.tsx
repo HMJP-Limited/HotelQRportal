@@ -1,7 +1,7 @@
 import { bankCheck } from '../lib/bank-check';
 import { ReasonField } from '@hotelqr/report-ui';
 import { useState, useRef, type ReactNode } from 'react';
-import { useQuery, useMutation } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   BookOpenCheck,
   CalendarDays,
@@ -290,7 +290,40 @@ export function HotelControls({
     retry: false,
     refetchInterval: 60000,
   });
+  const start = arrival || result.data?.today || '';
+  const end =
+    departure || (start ? new Date(Date.parse(start) + 86400000).toISOString().slice(0, 10) : '');
+  const nights = (Date.parse(end) - Date.parse(start)) / 86400000;
+  const validDates =
+    !!result.data &&
+    start >= result.data.today &&
+    nights > 0 &&
+    nights <= 365 &&
+    Number.isInteger(+guests) &&
+    +guests >= 1 &&
+    +guests <= 100;
+  const availabilityKey = ['room-availability', hotel, user];
+  const cache = useQueryClient();
+  const availability = useQuery({
+    queryKey: [...availabilityKey, start, end, guests],
+    enabled: validDates && !!result.data?.forms.Hold && (!area || area === 'Reservations'),
+    queryFn: ({ signal }) =>
+      api<
+        {
+          room: string;
+          number: string;
+          type: string;
+          plan: string;
+          nightly: number;
+          quoteVersion: string;
+        }[]
+      >(url + '/availability?' + new URLSearchParams({ start, end, guests }), { signal }),
+    retry: false,
+    gcTime: 0,
+    refetchInterval: 60000,
+  });
   const mutation = useMutation({
+    onSettled: () => cache.invalidateQueries({ queryKey: availabilityKey }),
     mutationFn: (body: string) =>
       api<{ message: string }>(url, {
         method: 'POST',
@@ -337,47 +370,6 @@ export function HotelControls({
     new Intl.NumberFormat('en-NG', { style: 'currency', currency: d.currency }).format(
       Number(n) / 100,
     );
-  const start = arrival || d.today,
-    end = departure || new Date(Date.parse(start) + 86400000).toISOString().slice(0, 10);
-  const nights = (Date.parse(end) - Date.parse(start)) / 86400000;
-  const available = d.rooms.flatMap((r) => {
-    if (
-      r.occupied ||
-      start < d.today ||
-      nights < 1 ||
-      nights > 365 ||
-      !Number.isInteger(+guests) ||
-      +guests < 1 ||
-      d.bookings.some(
-        (b) =>
-          b.room === r.id &&
-          ['Held', 'Confirmed', 'In house'].includes(b.state) &&
-          b.arrival < end &&
-          b.departure > start,
-      ) ||
-      d.controls.some(
-        (x) => x.kind === 'RoomBlock' && x.code === r.id && x.data.condition === 'Maintenance',
-      )
-    )
-      return [];
-    const type = d.controls.find((x) => x.kind === 'RoomType' && x.code === r.id)?.data;
-    if (!type || +type.capacity < +guests) return [];
-    return d.controls
-      .filter(
-        (x) =>
-          x.kind === 'Rate' &&
-          x.data.type === type.type &&
-          x.data.start <= start &&
-          Date.parse(x.data.end) + 86400000 >= Date.parse(end),
-      )
-      .map((x) => ({
-        room: r.id,
-        plan: x.code,
-        number: r.number,
-        type: type.type,
-        nightly: Math.round(Number(x.data.nightly) * 100),
-      }));
-  });
   const roomName = (s: string) => opts.room.get(s) || s;
   const person = (s: string) => opts.employee.get(s) || s;
   const waiting = d.queue.filter((t) => t.canDecide);
@@ -648,8 +640,8 @@ export function HotelControls({
             )}
             <h2>Rooms and availability</h2>
             <p>
-              Local calendar only. Check external reservations and live stays before holding a room.
-              Departure day is excluded.
+              Check external reservations separately. Occupied rooms can be booked after a known
+              departure. Departure day is excluded.
             </p>
             {d.forms.Hold && (
               <>
@@ -683,32 +675,62 @@ export function HotelControls({
                     />
                   </label>
                 </div>
-                {table(
-                  ['Available', 'Type', 'Rate plan', 'Nightly', nights + ' nights', 'Reservation'],
-                  available.map((r) => [
-                    r.number,
-                    r.type,
-                    r.plan,
-                    format(r.nightly),
-                    format(r.nightly * nights),
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQuote({ room: r.room, plan: r.plan, start, end, guests, minutes: '15' });
-                        pick('Hold');
-                        choose(r.room);
-                        reset((x) => x + 1);
-                        requestAnimationFrame(() =>
-                          document
-                            .querySelector<HTMLInputElement>('input[name="reference"]')
-                            ?.focus(),
-                        );
-                      }}
-                    >
-                      Prepare hold
-                    </button>,
-                  ]),
-                  'No matching rooms and rates. Check dates, capacity and room setup.',
+                {!validDates ? (
+                  <p>Choose 1 to 365 nights and 1 to 100 guests.</p>
+                ) : availability.error ? (
+                  <p role="alert">
+                    Availability could not be verified.{' '}
+                    <button type="button" onClick={() => availability.refetch()}>
+                      Retry
+                    </button>
+                  </p>
+                ) : availability.isPaused ? (
+                  <p role="status">Reconnect to verify availability.</p>
+                ) : !availability.data ? (
+                  <p role="status">Checking availability…</p>
+                ) : (
+                  table(
+                    [
+                      'Available',
+                      'Type',
+                      'Rate plan',
+                      'Nightly',
+                      nights + ' nights',
+                      'Reservation',
+                    ],
+                    availability.data.map((r) => [
+                      r.number,
+                      r.type,
+                      r.plan,
+                      format(r.nightly),
+                      format(r.nightly * nights),
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuote({
+                            quoteVersion: r.quoteVersion,
+                            room: r.room,
+                            plan: r.plan,
+                            start,
+                            end,
+                            guests,
+                            minutes: '15',
+                          });
+                          pick('Hold');
+                          choose(r.room);
+                          reset((x) => x + 1);
+                          requestAnimationFrame(() =>
+                            document
+                              .querySelector<HTMLInputElement>('input[name="reference"]')
+                              ?.focus(),
+                          );
+                        }}
+                      >
+                        Prepare hold
+                      </button>,
+                    ]),
+                    'No matching rooms and rates. Check dates, capacity and room setup.',
+                  )
                 )}
               </>
             )}
@@ -861,6 +883,7 @@ export function HotelControls({
               const values = Object.fromEntries(
                 form.fields.split(' ').map((k) => [k, String(data.get(k) ?? '')]),
               );
+              if (op === 'Hold' && quote.quoteVersion) values.quoteVersion = quote.quoteVersion;
               if (op === 'Daily')
                 values.counts = JSON.stringify(
                   d.finance?.days[6].outlets.map((x) => ({

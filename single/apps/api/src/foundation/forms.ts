@@ -438,6 +438,8 @@ export function validate(c: Ctx, k: string, v: Data) {
   requireThat(f, 'Unknown operation');
   permit(c.access[f.access]);
   const keys = f.fields.split(' ');
+  // Older clients can create a hold without first requesting a quote.
+  if (k === 'Hold' && Object.hasOwn(v, 'quoteVersion')) keys.push('quoteVersion');
   requireThat(Object.keys(v).length === keys.length, 'Check the supplied fields');
   for (const field of keys) {
     const x = v[field];

@@ -1,4 +1,6 @@
 import { managementBook, manage, invoices, accrue, monthEnds } from './management-accounts.js';
+import { quotes, quoteQuery } from './availability.js';
+import { HoldExpiry } from './hold-expiry.js';
 import { activation } from './activation.js';
 import { inventoryPlan as reviewPlan } from './inventory-onboarding.js';
 import { randomUUID as uuid } from 'node:crypto';
@@ -1535,4 +1537,214 @@ it('allocates trade balances, rejects excess payments and accrues once per calen
   await expect(
     entry('RecognisePrepay', { ...portion, reference: 'release02', total: '60.01' }),
   ).rejects.toThrow();
+});
+
+async function reservationFixture() {
+  const f = await fixture();
+  const { room, p, today, post, owner, desk, worker, admin } = f;
+  await post(owner, 'Duty', {
+    assignment: worker.assignment,
+    duty: 'Housekeeping',
+    action: 'Grant',
+  });
+  await post(admin, 'RoomType', { room, type: 'DBL', capacity: '2' });
+  await post(admin, 'Rate', {
+    code: 'DESK',
+    type: 'DBL',
+    start: today,
+    end: dayOffset(today, 400),
+    nightly: '20000',
+  });
+  const dates = (a: number, b: number) => ({
+    start: dayOffset(today, a),
+    end: dayOffset(today, b),
+    guests: '1',
+  });
+  const fields = (a: number, b: number) => ({
+    room,
+    reference: uuid(),
+    plan: 'DESK',
+    minutes: '15',
+    ...dates(a, b),
+  });
+  const hold = (a: number, b: number) => post(desk, 'Hold', fields(a, b));
+  const search = (a: number, b: number, actor = desk) =>
+    db.$transaction(async (tx) =>
+      quotes(await context(tx, p, actor), quoteQuery.parse(dates(a, b))),
+    );
+  const confirm = (booking: string) => post(desk, 'Confirm', { booking });
+  async function arrive() {
+    const booking = await hold(0, 2);
+    await confirm(booking);
+    await post(admin, 'Assign', { room, worker: worker.id, version: '0' });
+    await post(worker, 'Clean', { room, version: '1' });
+    await post(admin, 'Inspect', { room, version: '2', outcome: 'Released' });
+    await post(desk, 'Arrival', {
+      booking,
+      registration: 'REF001',
+      guest: 'qa-index',
+      guests: '1',
+    });
+    return booking;
+  }
+  const claims = () =>
+    db.$queryRaw<
+      { booking: string; night: string }[]
+    >`select booking,night::text from hotel_nights where property_id=${p} order by night`;
+  const expire = (id: string) =>
+    db.$executeRaw`update hotel_bookings set expires=now()-interval '1 minute' where id=${id}`;
+  return { ...f, fields, hold, search, confirm, arrive, claims, expire };
+}
+
+it('quotes and reserves adjacent future nights during a registered stay without admitting a second guest', async () => {
+  const { hold, search, confirm, arrive, desk, post, room, claims, get } =
+    await reservationFixture();
+  const later = await hold(4, 5);
+  const first = await arrive();
+  await confirm(later);
+  expect(await search(1, 3)).toEqual([]);
+  await expect(hold(1, 3)).rejects.toMatchObject({ status: 400 });
+  expect(await search(2, 4)).toMatchObject([{ room, nightly: 2000000 }]);
+  const next = await hold(2, 4);
+  await confirm(next);
+  expect(await search(3, 5)).toEqual([]);
+  await expect(
+    post(desk, 'Arrival', { booking: next, registration: 'REF002', guest: 'test', guests: '1' }),
+  ).rejects.toMatchObject({ status: 400 });
+  expect((await claims()).map((r) => r.booking)).toEqual([first, first, next, next, later]);
+  expect((await get(desk)).rooms[0].occupied).toBe(true);
+});
+
+it('blocks unlinked occupancy at quote, hold and confirmation even for distant dates', async () => {
+  const { room, hold, search, confirm } = await reservationFixture();
+  const later = await hold(8, 9);
+  await db.roomStay.create({
+    data: { roomId: room, guestNameDigest: 'fixture', folioRef: 'local' },
+  });
+  expect(await search(6, 7)).toEqual([]);
+  await expect(hold(6, 7)).rejects.toMatchObject({ status: 400 });
+  await expect(confirm(later)).rejects.toMatchObject({ status: 400 });
+});
+
+it('does not infer checkout for an overdue desk stay', async () => {
+  const { arrive, search, hold, confirm } = await reservationFixture();
+  const booking = await arrive();
+  const later = await hold(5, 6);
+  await db.$executeRaw`update hotel_bookings set arrival=arrival-3,departure=departure-3 where id=${booking}`;
+  expect(await search(7, 8)).toEqual([]);
+  await expect(hold(9, 10)).rejects.toMatchObject({ status: 400 });
+  await expect(confirm(later)).rejects.toMatchObject({ status: 400 });
+});
+
+it('serializes competing overlapping holds and maintenance without partial claims', async () => {
+  const { p, post, admin, room, hold, claims, search } = await reservationFixture();
+  const results = await Promise.allSettled([
+    hold(1, 4),
+    hold(2, 5),
+    post(admin, 'RoomBlock', { room, condition: 'Maintenance', evidence: 'Plumbing' }),
+  ]);
+  expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  for (const r of results)
+    if (r.status === 'rejected') expect(r.reason).toMatchObject({ status: 400 });
+  const maintenance = results[2].status === 'fulfilled';
+  const rows = await claims();
+  expect(rows).toHaveLength(maintenance ? 0 : 3);
+  expect(new Set(rows.map((x) => x.booking)).size).toBe(maintenance ? 0 : 1);
+  expect(await db.$queryRaw`select id from hotel_bookings where property_id=${p}`).toHaveLength(
+    maintenance ? 0 : 1,
+  );
+  expect(await search(2, 3)).toEqual([]);
+});
+
+it('requires every original night at confirmation and protects an existing hold from maintenance', async () => {
+  const { p, post, admin, room, hold, confirm, search } = await reservationFixture();
+  const booking = await hold(1, 4);
+  await expect(
+    post(admin, 'RoomBlock', { room, condition: 'Maintenance', evidence: 'Plumbing' }),
+  ).rejects.toMatchObject({ status: 400 });
+  await db.$executeRaw`delete from hotel_nights where booking=${booking} and night=(select min(night) from hotel_nights where booking=${booking})`;
+  await expect(confirm(booking)).rejects.toMatchObject({ status: 400 });
+  expect(await search(1, 2)).toEqual([]);
+  await expect(hold(1, 2)).rejects.toMatchObject({ status: 400 });
+  expect(await db.$queryRaw`select state from hotel_bookings where property_id=${p}`).toEqual([
+    { state: 'Held' },
+  ]);
+});
+
+it('cleans expired claims without a page view, preserving active and confirmed claims', async () => {
+  const { p, hold, confirm, expire, claims, search } = await reservationFixture();
+  const a = await hold(0, 1),
+    b = await hold(1, 2),
+    d = await hold(2, 3);
+  await confirm(d);
+  await expire(a);
+  expect(await search(0, 1)).toHaveLength(1);
+  await expect(confirm(a)).rejects.toMatchObject({ status: 400 });
+  const sweep = new HoldExpiry(db);
+  await Promise.all([sweep.tick(), sweep.tick()]);
+  expect((await claims()).map((x) => x.booking)).toEqual([b, d]);
+  expect(
+    await db.$queryRaw`select id from hotel_bookings where property_id=${p} and state='Expired'`,
+  ).toEqual([{ id: a }]);
+  await expire(b);
+  await hold(0, 2);
+  expect(await claims()).toHaveLength(3);
+});
+
+it('limits availability to desk staff and rejects a stale quote while preserving idempotent retries', async () => {
+  const { desk, admin, worker, room, post, fields, search, claims } = await reservationFixture();
+  await expect(search(3, 4, worker)).rejects.toMatchObject({ status: 403 });
+  await expect(search(1, 1)).rejects.toMatchObject({ status: 400 });
+  await expect(search(0, 366)).rejects.toMatchObject({ status: 400 });
+  const [stale] = await search(1, 2);
+  await post(admin, 'RoomType', { room, type: 'DBL', capacity: '3' });
+  const hold = fields(1, 2);
+  await expect(
+    post(desk, 'Hold', { ...hold, quoteVersion: stale.quoteVersion }),
+  ).rejects.toMatchObject({ status: 409 });
+  const [fresh] = await search(1, 2);
+  const data = { ...hold, quoteVersion: fresh.quoteVersion };
+  const id = await post(desk, 'Hold', data);
+  await post(desk, 'Hold', data, id);
+  expect(await claims()).toHaveLength(1);
+});
+
+it('allows only one future sale under contention while preserving the registered guest', async () => {
+  const { arrive, hold, confirm, claims, desk, post, room, search } = await reservationFixture();
+  const active = await arrive();
+  const results = await Promise.allSettled(Array.from({ length: 8 }, () => hold(3, 6)));
+  const winners = results.filter((r) => r.status === 'fulfilled');
+  expect(winners).toHaveLength(1);
+  for (const r of results)
+    if (r.status === 'rejected') expect(r.reason).toMatchObject({ status: 400 });
+  const next = winners[0].value;
+  await confirm(next);
+  expect((await claims()).map((r) => r.booking)).toEqual([active, active, next, next, next]);
+  await post(desk, 'Cancel', { booking: next });
+  expect(await search(3, 6)).toHaveLength(1);
+  expect((await claims()).map((r) => r.booking)).toEqual([active, active]);
+  expect(await db.roomStay.count({ where: { roomId: room, checkedOutAt: null } })).toBe(1);
+});
+
+it('keeps a maintenance block authoritative after quoting and offers other eligible rooms', async () => {
+  const { p, post, admin, desk, room, fields, search, claims } = await reservationFixture();
+  const alternative = await db.room.create({ data: { propertyId: p, number: '22' } });
+  await post(admin, 'RoomType', { room: alternative.id, type: 'DBL', capacity: '2' });
+  const [offer] = await search(3, 5);
+  await post(admin, 'RoomBlock', { room, condition: 'Maintenance', evidence: 'Repairs' });
+  await expect(
+    post(desk, 'Hold', { ...fields(3, 5), quoteVersion: offer.quoteVersion }),
+  ).rejects.toMatchObject({ status: 400 });
+  expect(await search(3, 5)).toMatchObject([{ room: alternative.id }]);
+  expect(await claims()).toEqual([]);
+});
+
+it('rejects occupancy arriving between a quote and hold unless its departure is safe', async () => {
+  const { arrive, search, post, desk, fields, claims } = await reservationFixture();
+  const [offer] = await search(1, 2);
+  await arrive();
+  await expect(
+    post(desk, 'Hold', { ...fields(1, 2), quoteVersion: offer.quoteVersion }),
+  ).rejects.toMatchObject({ status: 400 });
+  expect(await claims()).toHaveLength(2);
 });

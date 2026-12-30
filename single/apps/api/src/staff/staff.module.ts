@@ -1,4 +1,5 @@
 import { ClockBridge } from '../foundation/time-bridge.js';
+import { HoldExpiry } from '../foundation/hold-expiry.js';
 import { DeskController } from './desk.controller.js';
 import { FoundationController } from '../foundation/foundation.controller.js';
 import { ResourcesController } from './resources.controller.js';
@@ -39,6 +40,7 @@ import { ConfigService } from '@nestjs/config';
     MobileAdminController,
   ],
   providers: [
+    HoldExpiry,
     StaffService,
     DeliveryProofService,
     {
