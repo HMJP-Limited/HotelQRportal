@@ -93,3 +93,7 @@ systemctl enable --now hotelqr-retention.timer
 ```
 
 Stop the timer to suspend host processing. Wait for an active pass to finish before changing the deployment. Never backdate an eligibility timestamp or bypass a hold to reclaim space.
+
+### Release lifecycle
+
+Run build-inventory.py to enumerate image references and shared build dependencies. Preserve rollback bases and tagged recovery images. Do not automate image removal based on running container references alone. Use BUILD_VOLUME on a dedicated scratch mount with sh isolated-job.sh COMMAND to serialize packaging and clear private temporary output. Keep finished output outside TMPDIR. The external vault procedure in docs/workforce-182.md supports encrypted copies and retrieval checks. Run release-space.py after publication with no flags for a preview. The --apply option checks open files, holds, content hashes and current retention eligibility under the deployment lock.
