@@ -55,7 +55,7 @@ const { forms, descriptor } = require('./forms.cjs'),
         fields: f.keys.map((k) => ({
           ...descriptor(k),
           choices: {
-            login: [['a000001','Demo Employee']],
+            login: [['a000001', 'Demo Employee']],
             run: [['m', '2026-11 · DEMO-11']],
             attempt: [['q', 'TR-002 · 002']],
             employee: [['e', '002']],
@@ -85,21 +85,58 @@ const { forms, descriptor } = require('./forms.cjs'),
       console.log(name, Math.round((await loc.boundingBox()).height));
     };
     await show(fixture);
-    if(process.env.GUIDE_314){
-      for(const book of require('./commissioning.cjs'))for(const [key,,area] of book[3]){
-        console.log(area,key)
-        await btn(area).first().click()
-        const title={Accounts:'Accounts without',Scenario:'Grade progression',Sandbox:'Payroll sandbox'}[key]
-        if(title){
-          const pane=p.locator('details').filter({has:p.locator('summary').filter({hasText:title})}).last()
-          await pane.locator('summary').first().click()
-          await pane.screenshot({path:key+'.png'})
-        }else{
-          await btn(forms[key].title).last().click()
-          await shot(key,'form[autocomplete=off]')
+    if (process.env.GUIDE_314) {
+      for (const book of require(
+        process.env.GUIDE_324 ? './operations.cjs' : './commissioning.cjs',
+      ))
+        for (const [key, , area] of book[3]) {
+          console.log(area, key);
+          if (process.env.GUIDE_324 && ['Kitchen', 'Backup Settings'].includes(area)) {
+            const view = await b.newPage({
+              viewport: { width: 940, height: 1300 },
+              deviceScaleFactor: 1.5,
+            });
+            await view.setContent('<div id="app"></div>');
+            await view.evaluate((k) => (window.fixture = k), key);
+            await view.addStyleTag({ path: 'station.css' });
+            await view.addStyleTag({
+              content:
+                'body{font:18px/1.5 Arial;color:#173155;background:white}#app{padding:16px}th,td,button,summary{padding:12px}th,button{background:#173155;color:white}button{border:none;border-radius:6px}table{width:100%}td{border-bottom:1px solid #ccd}summary{font-weight:bold}details{padding:16px;border:1px solid #ccd} .sw-line{padding:18px}',
+            });
+            view.on('pageerror', console.error);
+            await view.addScriptTag({ path: 'station.js' });
+            if (key !== 'Backup')
+              await view
+                .locator('details')
+                .first()
+                .evaluate((x) => (x.open = true));
+            await view
+              .locator(key === 'Backup' ? '.sw-line' : 'details')
+              .first()
+              .screenshot({ path: key + '.png' });
+            await view.close();
+            continue;
+          }
+          await btn(area).first().click();
+          const title = {
+            Lab: 'Attendance simulator',
+            Accounts: 'Accounts without',
+            Scenario: 'Grade progression',
+            Sandbox: 'Payroll sandbox',
+          }[key];
+          if (title) {
+            const pane = p
+              .locator('details')
+              .filter({ has: p.locator('summary').filter({ hasText: title }) })
+              .last();
+            await pane.locator('summary').first().click();
+            await pane.screenshot({ path: key + '.png' });
+          } else {
+            await btn(forms[key].title).last().click();
+            await shot(key, 'form[autocomplete=off]');
+          }
         }
-      }
-      return
+      return;
     }
     for (let [area, formsList] of Object.entries({
       'QR Admin': [

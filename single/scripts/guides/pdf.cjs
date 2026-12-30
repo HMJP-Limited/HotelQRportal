@@ -2,7 +2,7 @@ const { chromium } = require('./repo/single/node_modules/@playwright/test'),
   fs = require('fs'),
   { PDFDocument } = require('./repo/single/apps/api/node_modules/pdf-lib');
 const brand = 'LadyLynx POS',
-  edition = process.env.GUIDE_314?'RC48.314':'RC48.141';
+  edition = process.env.GUIDE_324?'RC48.324':process.env.GUIDE_314?'RC48.314':'RC48.141';
 const file = (f, m) => 'data:' + m + ';base64,' + fs.readFileSync(f).toString('base64');
 const style = `@font-face{font-family:Inter;src:url(${file('repo/single/apps/api/assets/reports/inter-400.ttf', 'font/ttf')})}
 @page{size:794px 1123px;margin:0}*{box-sizing:border-box}body{margin:0;font:17px/1.55 Inter;color:#123646;-webkit-print-color-adjust:exact}
@@ -435,7 +435,7 @@ const fieldGuides = [
   ],
 ];
 if(process.env.GUIDE_314) books.length=0;
-for (const [id, title, intro, entries] of (process.env.GUIDE_314?require('./commissioning.cjs'):fieldGuides)) {
+for (const [id, title, intro, entries] of (process.env.GUIDE_314?require(process.env.GUIDE_324?'./operations.cjs':'./commissioning.cjs'):fieldGuides)) {
   book(
     id,
     title,
@@ -446,7 +446,7 @@ for (const [id, title, intro, entries] of (process.env.GUIDE_314?require('./comm
     page(
       '0' + (i + 1) + ' / ' + area,
       name,
-      'Open People & Payroll and choose ' + area + '.',
+      ['Kitchen','Backup Settings'].includes(area)?'Open '+area+'.':'Open People & Payroll and choose ' + area + '.',
       shot,
       'LadyLynx POS   /   Training example',
       steps.split('|'),

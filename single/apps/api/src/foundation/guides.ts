@@ -1,4 +1,5 @@
-import {specialist} from './operations324.js'
+import { assessments } from './guide-tests.js';
+import { specialist } from './operations324.js';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import type { Data } from './model.js';
 import { readFile } from 'node:fs/promises';
@@ -138,9 +139,111 @@ const manuals = [
     'In Payroll, open a reconciled run. Download PAYE by authority, pension by PFA and the applicable NHF, NSITF, health and ITF schedules.',
   ],
 ];
+const trainingGuides = [
+  {
+    id: 'files-324',
+    title: 'Employee management',
+    description:
+      'HR desk • From application to exit. Use protected references for private documents.',
+    category: 'Operations training',
+    audience: 'HR desk',
+    visible: (a: Audience) => a.admin || a.hr,
+  },
+  {
+    id: 'salary-324',
+    title: 'Payroll preparation',
+    description:
+      'Payroll preparers and independent reviewers • Work through a practice period before approval.',
+    category: 'Operations training',
+    audience: 'Payroll preparers and independent reviewers',
+    visible: (a: Audience) => a.admin || a.settlement || a.roles.includes('accountant'),
+  },
+  {
+    id: 'clocks-324',
+    title: 'Attendance administration',
+    description:
+      'Clock administrators • Verify the interface, then commission a real terminal independently.',
+    category: 'Operations training',
+    audience: 'Clock administrators',
+    visible: (a: Audience) => a.admin || a.hr,
+  },
+  {
+    id: 'roster-324',
+    title: 'Shift management',
+    description: 'Roster planners • Arrange cover and reconcile the actual shift.',
+    category: 'Operations training',
+    audience: 'Roster planners',
+    visible: (a: Audience) => a.admin || a.hr || a.roles.includes('supervisor'),
+  },
+  {
+    id: 'payments-324',
+    title: 'Payment settlement',
+    description: 'Treasury and review teams • Match the original transfer before taking action.',
+    category: 'Operations training',
+    audience: 'Treasury and review teams',
+    visible: (a: Audience) => a.admin || a.settlement || a.roles.includes('accountant'),
+  },
+  {
+    id: 'closing-324',
+    title: 'Accounting and close',
+    description: 'Finance teams • Tie payroll to the ledger before locking the period.',
+    category: 'Operations training',
+    audience: 'Finance teams',
+    visible: (a: Audience) => a.admin || a.settlement || a.roles.includes('accountant'),
+  },
+  {
+    id: 'statutory-324',
+    title: 'Statutory filing',
+    description: 'Compliance team • Use the approved authority calendar and current instructions.',
+    category: 'Operations training',
+    audience: 'Compliance team',
+    visible: (a: Audience) => a.admin || a.settlement || a.roles.includes('accountant'),
+  },
+  {
+    id: 'recovery-324',
+    title: 'Backup and restoration',
+    description: 'QR administrators • Preserve the primary backup during a recovery exercise.',
+    category: 'Operations training',
+    audience: 'QR administrators',
+    visible: (a: Audience) => a.admin || false,
+  },
+  {
+    id: 'kitchen-324',
+    title: 'Kitchen operations',
+    description: 'Kitchen team • Work from the latest outlet queue and original guest checks.',
+    category: 'Operations training',
+    audience: 'Kitchen team',
+    visible: (a: Audience) => a.admin || a.roles.includes('kitchen'),
+  },
+  {
+    id: 'supervision-324',
+    title: 'Supervisor responsibilities',
+    description: 'Shift supervisors • Check evidence independently and document any exceptions.',
+    category: 'Operations training',
+    audience: 'Shift supervisors',
+    visible: (a: Audience) => a.admin || a.roles.includes('supervisor'),
+  },
+];
 const catalogue = [
- {id:'personnel-314',title:'Staff files and attendance',category:'People & Payroll',audience:'HR and administrators',description:'Link accounts, approve contact changes and reconcile overnight shifts against POS activity.',visible:(a:Audience)=>a.hr||a.admin},
- {id:'finance-314',title:'Payroll and filing checks',category:'People & Payroll',audience:'Payroll and settlement teams',description:'Practise salary changes, verify bank exceptions and track statutory filing and payment evidence.',visible:(a:Audience)=>a.settlement||a.admin},
+  ...trainingGuides,
+  {
+    id: 'personnel-314',
+    title: 'Staff files and attendance',
+    category: 'People & Payroll',
+    audience: 'HR and administrators',
+    description:
+      'Link accounts, approve contact changes and reconcile overnight shifts against POS activity.',
+    visible: (a: Audience) => a.hr || a.admin,
+  },
+  {
+    id: 'finance-314',
+    title: 'Payroll and filing checks',
+    category: 'People & Payroll',
+    audience: 'Payroll and settlement teams',
+    description:
+      'Practise salary changes, verify bank exceptions and track statutory filing and payment evidence.',
+    visible: (a: Audience) => a.settlement || a.admin,
+  },
 
   ...manuals.map(([id, roles, audience, title, description]) => ({
     id,
@@ -277,6 +380,7 @@ export async function guides(
   id?: string,
   ack = false,
   reader = false,
+  answer?: unknown,
 ) {
   permit(user.familyId && !user.lockedStation && !user.mcpGrantId);
   const mine = (await members(tx, p)).filter(
@@ -302,8 +406,17 @@ export async function guides(
     const grants = records.map(
       (r) => JSON.parse(crypto.decrypt(r.sealed)).fields as Record<string, string>,
     );
-    const [localDay]=await tx.$queryRaw<{today:string}[]>`select (now() at time zone "timeZone")::date::text today from properties where id=${p}`
-    settlement=['review','treasury'].some(d=>specialist(grants.map(fields=>({id:'',kind:'Grant',fields})),hotel.map(m=>m.assignment),d,localDay.today))
+    const [localDay] = await tx.$queryRaw<
+      { today: string }[]
+    >`select (now() at time zone "timeZone")::date::text today from properties where id=${p}`;
+    settlement = ['review', 'treasury'].some((d) =>
+      specialist(
+        grants.map((fields) => ({ id: '', kind: 'Grant', fields })),
+        hotel.map((m) => m.assignment),
+        d,
+        localDay.today,
+      ),
+    );
   }
   const admin = hotel.some((x) =>
     ['group_admin', 'property_admin', 'hotel_manager'].includes(x.role),
@@ -322,28 +435,31 @@ export async function guides(
       category,
       audience,
       description,
-      edition:
-        id.endsWith('-314')?'RC48.314':id === 'operations-247'
-          ? 'RC48.247'
-          : id === 'operations-235'
-            ? 'RC48.235'
-            : id === 'operations-223'
-              ? 'RC48.223'
-              : id === 'operations-212'
-                ? 'RC48.212'
-                : id === 'operations-202'
-                  ? 'RC48.202'
-                  : id === 'operations-192'
-                    ? 'RC48.192'
-                    : id === 'operations-182'
-                      ? 'RC48.182'
-                      : id === 'operations-172'
-                        ? 'RC48.172'
-                        : id === 'operations-162'
-                          ? 'RC48.162'
-                          : id.startsWith('role-')
-                            ? 'RC48.150'
-                            : 'RC48.141',
+      edition: id.endsWith('-324')
+        ? 'RC48.324'
+        : id.endsWith('-314')
+          ? 'RC48.314'
+          : id === 'operations-247'
+            ? 'RC48.247'
+            : id === 'operations-235'
+              ? 'RC48.235'
+              : id === 'operations-223'
+                ? 'RC48.223'
+                : id === 'operations-212'
+                  ? 'RC48.212'
+                  : id === 'operations-202'
+                    ? 'RC48.202'
+                    : id === 'operations-192'
+                      ? 'RC48.192'
+                      : id === 'operations-182'
+                        ? 'RC48.182'
+                        : id === 'operations-172'
+                          ? 'RC48.172'
+                          : id === 'operations-162'
+                            ? 'RC48.162'
+                            : id.startsWith('role-')
+                              ? 'RC48.150'
+                              : 'RC48.141',
     }));
   const records = await tx.$queryRaw<
     { id: string; kind: string; sealed: string }[]
@@ -372,12 +488,14 @@ export async function guides(
     ...available,
   ].map((g) => ({
     ...g,
+    assessment: assessments[g.id]?.slice(0, 3),
     acknowledged: done.some((x) => x.action === 'Training ' + g.id + ' ' + g.edition),
   }));
   if (id === undefined) return items;
   const guide = items.find((g) => g.id === id);
   permit(guide);
   if (ack) {
+    if (assessments[id]) permit(answer === assessments[id][3]);
     if (!guide.acknowledged)
       await tx.$executeRaw`insert into workforce_access(property_id,actor,action) values(${p},${user.id},${'Training ' + id + ' ' + guide.edition})`;
     return { ok: true };
@@ -441,28 +559,70 @@ export async function trainingStatus(
   p: string,
   rows: Row[],
   staff: Awaited<ReturnType<typeof members>>,
+  today: string,
 ) {
   const done = await tx.$queryRaw<
     { actor: string; action: string }[]
   >`select actor,action from workforce_access where property_id=${p} and action like 'Training %'`;
-  return active(rows).flatMap((r) =>
-    [
-      ...new Set(
-        staff
-          .filter((s) => r.fields.audience === 'All' || r.fields.audience === s.role)
-          .map((x) => x.id),
-      ),
-    ].map((actor) => ({
-      guide: r.fields.title,
-      edition: r.edition,
-      staff: staff.find((x) => x.id === actor)?.name ?? actor,
-      due: r.fields.learning === 'Required' ? r.fields.deadline : 'Optional',
-      status: done.some(
-        (x) => x.actor === actor && x.action === 'Training ' + r.id + ' ' + r.edition,
+  const tracked = trainingGuides.flatMap((g) =>
+    [...new Set(staff.map((x) => x.id))].flatMap((id) => {
+      const roles = staff.filter((x) => x.id === id),
+        hotel = roles.filter((x) => !x.outlet);
+      const admin = hotel.some((x) =>
+        ['group_admin', 'property_admin', 'hotel_manager'].includes(x.role),
+      );
+      const settlement =
+        hotel.some((x) => x.duty === 'Payroll') ||
+        ['review', 'treasury'].some((d) =>
+          specialist(
+            rows,
+            hotel.map((x) => x.assignment),
+            d,
+            today,
+          ),
+        );
+      if (
+        !g.visible({
+          roles: roles.map((x) => x.role),
+          admin,
+          settlement,
+          hr: hotel.some((x) => x.duty === 'HR'),
+        })
       )
-        ? 'Acknowledged'
-        : 'Unread',
-    })),
+        return [];
+      return [
+        {
+          guide: g.title,
+          edition: 'RC48.324',
+          staff: roles[0].name,
+          due: 'Training',
+          status: done.some((x) => x.actor === id && x.action === 'Training ' + g.id + ' RC48.324')
+            ? 'Passed and acknowledged'
+            : 'Pending assessment',
+        },
+      ];
+    }),
+  );
+  return tracked.concat(
+    active(rows).flatMap((r) =>
+      [
+        ...new Set(
+          staff
+            .filter((s) => r.fields.audience === 'All' || r.fields.audience === s.role)
+            .map((x) => x.id),
+        ),
+      ].map((actor) => ({
+        guide: r.fields.title,
+        edition: r.edition,
+        staff: staff.find((x) => x.id === actor)?.name ?? actor,
+        due: r.fields.learning === 'Required' ? r.fields.deadline : 'Optional',
+        status: done.some(
+          (x) => x.actor === actor && x.action === 'Training ' + r.id + ' ' + r.edition,
+        )
+          ? 'Acknowledged'
+          : 'Unread',
+      })),
+    ),
   );
 }
 async function illustrate(v: Data, edition: string, image: string) {

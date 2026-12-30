@@ -72,7 +72,21 @@ export function Lab({
               <label>
                 Payment scenario
                 <select name="scenario">
-                  {['Success', 'Failed', 'Partial', 'Reversed', 'Corrected','Delayed','Replay','Switch requested','Statement mismatch','Provider offline','Timeout','Mixed batch','Destination changed'].map((x) => (
+                  {[
+                    'Success',
+                    'Failed',
+                    'Partial',
+                    'Reversed',
+                    'Corrected',
+                    'Delayed',
+                    'Replay',
+                    'Switch requested',
+                    'Statement mismatch',
+                    'Provider offline',
+                    'Timeout',
+                    'Mixed batch',
+                    'Destination changed',
+                  ].map((x) => (
                     <option key={x}>{x}</option>
                   ))}
                 </select>
@@ -88,11 +102,42 @@ export function Lab({
           <button type="button" onClick={() => sheetDownload(title, result, 'xlsx')}>
             Download {result.length} test rows
           </button>
-          {models && <section>
-          <h3>Station commissioning</h3>
-          <p>Confirm the outlet and device serial, enrol a test user, compare local time, capture a shift, disconnect and replay once. Verify the attendance ledger and retire the test user before live use.</p>
-          <button type="button" disabled={!result.every(x=>x.check==='Pass')||busy} onClick={()=>sheetDownload('LadyLynx POS simulated compatibility certificate',
-            [...new Set(result.map(x=>x.model))].map(model=>({issuer:'LadyLynx POS',scope:'Virtual interface only · physical commissioning pending',model,generated:new Date().toISOString(),passed:String(result.filter(x=>x.model===model).length),scenarios:result.filter(x=>x.model===model).map(x=>x.scenario).join(', '),hardware:'Untested',reviewer:'________________',signature:'________________'})),'xlsx')}>Download simulation certificate</button></section>}
+          {models && (
+            <section>
+              <h3>Station commissioning</h3>
+              <p>
+                Confirm the outlet and device serial, enrol a test user, compare local time, capture
+                a shift, disconnect and replay once. Verify the attendance ledger and retire the
+                test user before live use.
+              </p>
+              <button
+                type="button"
+                disabled={!result.every((x) => x.check === 'Pass') || busy}
+                onClick={() =>
+                  sheetDownload(
+                    'LadyLynx POS simulated compatibility certificate',
+                    [...new Set(result.map((x) => x.model))].map((model) => ({
+                      issuer: 'LadyLynx POS',
+                      scope: 'Virtual interface only · physical commissioning pending',
+                      model,
+                      generated: new Date().toISOString(),
+                      passed: String(result.filter((x) => x.model === model).length),
+                      scenarios: result
+                        .filter((x) => x.model === model)
+                        .map((x) => x.scenario)
+                        .join(', '),
+                      hardware: 'Untested',
+                      reviewer: '________________',
+                      signature: '________________',
+                    })),
+                    'xlsx',
+                  )
+                }
+              >
+                Download simulation certificate
+              </button>
+            </section>
+          )}
           <div style={{ maxHeight: 420, overflow: 'auto' }}>
             <table>
               <thead>

@@ -24,6 +24,7 @@ type Guide = {
   required?: boolean;
   deadline?: string;
   acknowledged?: boolean;
+  assessment?: string[];
   video?: string;
 };
 function Practice({ drill }: { drill: NonNullable<Section['drill']> }) {
@@ -68,6 +69,7 @@ export function GuideLibrary({
   api: <T>(url: string, init?: RequestInit) => Promise<T>;
 }) {
   const url = '/api/v1/staff/hotel-controls/' + property + '/guides';
+  const [answers, choose] = useState<Record<string, number>>({});
   const [list, set] = useState<Guide[]>(),
     [q, search] = useState(topic ?? ''),
     [viewer, view] = useState<{ title: string; sections: Section[]; id: string }>(),
@@ -93,10 +95,18 @@ export function GuideLibrary({
     wait(item.id);
     fail('');
     try {
-      await api(url + '/' + item.id + '/acknowledge', { method: 'POST' });
+      await api(url + '/' + item.id + '/acknowledge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ answer: answers[item.id] }),
+      });
       retry((n) => n + 1);
     } catch {
-      fail('Could not record acknowledgement. Check the current edition.');
+      fail(
+        item.assessment
+          ? 'Check your answer and review the current edition before retrying.'
+          : 'Could not record acknowledgement. Check the current edition.',
+      );
     } finally {
       wait('');
     }
@@ -218,13 +228,38 @@ export function GuideLibrary({
                 Training video ↗
               </a>
             )}
+            {g.assessment && !g.acknowledged && (
+              <fieldset>
+                <legend>{g.assessment[0]}</legend>
+                {g.assessment.slice(1).map((answer, i) => (
+                  <label key={i}>
+                    <input
+                      type="radio"
+                      name={g.id}
+                      checked={answers[g.id] === i}
+                      onChange={() => choose({ ...answers, [g.id]: i })}
+                    />
+                    {answer}
+                  </label>
+                ))}
+              </fieldset>
+            )}
             {g.required && <strong>Required by {g.deadline}</strong>}
             <div className="pp-actions">
               <button disabled={!!pending} onClick={() => download(g, true)}>
                 Preview
               </button>
-              <button disabled={!!pending || g.acknowledged} onClick={() => acknowledge(g)}>
-                {g.acknowledged ? 'Acknowledged' : 'I have read this edition'}
+              <button
+                disabled={
+                  !!pending || g.acknowledged || (!!g.assessment && answers[g.id] === undefined)
+                }
+                onClick={() => acknowledge(g)}
+              >
+                {g.acknowledged
+                  ? 'Acknowledged'
+                  : g.assessment
+                    ? 'Submit and acknowledge'
+                    : 'I have read this edition'}
               </button>
             </div>
             <button

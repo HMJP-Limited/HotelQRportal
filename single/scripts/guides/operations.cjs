@@ -1,0 +1,233 @@
+module.exports = [
+  [
+    'files-324',
+    'Employee management',
+    'HR desk • From application to exit. Use protected references for private documents.',
+    [
+      [
+        'CandidateStage',
+        'Track an application',
+        'People',
+        'Create a private candidate code and enter the vacancy position.|Record interview, offer and hiring decisions against that code.|After approval, link the hired applicant to the employee file.',
+        'An offer alone grants no payroll access.',
+      ],
+      [
+        'PersonnelCase',
+        'Assign a follow-up',
+        'People',
+        'Choose the employee, action, owner and deadline.|Record the evidence and submit to another HR reviewer.|Use the same reference for follow-up until closed.',
+        'Update the contract and profile separately after a transfer.',
+      ],
+      [
+        'ExitStep',
+        'Complete separation',
+        'People',
+        'Record notice, property return and handover.|Review access and interview evidence with the employee.|Obtain the final pay review and close the personnel case.',
+        'Verify revocation independently. A checklist does not disable a login.',
+      ],
+    ],
+  ],
+  [
+    'salary-324',
+    'Payroll preparation',
+    'Payroll preparers and independent reviewers • Work through a practice period before approval.',
+    [
+      [
+        'Scenario',
+        'Estimate a change',
+        'Payroll',
+        'Enter current and proposed pay and staff count.|Check adjustments, deductions and the number of affected months.|Compare the estimate with the approved grade and contract.',
+        'The calculator makes no journal entry.',
+      ],
+      [
+        'Sandbox',
+        'Compare registers',
+        'Payroll',
+        'Run synthetic payroll with the proposed headcount.|Check net, deductions and exceptions against independent figures.|Investigate any unexplained variance before certifying.',
+        'Use the reconciled production register for actual certification.',
+      ],
+      [
+        'VarianceSignoff',
+        'Certify exceptions',
+        'Payroll',
+        'Select the reconciled run and explain large movements.|Attach a signed worksheet reference and submit.|A separate reviewer must confirm the exception before release if required by policy.',
+        'Certification does not send a transfer.',
+      ],
+    ],
+  ],
+  [
+    'clocks-324',
+    'Attendance administration',
+    'Clock administrators • Verify the interface, then commission a real terminal independently.',
+    [
+      [
+        'ClockModel',
+        'Register a terminal',
+        'QR Admin',
+        'Confirm the physical device code and model.|Select the agreed activation state and record the commissioning reference.|Have another administrator review the outlet and enrolment.',
+        'Keep a new terminal paused until verified.',
+      ],
+      [
+        'Lab',
+        'Test the adapter',
+        'QR Admin',
+        'Choose one model or all and run the attendance simulator.|Check reconnect, clock correction and missing exits.|Save the simulation certificate and schedule a physical test.',
+        'A virtual pass covers interface behaviour only.',
+      ],
+    ],
+  ],
+  [
+    'roster-324',
+    'Shift management',
+    'Roster planners • Arrange cover and reconcile the actual shift.',
+    [
+      [
+        'CoveragePlan',
+        'Forecast staffing',
+        'Roster',
+        'Set the department and coverage window.|Enter occupancy, rooms per worker and minimum staffing.|Review short rest, relief and estimated overtime with the department lead.',
+        'The planning rate affects estimates only.',
+      ],
+      [
+        'Duty',
+        'Publish an overnight duty',
+        'Roster',
+        'Choose an employee and the correct outlet.|Use the next calendar date for an overnight departure.|Check breaks and approved absences before submitting for review.',
+        'Check published coverage after a replacement.',
+      ],
+    ],
+  ],
+  [
+    'payments-324',
+    'Payment settlement',
+    'Treasury and review teams • Match the original transfer before taking action.',
+    [
+      [
+        'Rehearsal',
+        'Test funding',
+        'Settlement',
+        'Choose a reconciled run and route.|Set test funds and batch limit and simulate a failure.|Review held amounts and retry restrictions before independent review.',
+        'An unknown response requires enquiry on the original transfer.',
+      ],
+      [
+        'Remittance',
+        'Match evidence',
+        'Settlement',
+        'Identify the obligation and approved period.|Check bank evidence, reference and value date.|Record only the confirmed amount and have a reviewer compare it.',
+        'Do not reuse an existing reference.',
+      ],
+    ],
+  ],
+  [
+    'closing-324',
+    'Accounting and close',
+    'Finance teams • Tie payroll to the ledger before locking the period.',
+    [
+      [
+        'PayMapping',
+        'Check account mapping',
+        'Payroll',
+        'Identify the pay component.|Confirm the ledger code and effective date.|Check employer costs and deduction liabilities separately.',
+        'Review changes before exporting journals.',
+      ],
+      [
+        'LedgerCheck',
+        'Verify totals',
+        'Payroll',
+        'Compare debits and credits to the signed trial balance.|Investigate suspense balances and departmental cost changes.|Enter evidence and obtain independent approval.',
+        'Corrections to locked periods require a controlled reopening.',
+      ],
+      [
+        'CloseTrial',
+        'Rehearse the close',
+        'Payroll',
+        'Select a practice period and evidence.|Review ledger differences and pending approvals.|Resolve exceptions before actual close.',
+        'A rehearsal leaves posting locks unchanged.',
+      ],
+    ],
+  ],
+  [
+    'statutory-324',
+    'Statutory filing',
+    'Compliance team • Use the approved authority calendar and current instructions.',
+    [
+      [
+        'FilingStage',
+        'Prepare the filing',
+        'Compliance',
+        'Select the period and statutory body.|Match the export to approved liability totals.|Record the responsible officer, stage and supporting reference.',
+        'Verify the authority format before external submission.',
+      ],
+      [
+        'PortalReceipt',
+        'Record acceptance',
+        'Compliance',
+        'Obtain acknowledgement from the authority.|Record the outcome and portal reference.|Resolve rejected items and match the payment separately.',
+        'A downloaded file does not prove acceptance.',
+      ],
+    ],
+  ],
+  [
+    'recovery-324',
+    'Backup and restoration',
+    'QR administrators • Preserve the primary backup during a recovery exercise.',
+    [
+      [
+        'Backup',
+        'Check backup health',
+        'Backup Settings',
+        'Open Software and choose Backup Settings.|Compare latest verified upload time with the schedule.|Download evidence and escalate overdue backups.',
+        'Keep recovery keys on an independent host.',
+      ],
+      [
+        'Restore',
+        'Practise server loss',
+        'Backup Settings',
+        'Open the recovery checklist and isolate the replacement host.|Compare restored activity to the recovery manifest.|Obtain approval before resuming provider dispatch.',
+        'Database test duration excludes infrastructure recovery.',
+      ],
+    ],
+  ],
+  [
+    'kitchen-324',
+    'Kitchen operations',
+    'Kitchen team • Work from the latest outlet queue and original guest checks.',
+    [
+      [
+        'Kitchen',
+        'Review production',
+        'Kitchen',
+        'Select the correct outlet and open Production.|Prioritise late dishes and review unavailable items.|Check modifiers and allergies against each original ticket.',
+        'Separate production counts from paid or delivered status.',
+      ],
+      [
+        'Failure',
+        'Resolve a print failure',
+        'Kitchen',
+        'Find the failed ticket and check printer status.|Confirm whether a physical check already exists before reprinting.|Sign the kitchen copy and include outstanding work in handover.',
+        'Never place a second order to replace a failed print.',
+      ],
+    ],
+  ],
+  [
+    'supervision-324',
+    'Supervisor responsibilities',
+    'Shift supervisors • Check evidence independently and document any exceptions.',
+    [
+      [
+        'Duty',
+        'Check assigned duties',
+        'Roster',
+        'Review the employee, outlet and scheduled time.|Check leave and overnight coverage against handover records.|Arrange approved relief for any gap.',
+        'Use only controls granted to your role.',
+      ],
+      [
+        'AttendanceCase',
+        'Investigate discrepancies',
+        'Roster',
+        'Select the duty with the missing or conflicting attendance.|Compare clock events with POS activity and record the evidence.|Escalate unresolved discrepancies before signing the shift report.',
+        'Count stock independently and sign only after verification.',
+      ],
+    ],
+  ],
+];

@@ -419,6 +419,10 @@ it('separates employee records, approvals, previews, provider totals and self-se
     { id: 'guide-library' },
   ]);
   await expect(library(worker, handbook)).rejects.toThrow();
+  await expect(library(worker,'recovery-324')).rejects.toThrow();
+  await expect(db.$transaction(tx=>guides(tx,propertyId,admin,cipher,'files-324',true,false,0))).rejects.toThrow();
+  await db.$transaction(tx=>guides(tx,propertyId,admin,cipher,'files-324',true,false,1));
+  expect(await library(admin)).toContainEqual(expect.objectContaining({id:'files-324',acknowledged:true}));
   await expect(library(admin, '../payroll-settlement')).rejects.toThrow();
   await expect(library(admin, handbook, uuid())).rejects.toThrow();
   for (const account of [clerk, reviewer, pay, admin, manager]) {
@@ -434,6 +438,7 @@ it('separates employee records, approvals, previews, provider totals and self-se
     [handbook, 13],
     ['staff-self-service', 3],
     ['personnel-314',5], ['finance-314',5],
+    ['files-324',4],['salary-324',4],['clocks-324',3],['roster-324',3],['payments-324',3],['closing-324',4],['statutory-324',3],['recovery-324',3],['kitchen-324',3],['supervision-324',3],
     ['operations-247', 9],
     ['operations-235', 16],
     ['operations-223', 9],

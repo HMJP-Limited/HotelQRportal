@@ -2619,7 +2619,7 @@ export async function workforce(
       controls,
       sheets,
       alerts,
-      training: admin ? await trainingStatus(tx, p, rows, staff) : undefined,
+      training: admin ? await trainingStatus(tx, p, rows, staff,hotel.today) : undefined,
       today: hotel.today,
       roster:
         policy?.timekeeping === 'Enabled'

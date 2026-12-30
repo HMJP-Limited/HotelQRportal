@@ -82,10 +82,11 @@ export class FoundationController {
     @CurrentUser() actor: StaffUserData,
     @Param('propertyId', ParseUUIDPipe) p: string,
     @Param('guide') id: string,
+    @Body() body?: {answer?:number},
   ) {
     return this.db.$transaction(async (tx) => {
       await lock(tx, p);
-      return guides(tx, p, actor, this.encryption, id, true);
+      return guides(tx, p, actor, this.encryption, id, true,false,body?.answer);
     });
   }
   @Get(':propertyId/people')
