@@ -1354,3 +1354,4 @@ choices.appraisalResult=['Exceeds expectations','Meets expectations','Developmen
 form('WelfareAward','Welfare entitlements','People','hr','employee welfareType start end units reference','Describe entitlements with a private reference. Keep medical details out of the register.')
 form('StaffAppraisal','Performance review','People','hr','employee period appraisalResult goal deadline reference','Record the agreed outcome and next goal. Approved reviews are shared with the employee.')
 choices.requestType.push('Welfare application','Housing issue','Uniform replacement','Promotion review','Pension discrepancy','Payslip correction')
+form('RouteQuote','Payment route costs','QR Admin','admin','gateway fee percent budget verifiedThrough reference','Record fixed fee per transfer, percentage charge and available funds for rehearsal. Estimates only. No automatic redirection of uncertain payments.')

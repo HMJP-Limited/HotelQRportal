@@ -64,3 +64,10 @@ export function rehearsal(
     };
   });
 }
+
+export function quote(amounts:number[],fee:number,rate:number,balance:number){
+ const fees=amounts.filter(n=>n>0).reduce((total,n)=>total+fee+Math.round(n*rate/10000),0)
+ const required=amounts.reduce((sum,n)=>sum+n,fees)
+ requireThat(Number.isSafeInteger(required),'Check funding amounts')
+ return {fees:(fees/100).toFixed(2),required:(required/100).toFixed(2),shortfall:(Math.max(0,required-balance)/100).toFixed(2)}
+}

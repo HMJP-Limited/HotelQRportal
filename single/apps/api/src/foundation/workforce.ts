@@ -1,3 +1,4 @@
+import {quote} from './treasury-rehearsal.js'
 import {commission} from './commission.js'
 import {calculateCycle} from './period-pay.js'
 import {stationKey,checkProof} from './station-proof.js'
@@ -1117,6 +1118,8 @@ export async function workforce(
         rows: windows,
       });
       if (desk) {
+ const routes=rows.filter((r,i)=>r.kind==='RouteQuote'&&rows.findIndex(t=>t.kind===r.kind&&t.fields.gateway===r.fields.gateway)===i&&r.fields.verifiedThrough>=hotel.today)
+ sheets.push({area:'Settlement',title:'Whole-run funding estimates · includes already paid amounts, no transfer',rows:reconciled.slice(0,12).flatMap(run=>routes.map(({fields:f})=>({period:run.fields.period,gateway:f.gateway,evidence:certified(f.gateway)?'Current':'Needs test',...quote(run.lines!.map(l=>amount(l.details.net)),amount(f.fee),amount(f.percent),amount(f.budget)),validThrough:f.verifiedThrough})))})
         const queue = await tx.$queryRaw<
           {
             gateway: string;
