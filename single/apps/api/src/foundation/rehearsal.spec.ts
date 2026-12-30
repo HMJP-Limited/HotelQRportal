@@ -56,3 +56,10 @@ it('flags unmapped, unbalanced and incomplete files', () => {
     )[0].coverage,
   ).toBe('0%');
 });
+it.each(['Delayed','Replay','Switch requested','Statement mismatch'])('guards monthly close for %s',scenario=>{
+ const [r]=sandbox({count:'1',months:'1',base:'120000',scenario})
+ expect(r.monthLock).toBe(scenario==='Replay'?'Ready for review':'Blocked')
+ expect(r.switchGateway).toBe('Blocked')
+ if(scenario==='Replay')expect(r.duplicateEvents).toBe('1')
+ if(scenario==='Statement mismatch')expect(r.statementVariance).toBe('1.00')
+})
