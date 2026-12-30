@@ -408,6 +408,7 @@ form(
   'number legalName login department position employment supervisor contact emergency residence verifiedThrough reference',
   'One permanent staff number per person. Login is optional. Use a protected document reference for identity evidence.',
 );
+form('MyContacts','Update my contact details','Self service','self','contact emergency residence reference','Submit corrections for independent HR approval. Use a reference without sensitive medical details.')
 form(
   'Profile',
   'Profile reviews',

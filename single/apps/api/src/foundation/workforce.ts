@@ -1,3 +1,4 @@
+import {personnelReview} from './workforce-readiness.js';
 import { trialSettlement } from './workforce-audit.js';
 import { compensationExposure } from './workforce-audit.js';
 import { assuranceCalendar } from './workforce-audit.js';
@@ -401,6 +402,7 @@ export async function workforce(
     ServiceLog: 'Hospitality',
   };
   const allowed = (k: string) =>
+    (k !== 'MyContacts' || (!!me && enabled('Personnel files'))) &&
     (k !== 'PayInquiry' || (desk && review)) &&
     enabled(modules[k]) &&
     Object.hasOwn(forms, k) &&
@@ -428,7 +430,7 @@ export async function workforce(
     if (k === 'Tools') return admin;
     if (k === 'Document') return hr;
     if (k === 'KioskEvent') return hr || r.author === who;
-    if (k === 'Request') return hr || r.author === who;
+    if (k === 'MyContacts' || k === 'Request') return hr || r.author === who;
     if (['Time', 'Leave', 'Duty', 'Cover'].includes(k))
       return teamScope(r.fields) || (!!me && me.id === r.fields.employee);
     if (k === 'Policy' || k === 'Grade' || k === 'Calendar') return admin || hr || pay || review;
@@ -508,7 +510,7 @@ export async function workforce(
     if (['Exchange', 'Receipt'].includes(r.kind)) return review && !treasury;
     if (r.kind === 'Departure') return admin;
     if (r.kind === 'KioskEvent') return hr;
-    if (r.kind === 'Request') return hr;
+    if (r.kind === 'MyContacts' || r.kind === 'Request') return hr;
     if (
       [
         'Liquidity',
@@ -1570,8 +1572,13 @@ export async function workforce(
       sheets.push({
         area: 'People',
         title: 'Employee coverage and reporting lines',
-        rows: readiness(rows, staff, hotel.today),
+        rows: personnelReview(rows, staff, hotel.today),
       });
+    if(hr && enabled('Personnel files')) sheets.push({area:'People',title:'Approved contact directory',rows:employees.map(e=>{
+      const latest=rows.find(r=>['Profile','MyContacts'].includes(r.kind)&&r.fields.employee===e.id)??e
+      const {contact,emergency,residence}=latest.fields
+      return {number:e.fields.number,name:e.fields.legalName,contact,emergency,residence}
+    })})
     if (admin)
       sheets.push({
         area: 'QR Admin',
@@ -2806,6 +2813,12 @@ export async function workforce(
   const k = deciding ? target!.kind : input.kind,
     v = deciding ? target!.fields : input.fields;
   permit(enabled(modules[k]));
+  if(k==='MyContacts'){
+    const linked=employees.find(e=>e.fields.login===(deciding?target!.author:who))
+    permit(enabled('Personnel files')&&linked && (!deciding||linked.id===v.employee))
+    requireThat(!all.some(t=>t.kind==='MyContacts'&&!t.decision&&t.id!==target?.id&&t.fields.employee===linked.id),'Review the existing contact request first')
+    if(!deciding) v.employee=linked.id
+  }
   // Legacy requests are correspondence only. Only a Leave ledger approval debits credits.
   if (deciding && k === 'Request' && v.requestType === 'Leave') {
     requireThat(policy?.leave === 'Enabled', 'Leave requests are disabled');

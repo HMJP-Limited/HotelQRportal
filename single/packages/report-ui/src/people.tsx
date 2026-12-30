@@ -636,6 +636,7 @@ export function People({
       .toLowerCase()
       .includes(q.toLowerCase()),
   );
+  const unlinked=forms.find(f=>f.kind==='Employee')?.fields.find(f=>f.key==='login')?.choices??[]
   const form = forms.find((f) => f.kind === edit);
   const reason = (
     <label>
@@ -722,6 +723,9 @@ export function People({
               </button>
             ))}
           </nav>
+          {area==='People'&&unlinked.length>0&&<details className="pp-batch"><summary>Accounts without a staff file · {unlinked.length}</summary>
+          <p>Confirm identity and number before creating a file. Existing roles stay unchanged.</p>
+          <table><thead><tr><th>Staff login</th><th>Identity check</th><th>Action</th></tr></thead><tbody>{unlinked.map(([id,name])=><tr key={id}><td>{name} · {id.slice(-6)}</td><td>{unlinked.filter(x=>x[1]===name).length>1?'Same name · verify account':'Check staff number'}</td><td><button type="button" onClick={()=>{editForm('Employee');setSubject(id);requestAnimationFrame(()=>document.querySelector('.pp-fields')?.scrollIntoView({block:'center'}))}}>Prepare file</button></td></tr>)}</tbody></table></details>}
           {(area==='Overview'||area==='QR Admin'||area==='People')&&<Commission key={url} records={records} forms={forms} open={(f,id)=>{choose(f.area);editForm(f.kind);setSubject(id);requestAnimationFrame(()=>document.querySelector('.pp-fields')?.scrollIntoView({block:'center'}))}}/>}
           {(area==='Overview'||area==='QR Admin') && state.controls && <WorkforceChecks checks={state.controls} open={(a,title)=>{choose(a);editForm('');search('');view('');notify(''); requestAnimationFrame(()=>document.getElementById('check-'+title)?.focus());}}/>}
           {(area === "Overview" || area === "QR Admin") && <Practice kinds={forms.map(f=>f.kind)} />}
@@ -1376,7 +1380,7 @@ export function People({
             </div>
           )}
           {form && (
-            <form key={edit} onChange={e=>{if(['BadgeStyle','LetterDesign','StaffLetter'].includes(edit))showSample(Object.fromEntries(new FormData(e.currentTarget)) as Record<string,string>)}} autoComplete="off" onSubmit={(e) => submit(e, edit)}>
+            <form key={edit+subject} onChange={e=>{if(['BadgeStyle','LetterDesign','StaffLetter'].includes(edit))showSample(Object.fromEntries(new FormData(e.currentTarget)) as Record<string,string>)}} autoComplete="off" onSubmit={(e) => submit(e, edit)}>
               <h2>{form.title}</h2>
               <p>{form.description}</p>
               {["Employee","Profile","Contract","JoinCheck","ProbationReview"].includes(edit) && <nav aria-label="New starter steps" className="pp-actions">{["Employee","Profile","Contract","JoinCheck","ProbationReview"].map((kind,i)=>{const step=forms.find(x=>x.kind===kind);return step && step.area===area?<button key={kind} type="button" aria-current={edit===kind?"step":undefined} aria-pressed={edit===kind} onClick={()=>editForm(kind)}>{i+1}. {step.title}</button>:null})}</nav>}
@@ -1387,7 +1391,7 @@ export function People({
                   <Input
                     key={f.key}
                     f={
-                      f.key === 'employee' && subject && f.choices?.some(([id]) => id === subject)
+                      (f.key === 'employee'||(edit==='Employee'&&f.key==='login')) && subject && f.choices?.some(([id]) => id === subject)
                         ? { ...f, initial: subject }
                         : area === 'Settlement' &&
                             f.key === 'run' &&

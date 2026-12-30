@@ -76,3 +76,15 @@ export function journalControl(rows: Entry[], runs: Run[]): Data[] {
     }));
   });
 }
+
+export function personnelReview(rows: Entry[],staff: Member[],today:string):Data[]{
+ const files=readiness(rows,staff,today)
+ const due=new Date(Date.parse(today)+30*86400000).toISOString().slice(0,10)
+ const names=rows.filter(r=>r.kind==='Employee').map(r=>r.fields.legalName?.toLowerCase().replace(/\s+/g,' ').trim())
+ return files.map((f,i)=>{
+ const employee=rows.find(r=>r.kind==='Employee'&&r.fields.number===f.number)!
+ const expiries=rows.filter(r=>r.kind==='Document'&&r.fields.employee===employee.id&&!rows.some(n=>n.kind==='Document'&&n.fields.employee===employee.id&&n.fields.documentType===r.fields.documentType&&n.fields.verifiedThrough>r.fields.verifiedThrough)&&r.fields.verifiedThrough<=due)
+ const group=files.filter(x=>x.department===f.department)
+ return {...f,departmentComplete:group.filter(x=>x.coverage==='100%').length+'/'+group.length,identity:names[i]&&names.filter(n=>n===names[i]).length>1?'Check same name against employee number':'—',renewals:expiries.map(r=>r.fields.documentType+' · '+r.fields.verifiedThrough+(r.fields.verifiedThrough<today?' overdue':' due soon')).join(', ')||'—'}
+ })
+}
