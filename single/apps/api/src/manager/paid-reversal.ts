@@ -4,7 +4,7 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { myTasks } from '../staff/tasks.js';
-import { reloadActor } from './transaction-policy.js';
+import { paidOperators, reloadActor } from './transaction-policy.js';
 import { inspect } from './order-deletion.js';
 import { settleOrderStock } from '../catalog/catalog-inventory.js';
 import { enqueueOrderNotification } from '../notification/notification-outbox.js';
@@ -30,12 +30,10 @@ type Input = z.infer<typeof reversalInput>;
 async function permissions(tx: Tx, a: StaffUserData, p: string) {
   if (a.lockedStation || !a.roles.some((r) => r.propertyId === p)) throw new ForbiddenException();
   const user = await reloadActor(tx, a.id);
-  const owner = user.roles.some(
-    (r) => r.propertyId === p && r.role === 'group_admin' && !r.outletId,
-  );
+  const operators = await paidOperators(tx, a.id, p);
   const grants = await myTasks(tx, user);
   return (o: string, task: 'orders.reverse_request' | 'orders.reverse_approve') =>
-    owner ||
+    operators.some((r) => !r.outletId || r.outletId === o) ||
     grants.some(
       (g) => g.propertyId === p && (!g.outletId || g.outletId === o) && g.tasks.includes(task),
     );

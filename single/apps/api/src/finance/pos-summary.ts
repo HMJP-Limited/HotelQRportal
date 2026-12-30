@@ -168,6 +168,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       },
       ...timedBill,
       currency: true,
+      financialRevision: true,
       id: true,
       outletId: true,
       paymentMethod: true,
@@ -373,6 +374,8 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       }),
       ...(w.oversight && {
         counted: !cancelled,
+        financialRevision: o.financialRevision,
+        currency: o.currency,
         originId: o.outletId,
         originName: tags.get(o.id)?.source,
         ...(w.historyOutlets && { canViewChanges: w.historyOutlets.includes(o.outletId) }),

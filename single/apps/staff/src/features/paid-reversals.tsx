@@ -2,7 +2,7 @@ import { OrderTimes } from './order-times';
 import { useRef, useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
-import type { Results } from '../desktop/my-orders.js';
+
 import { api } from '../lib/api.js';
 import { currentUser } from '../lib/auth.js';
 import './paid-reversals.css';
@@ -52,12 +52,33 @@ export function PaidReversals({
   onSuccess,
 }: {
   property: string;
-  order?: Results['orders'][number];
+  order?: {
+    id: string;
+    paymentState?: string | null;
+    status: string;
+    paymentMethod: string;
+    outletId: string;
+    totalMinor: number;
+    financialRevision?: number;
+    currency: string;
+    number: string;
+  };
   onSuccess: (msg: string) => void;
 }) {
   const user = currentUser();
   const owner = user?.roles.some(
-    (r) => r.role === 'group_admin' && !r.outletId && r.propertyId === property,
+    (r) =>
+      [
+        'group_admin',
+        'property_admin',
+        'manager',
+        'hotel_manager',
+        'director',
+        'accountant',
+      ].includes(r.role) &&
+      !(user.supervisor && ['manager', 'hotel_manager'].includes(r.role)) &&
+      (!order || !r.outletId || r.outletId === order.outletId) &&
+      r.propertyId === property,
   );
   const allowed =
     owner ||
@@ -68,6 +89,8 @@ export function PaidReversals({
         (g.tasks.includes('orders.reverse_request') ||
           (!order && g.tasks.includes('orders.reverse_approve'))),
     );
+  const manual = !order || ['manual_pos', 'manual_transfer'].includes(order.paymentMethod);
+  const key = useRef('');
   const path = '/api/v1/staff/transactions/paid-reversals/' + property;
   const client = useQueryClient();
   const [open, show] = useState(false);
@@ -81,7 +104,10 @@ export function PaidReversals({
   });
   const save = useMutation({
     mutationFn: (body: object) =>
-      api<{ state: string }>(path, { method: 'POST', body: JSON.stringify(body) }),
+      api<{ state: string }>(manual ? path : '/api/v1/staff/transactions/paid-void', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
     onSuccess: (result) => {
       show(false);
       void client.invalidateQueries();
@@ -101,18 +127,21 @@ export function PaidReversals({
     !allowed ||
     (order &&
       (order.paymentState !== 'paid' ||
-        order.status !== 'placed' ||
-        !['manual_pos', 'manual_transfer'].includes(order.paymentMethod)))
+        order.financialRevision == null ||
+        order.totalMinor <= 0 ||
+        order.paymentMethod === 'owner_internal' ||
+        (manual ? order.status !== 'placed' : !owner || order.paymentMethod.startsWith('manual_'))))
   )
     return null;
   const count = queue.data?.filter((r) => r.canDecide).length;
-  const title = order ? 'Request paid reversal' : 'Paid reversals';
+  const title = order ? 'Void paid order' : 'Paid reversals';
   return (
     <>
       <button
         className="ops-button register-button"
         type="button"
         onClick={() => {
+          key.current = crypto.randomUUID();
           save.reset();
           show(true);
           if (!order) void queue.refetch();
@@ -143,12 +172,42 @@ export function PaidReversals({
                 Close
               </button>
             </header>
-            <p>
-              For incorrect manual POS or transfer entries only. Approval voids the entry and
-              releases reserved stock. No money is refunded. Send actual refunds to Finance.
-            </p>
+            {manual && (
+              <p>
+                For incorrect manual POS or transfer entries only. Approval voids the entry and
+                releases reserved stock. No money is refunded. Send actual refunds to Finance.
+              </p>
+            )}
             {save.error && <p role="alert">{save.error.message}</p>}
-            {order ? (
+            {order && !manual ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  save.mutate({
+                    id: order.id,
+                    amount: order.totalMinor,
+                    revision: order.financialRevision,
+                    key: key.current,
+                    reason: new FormData(e.currentTarget).get('reason'),
+                  });
+                }}
+              >
+                <strong>
+                  #{order.number} · {order.currency} {(order.totalMinor / 100).toFixed(2)}
+                </strong>
+                <p>
+                  This requests a full void and reversal of the payment. A different administrator
+                  must approve it. Check the original payment before proceeding.
+                </p>
+                <label>
+                  Reason
+                  <textarea name="reason" required minLength={5} maxLength={240} />
+                </label>
+                <button className="ops-button" disabled={save.isPending}>
+                  Request void and refund
+                </button>
+              </form>
+            ) : order ? (
               <form
                 onSubmit={(e) => {
                   e.preventDefault();

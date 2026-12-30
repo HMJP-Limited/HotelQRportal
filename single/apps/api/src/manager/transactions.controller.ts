@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { reversalInput, reversalList, reversePaid } from './paid-reversal.js';
 import { AllowTask } from '../staff/tasks.js';
 import { itemOffer, itemVoidRequest, voidItems } from './item-void.js';
@@ -57,6 +58,36 @@ export class TransactionsController {
     private manager: ManagerService,
     private auth: AuthService,
   ) {}
+  @Post('paid-void')
+  async paidVoid(
+    @CurrentUser() user: StaffUserData,
+    @Body() body: unknown,
+    @Headers('x-step-up-token') token?: string,
+  ) {
+    const parsed = z
+      .strictObject({
+        id: z.uuid(),
+        revision: z.int().nonnegative(),
+        amount: z.int().positive(),
+        reason: z.string().trim().min(5).max(240),
+        key: z.uuid(),
+      })
+      .safeParse(body);
+    if (!parsed.success) throw new BadRequestException('Check the order, amount and reason.');
+    if (!this.auth.verifyStepUp(token, user.id))
+      throw new ForbiddenException({
+        error: { code: 'STEP_UP_REQUIRED', message: 'Verify the paid void.' },
+      });
+    const b = parsed.data;
+    return this.manager.requestAction(
+      b.id,
+      { action: 'void', reason: b.reason, amountMinor: b.amount, financialRevision: b.revision },
+      'paid-void/' + b.key,
+      user,
+      true,
+      true,
+    );
+  }
   @Get('paid-reversals/:propertyId')
   @AllowTask('orders.reverse_request', 'orders.reverse_approve')
   reversals(@Param('propertyId', ParseUUIDPipe) p: string, @CurrentUser() a: StaffUserData) {

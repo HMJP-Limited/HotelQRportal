@@ -1,3 +1,4 @@
+import { linkExceptions } from './workforce-audit.js';
 import {
   clockChecks,
   contractChecks,
@@ -1359,6 +1360,12 @@ export async function workforce(
         area: 'Self service',
         title: 'Information requested by HR',
         rows: onboarding(rows, hotel.today, me.id),
+      });
+    if (hr && enabled('Personnel files'))
+      sheets.push({
+        area: 'People',
+        title: 'Staff imports · identity exceptions',
+        rows: linkExceptions(all, staff),
       });
     if (hr && enabled('Personnel files'))
       sheets.push({

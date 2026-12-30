@@ -22,6 +22,9 @@ export function checkDirectorRequest(assignments: Assignment[], method: string, 
       ].includes(route)) ||
     (method === 'POST' && route === '/api/v1/greetings/:property/campaigns/:id/:action');
   const read =
+    (['GET', 'POST'].includes(method) &&
+      route === '/api/v1/staff/transactions/paid-reversals/:propertyId') ||
+    (method === 'POST' && route === '/api/v1/staff/transactions/paid-void') ||
     (method === 'POST' &&
       route === '/api/v1/staff/hotel-controls/:propertyId/guides/:guide/acknowledge') ||
     (method === 'GET' && route === '/api/v1/staff/hotel-controls/:propertyId/people') ||

@@ -310,6 +310,20 @@ it('preserves duplicate evidence, requires independent approval, and reverses on
     },
   });
   const reviewer = await reloadActor(db, other);
+  for (const role of [
+    'accountant',
+    'hotel_manager',
+    'manager',
+    'director',
+    'property_admin',
+    'group_admin',
+  ]) {
+    await db.roleAssignment.updateMany({ where: { userId: other }, data: { role } });
+    await expect(api.reversals(propertyId, await reloadActor(db, other))).resolves.toBeInstanceOf(
+      Array,
+    );
+  }
+  await db.roleAssignment.updateMany({ where: { userId: other }, data: { role: 'cashier' } });
   const product = await db.menuItem.create({
     data: {
       propertyId,

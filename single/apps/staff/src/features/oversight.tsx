@@ -60,8 +60,12 @@ export type Options = {
     endsAt: string;
   }[];
 };
+import { PaidReversals } from './paid-reversals';
 type Bill = Report['bills'][number] & {
   canViewChanges?: boolean;
+  financialRevision?: number;
+  currency?: string;
+  clockState?: string;
   printOutletId?: string | null;
   parts?: { outlet: string; staff: string; code: string; net: number; due: number }[];
   ref?: string;
@@ -635,6 +639,7 @@ function Results({
             reflect current settlements.
           </p>
         )}
+        {area === 'transactions' && <PaidReversals property={property} onSuccess={say} />}
         {(o.canPrint || o.rights.includes('export')) && (
           <>
             <button disabled={printing} onClick={() => void output('print')}>
@@ -921,6 +926,28 @@ function Results({
           />
           {area === 'transactions' && detail.ref && (
             <>
+              {new URLSearchParams(filter).get('archived') !== 'yes' &&
+                !detail.split &&
+                detail.method &&
+                detail.printOutletId &&
+                detail.currency && (
+                  <PaidReversals
+                    key={detail.ref}
+                    property={property}
+                    onSuccess={say}
+                    order={{
+                      id: detail.ref,
+                      number: detail.number,
+                      status: detail.status,
+                      paymentState: detail.clockState === 'Paid' ? 'paid' : null,
+                      paymentMethod: detail.method,
+                      totalMinor: detail.amount,
+                      financialRevision: detail.financialRevision,
+                      currency: detail.currency,
+                      outletId: detail.printOutletId,
+                    }}
+                  />
+                )}
               {new URLSearchParams(filter).get('archived') !== 'yes' && !o.readOnly && (
                 <>
                   {pos && detail.printOutletId && (
