@@ -107,3 +107,6 @@ Install release-audit.py as /usr/local/libexec/hotelqr-release-audit.py alongsid
 the hourly release service. The monitor reads only aggregate statistics.
 
 The hourly release-space service also checks idle queued staging copies under the production lock. Restore a release with the matching lines of /var/lib/hotelqr-resources/retired-stage.jsonl piped to python3 -I /usr/local/libexec/hotelqr-stage/restore-stage.py under the same lock. The recovery source must still match its recorded hash.
+
+Hourly retirement verifies private QA extractions by re-extracting each file from its retained installer. Recover using the archive and member from /var/lib/hotelqr-resources/extracted.jsonl and verify both SHA-256 values.
+Image retirement retains referenced images, the three newest People images per service, images younger than seven days and releases on HOLD. It requires a trusted root-owned receipt under /var/lib/hotelqr-resources/verified-images/<image hex ID>.json with restoredId (including sha256 prefix), offsite location and verifiedAt (Unix seconds within one day) from an independent offsite restore. Without this evidence it skips the image. Review the service journal for actions.

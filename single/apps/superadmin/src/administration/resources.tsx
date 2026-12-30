@@ -308,6 +308,7 @@ export function Resources({ propertyId }: { propertyId: string }) {
             <span>Alerts in QR Admin at 80% · 90% · 95%</span>
           </div>
           <h3>Release capacity</h3>
+          <p>Space needed for another build · {size(Math.max(0, 6.5*2**30 - Math.min(disk.free,disk.scratch ?? disk.free)))} · Free after eligible retirements (estimate) · {size(Math.min(disk.total,disk.free+(disk.audit?.pending.bytes ?? 0)))}</p>
           <p>
             Packaging reserve ·{' '}
             {disk.free < 6.5 * 2 ** 30 || (disk.scratch ?? Infinity) < 6.5 * 2 ** 30
