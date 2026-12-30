@@ -1,0 +1,115 @@
+import { useState } from 'react';
+import { sheetDownload } from './spreadsheet';
+type Fields = Record<string, string>;
+export function Lab({
+  models,
+  run,
+}: {
+  models?: string[];
+  run: (fields: Fields) => Promise<{ results: Fields[] }>;
+}) {
+  const [result, set] = useState<Fields[]>([]),
+    [error, fail] = useState(''),
+    [busy, wait] = useState(false);
+  const title = models ? 'Attendance simulator' : 'Payroll sandbox';
+  return (
+    <details className="pp-batch">
+      <summary>{title}</summary>
+      <p>
+        Synthetic records only. No live clock, ledger, bank or filing writes.{' '}
+        {models
+          ? 'Test authenticated clock events at ₦600 per hour with a 30 minute break. These are interface tests, not hardware certification.'
+          : 'Monthly payroll estimates for 2026. Every sixth employee exits after June. Other employees receive a July pay revision.'}
+      </p>
+      <form
+        onChange={() => set([])}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const f = Object.fromEntries(new FormData(e.currentTarget)) as Fields;
+          wait(true);
+          fail('');
+          set([]);
+          try {
+            set((await run(f)).results);
+          } catch (err) {
+            fail((err as Error).message);
+          } finally {
+            wait(false);
+          }
+        }}
+      >
+        <fieldset disabled={busy}>
+          {models ? (
+            <label>
+              Clock model
+              <select name="model">
+                {['All', ...models].map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <>
+              <label>
+                Employees
+                <input name="count" type="number" min="1" max="30" defaultValue="8" required />
+              </label>
+              <label>
+                Months
+                <input name="months" type="number" min="1" max="12" defaultValue="12" required />
+              </label>
+              <label>
+                Base pay (NGN)
+                <input
+                  name="base"
+                  type="number"
+                  min="100000"
+                  max="10000000"
+                  defaultValue="180000"
+                  required
+                />
+              </label>
+              <label>
+                Payment scenario
+                <select name="scenario">
+                  {['Success', 'Failed', 'Partial', 'Reversed', 'Corrected'].map((x) => (
+                    <option key={x}>{x}</option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
+          <button type="submit">{busy ? 'Testing…' : 'Run ' + title}</button>
+        </fieldset>
+      </form>
+      {error && <p role="alert">{error}</p>}
+      {!!result.length && (
+        <>
+          <button type="button" onClick={() => sheetDownload(title, result, 'xlsx')}>
+            Download {result.length} test rows
+          </button>
+          <div style={{ maxHeight: 420, overflow: 'auto' }}>
+            <table>
+              <thead>
+                <tr>
+                  {Object.keys(result[0]).map((k) => (
+                    <th key={k}>{k}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {result.map((r, i) => (
+                  <tr key={i}>
+                    {Object.values(r).map((v, j) => (
+                      <td key={j}>{v}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </details>
+  );
+}

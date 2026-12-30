@@ -1,3 +1,4 @@
+import { attendanceLab } from './rehearsal.js';
 import { readiness } from './workforce-readiness.js';
 import { acceptance } from './workforce-launch.js';
 import { controlExceptions } from './workforce-launch.js';
@@ -987,6 +988,11 @@ export async function workforce(
     requireThat(file, 'Missing receipt');
     await audit('Read receipt ' + doc.id);
     return { content: crypto.decrypt(file.sealed) };
+  }
+  if (input?.kind === 'ClockLab') {
+    permit(allowed('ClockModel'));
+    await audit('Synthetic device checks');
+    return { results: attendanceLab(input.fields) };
   }
   if (input?.kind === 'Estimate') {
     permit(enabled('Pay estimates') && pay && allowed('Run'));

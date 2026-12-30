@@ -1,3 +1,4 @@
+import {Lab} from './rehearsal';
 import { WorkforceChecks } from './workforce-checks';
 import {ReceiptImport} from './receipt-import';
 import { Kiosk } from './kiosk';
@@ -820,6 +821,7 @@ export function People({
                 }}
               />
             ))}
+          {area==='QR Admin' && forms.filter(f=>f.kind==='ClockModel').map(f=><Lab key={f.kind} models={f.fields.find(x=>x.key==='terminalModel')?.options??[]} run={fields=>api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),kind:'ClockLab',fields,reason:'Device simulation'})}) as Promise<{results:Fields[]}>}/>)}
           {area === 'Roster' && forms.some((f) => f.kind === 'Staffing') && (
             <Planner
               call={(kind, fields) =>
