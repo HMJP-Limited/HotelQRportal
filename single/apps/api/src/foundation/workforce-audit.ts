@@ -108,3 +108,38 @@ export function verifyLines(rows: Row[]): Data[] {
       }),
     );
 }
+import { duties } from './rota.js';
+import { dayOffset } from './model.js';
+export function coverage(rows: Entry[], day: string): Data[] {
+  const start = dayOffset(day, -30);
+  const plan = duties(rows);
+  const times = rows.filter((x) => x.kind === 'Time').map((x) => x.fields);
+  const output: Data[] = [];
+  for (const [source, other, label] of [
+    [plan, times, 'Duty'],
+    [times, plan, 'Time'],
+  ] as const) {
+    for (const f of source) {
+      if (f.departure.slice(0, 10) >= day || f.departure.slice(0, 10) < start) continue;
+      let cursor = f.arrival;
+      const record = (end: string) =>
+        output.push({
+          source: label,
+          number: rows.find((x) => x.id === f.employee)?.fields.number || '—',
+          from: cursor,
+          to: end,
+          next: label === 'Duty' ? 'Check missing clock or leave' : 'Verify unscheduled time',
+        });
+      for (const a of other
+        .filter(
+          (a) => a.employee === f.employee && a.departure > f.arrival && a.arrival < f.departure,
+        )
+        .sort((a, b) => a.arrival.localeCompare(b.arrival))) {
+        if (a.arrival > cursor) record(a.arrival);
+        if (a.departure > cursor) cursor = a.departure;
+      }
+      if (cursor < f.departure) record(f.departure);
+    }
+  }
+  return output;
+}

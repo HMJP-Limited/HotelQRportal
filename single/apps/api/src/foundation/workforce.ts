@@ -1,3 +1,4 @@
+import { coverage } from './workforce-audit.js';
 import { verifyLines } from './workforce-audit.js';
 import { rates } from './workforce-audit.js';
 import { linkExceptions } from './workforce-audit.js';
@@ -1380,6 +1381,12 @@ export async function workforce(
         area: 'Payroll',
         title: 'Rehearsal · net pay and prior register',
         rows: verifyLines(rows),
+      });
+    if (hr && enabled('Roster planner') && policy?.timekeeping === 'Enabled')
+      sheets.push({
+        area: 'Roster',
+        title: 'Attendance · unmatched and partial clock intervals',
+        rows: coverage(rows, hotel.today),
       });
     if (hr && enabled('Personnel files'))
       sheets.push({

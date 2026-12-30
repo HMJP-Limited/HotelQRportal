@@ -44,3 +44,22 @@ it('detects incorrect net even if register totals offset', () => {
     ])[0].next,
   ).toBe('Investigate deductions');
 });
+
+it('finds overnight gaps after cover substitution', () => {
+  const f = {
+    reference: 'A',
+    arrival: '2026-01-01T23:00',
+    departure: '2026-01-02T06:00',
+    employee: 'a',
+  };
+  expect(
+    audit.coverage(
+      [
+        row('Duty', f),
+        row('Cover', { dutyRef: 'A', employee: 'b' }),
+        row('Time', { ...f, employee: 'b', arrival: '2026-01-02T00:00' }),
+      ],
+      '2026-01-03',
+    ),
+  ).toMatchObject([{ from: f.arrival, to: '2026-01-02T00:00' }]);
+});
