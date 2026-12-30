@@ -72,7 +72,7 @@ export async function roomBoard(
  row_number() over(partition by b.room,b.arrival>=${today}::date order by b.arrival,b.reference) rank
  from hotel_bookings b where b.property_id=${p} and
  (b.state='Confirmed' or (b.state='Held' and b.expires>statement_timestamp()))
- and not exists(select from room_stays s where s.id=b.id and s."roomId"=b.room))
+ and not exists(select from desk_current_segments s where s.id=b.id and s."roomId"=b.room))
  select room,booking,reference,kind,start,"end",expires,null::text label from reservations
  where (start<${end} and "end">${start}) or (rank=1 and start>=${today})
  union all
@@ -82,7 +82,7 @@ export async function roomBoard(
  when v.expected_at is null and b.departure>${today}::date then b.departure::text end,null,
  case when s."checkedOutAt" is null then 'Open stay · end estimated' else 'Checked out' end
  from room_stays s join booking_room_status v on v.room=s."roomId" and v.property_id=${p}
- left join hotel_bookings b on b.property_id=v.property_id and b.id=s.id and b.room=v.room
+ left join hotel_bookings b on b.property_id=v.property_id and b.id=coalesce(s."folioGroupId",s.id)
  where s."checkedInAt"<(${end}::date::timestamp at time zone 'Africa/Lagos')
  and (s."checkedOutAt" is null or s."checkedOutAt">(${start}::date::timestamp at time zone 'Africa/Lagos'))
  union all

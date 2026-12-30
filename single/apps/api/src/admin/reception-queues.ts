@@ -254,7 +254,7 @@ export async function receptionWork(
  when b.state='Held' and b.expires<=${now} then 'Expired' else b.state end state,
  (coalesce((b.price_snapshot->>'total')::bigint,b.nightly::bigint*(b.departure-b.arrival))-b.deposit)::text remaining,
  b.deposit>0 paid, f.due,f.pending
- from hotel_bookings b left join room_stays s on s.id=b.id and s."roomId"=b.room
+ from hotel_bookings b left join desk_current_segments s on s.id=b.id and s."roomId"=b.room
  left join hotel_evidence e on e.property_id=b.property_id and e.id=b.id and e.operation='Hold'
  left join users u on u.id=coalesce(b.responsible,e.actor)
  cross join lateral (select count(*)>0 pending,min(due) filter(where data->>'account'='Bank' and data->>'direction'='Receipt') due

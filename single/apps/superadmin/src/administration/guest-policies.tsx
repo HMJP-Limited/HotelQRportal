@@ -3,6 +3,13 @@ import { guestPages, extras, guestLabels, type GuestPage } from '@hotelqr/contra
 import { ownerApi } from '../api.js';
 import './booking-inventory.css';
 const labels: Record<string, string> = {
+  dates: 'Allow departure changes',
+  moves: 'Allow room transfers and category changes',
+  occupants: 'Allow party size changes',
+  requests: 'Allow special request references',
+  consent: 'Require guest acceptance evidence for every change',
+  threshold: 'Independent approval from absolute price change (₦, zero means every request)',
+  approveMoves: 'Require independent approval for every transfer',
   reprints: 'Maximum additional copies per stay (0–20)',
   requiresCard: 'Require a registration card before key instructions',
   depositPercent: 'Minimum verified deposit (% of agreed stay, 1–100)',

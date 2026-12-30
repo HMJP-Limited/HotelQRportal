@@ -1,3 +1,4 @@
+import { residence, changeInput } from './residence.js';
 import { stayDocuments, documentInput } from './stay-documents.js';
 import { admissionDesk, admissionInput } from './admission-desk.js';
 import { register, registerAction, registerConfig, configAction } from './guest-register.js';
@@ -265,7 +266,7 @@ export async function receptionDesk(tx: Tx, user: StaffUserData, input: z.infer<
  when b.state='Held' and b.expires<=${now} then 'Expired' else b.state end as state,
  case when ${guestAccess} and length(b.contact_ref)>=6 then '•••'||right(b.contact_ref,3) end as guest
  from hotel_bookings b join rooms r on r.id=b.room and r."propertyId"=b.property_id
- left join room_stays s on s.id=b.id and s."roomId"=r.id where b.property_id=${p} and (${!input.queue} or b.id=${selected}::text)
+ left join desk_current_segments s on s.id=b.id and s."roomId"=r.id where b.property_id=${p} and (${!input.queue} or b.id=${selected}::text)
  ), ranked as (
  select *,case when ${q}<>'' then strpos(lower(reference),${q})>0 or strpos(lower(number),${q})>0 or coalesce(lower(guest)=${q} or lower(right(guest,3))=${q},false)
  when ${input.tab}='Today' then (arrival<=${today} and departure>=${today}) or state='In house'
@@ -341,6 +342,25 @@ export class ReceptionWorkspaceController {
           message: 'Verify your identity to access protected registration controls.',
         },
       });
+  }
+  @Post('staff/reception/residence/:propertyId')
+  @Header('Cache-Control', 'private, no-store')
+  residenceChange(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(changeInput)) input: z.infer<typeof changeInput>,
+    @Headers('x-step-up-token') step?: string,
+  ) {
+    if (input.op === 'review') this.verifyRegister(step, user.id);
+    return this.db.$transaction(
+      async (tx) => {
+        await lock(tx, p);
+        const r = (await access(tx, user)).get(p);
+        permit(r?.manage && (await setting(tx, p)).layout);
+        return residence(await context(tx, p, user), r, input);
+      },
+      { timeout: 15000 },
+    );
   }
   @Post('staff/reception/stay-documents/:propertyId')
   @Header('Cache-Control', 'private, no-store')

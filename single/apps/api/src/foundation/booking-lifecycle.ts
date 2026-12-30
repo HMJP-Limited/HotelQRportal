@@ -42,7 +42,7 @@ export async function bookings(c: Ctx) {
            when b.state='Held' and b.expires<=statement_timestamp() then 'Expired'
            else b.state end as state
     from hotel_bookings b
-    left join room_stays s on s.id=b.id and s."roomId"=b.room
+    left join desk_current_segments s on s.id=b.id and s."roomId"=b.room
     left join hotel_evidence e on e.property_id=b.property_id and e.id=b.id and e.operation='Hold'
     left join users u on u.id=coalesce(b.responsible,e.actor)
     where b.property_id=${c.p} order by b.arrival desc,b.reference`;
@@ -215,7 +215,7 @@ export async function releaseBooking(c: Ctx, k: string, v: Data, b: Booking) {
     await tx.$executeRaw`update hotel_bookings set state=${state},expires=null,responsible=${c.who},revision=revision+1
     where property_id=${p} and id=${b.id} and revision=${b.revision} and state=${b.state} and deposit=0
     and (state<>'Held' or expires>statement_timestamp())
-    and not exists(select 1 from room_stays where id=${b.id} and "roomId"=${b.room})`,
+    and not exists(select 1 from desk_current_segments where id=${b.id} and "roomId"=${b.room})`,
   );
   await tx.$executeRaw`delete from hotel_nights where booking=${b.id} and property_id=${p}`;
   return { booking: b.id, before: b.state, after: state };

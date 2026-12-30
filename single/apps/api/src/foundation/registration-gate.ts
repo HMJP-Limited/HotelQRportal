@@ -3,6 +3,16 @@ import { extras } from '@hotelqr/contracts';
 import { lookup, requireThat, type Ctx } from './model.js';
 const code = z.string().trim().min(1).max(60);
 export const defaults = {
+  residence: {
+    enabled: false,
+    dates: false,
+    moves: false,
+    occupants: false,
+    requests: false,
+    consent: true,
+    threshold: 0,
+    approveMoves: true,
+  },
   'stay-cards': { enabled: false, reprints: 0 },
   'room-keys': { enabled: false, reprints: 0, requiresCard: true },
   arrival: {
@@ -28,6 +38,16 @@ export const defaults = {
   'authority-requests': { copies: false, recipients: [] as string[] },
 };
 export const policies = {
+  residence: z.strictObject({
+    enabled: z.boolean(),
+    dates: z.boolean(),
+    moves: z.boolean(),
+    occupants: z.boolean(),
+    requests: z.boolean(),
+    consent: z.boolean(),
+    threshold: z.number().int().min(0).max(21474836),
+    approveMoves: z.boolean(),
+  }),
   'stay-cards': z.strictObject({ enabled: z.boolean(), reprints: z.number().int().min(0).max(20) }),
   'room-keys': z.strictObject({
     enabled: z.boolean(),

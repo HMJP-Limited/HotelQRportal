@@ -472,6 +472,40 @@ test('issues a minimal stay document and requests a controlled duplicate', async
       },
     });
   });
+  await page.route('**/staff/reception/residence/*', (r) => {
+    const x = r.request().postDataJSON();
+    expect(x.booking).toBe(booking);
+    if (x.op === 'list') return r.fulfill({ json: { edit: true, history: [], companions: [] } });
+    expect(x.room).toBe('204');
+    if (x.op === 'preview')
+      return r.fulfill({
+        json: {
+          summary: '102 → 204 · NGN 10000 → 12000',
+          token: 'STALE',
+          approval: true,
+          consent: true,
+        },
+      });
+    expect(x.consent).toBe('ACK-1');
+    expect(x.token).toBe('STALE');
+    return r.fulfill({ json: { state: 'Pending' } });
+  });
+  await page.goto('/reception');
+  const change = page.getByRole('region', { name: 'Changes in residence' });
+  await change.getByText('Change stay · CASE-1').click();
+  await change.getByLabel('Destination room number').fill('204');
+  await change.getByText('Preview stay change').click();
+  await expect(change.getByText('Record guest acceptance and preview again.')).toBeVisible();
+  await change.getByLabel('Guest acceptance reference').fill('ACK-1');
+  await expect(change.getByText('102 → 204', { exact: false })).toHaveCount(0);
+  await change.getByText('Preview stay change').click();
+  await expect(change.getByText('Send for independent approval')).toBeVisible();
+  if (process.env.RECEPTION_SHOTS)
+    await change.screenshot({
+      path: process.env.RECEPTION_SHOTS + '/change-' + test.info().project.name + '.png',
+    });
+  await change.getByText('Send for independent approval').click();
+  await expect(change.getByText('Pending', { exact: true })).toBeVisible();
   await page.goto('/reception');
   const desk = page.getByRole('region', { name: 'Stay documents' });
   await expect(page.getByText('Check admission · CASE-1')).toHaveCount(0);

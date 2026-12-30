@@ -172,7 +172,7 @@ async function rooms(tx: Tx, p: string) {
  exists(select 1 from booking_restrictions m where m.room=v.room and m.cleared is null and m.starts<=v.today) as restricted,
  exists(select 1 from hotel_bookings b where b.property_id=v.property_id and b.room=v.room and b.departure>v.today
    and (b.state='Confirmed' or (b.state='Held' and b.expires>statement_timestamp()))
-   and not exists(select 1 from room_stays s where s.id=b.id and s."roomId"=b.room and s."checkedOutAt" is not null)) as promised
+   and not exists(select 1 from desk_current_segments s where s.id=b.id and s."roomId"=b.room and s."checkedOutAt" is not null)) as promised
  from booking_room_status v join properties p on p.id=v.property_id left join hotel_controls t on t.property_id=v.property_id and t.kind='RoomType' and t.code=v.room
  where v.property_id=${p} order by v.number`;
 }
@@ -435,7 +435,7 @@ export async function inventoryAction(tx: Tx, p: string, user: StaffUserData, in
       >`select 1 from hotel_bookings b where b.room=${r.id} and b.property_id=${p}
        and (b.state='Confirmed' or (b.state='Held' and b.expires>statement_timestamp()))
        and b.departure+${r.checkout}::time>${input.starts}::date and (${input.ends}::date is null or b.arrival<${input.ends}::date)
-       and not exists(select 1 from room_stays s where s.id=b.id and s."checkedOutAt" is not null) limit 1`;
+       and not exists(select 1 from desk_current_segments s where s.id=b.id and s."checkedOutAt" is not null) limit 1`;
       requireThat(!conflict, 'This repair would displace a reservation.');
       await tx.$executeRaw`insert into booking_restrictions(id,property_id,room,starts,ends,reason,work_version)
        values(${randomUUID()},${p},${r.id},${input.starts}::date,${input.ends}::date,${input.reason},${r.workVersion})`;

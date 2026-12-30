@@ -245,7 +245,7 @@ export async function register(
   const rows = await tx.$queryRaw<
     Row[]
   >`select * from guest_register where property_id=${p} and booking=${b.id} order by recorded,id`;
-  const count = rows.filter((a) => ['Lead', 'Companion'].includes(a.role)).length;
+  const count = rows.filter((a) => ['Lead', 'Companion'].includes(a.role) && !a.departed).length;
   const expected = b.partySize ?? count;
   const decode = (row: { sealed: string }) => JSON.parse(crypto.decrypt(row.sealed)) as Details;
   const mask = (row: { sealed: string }) => decode(row).fields.name?.slice(0, 1) + '•••';
@@ -375,6 +375,10 @@ export async function register(
           'Recheck approved room capacity and maintenance.',
         );
         if (x.op === 'overnight') {
+          requireThat(
+            !rule(c, 'residence').enabled || count < (b.partySize ?? 0),
+            'Approve the new party size first.',
+          );
           permit(can('overnight') && visitors.overnight);
           requireThat(
             entry?.role === 'Visitor' &&
@@ -429,7 +433,10 @@ export async function register(
     if (entry) {
       await tx.$executeRaw`update guest_register set role=${role},sealed=${sealed},version=${version},registration_version=${revision},name_key=${index('name', fields.name)},phone_key=${index('phone', fields.phone)},address_key=${index('address', fields.address)},passport_key=${index('passport', fields.passport)},charge_digest=${charge},guest_id=${guest},candidates=${candidates}::text[],arrived=case when ${x.op === 'overnight'} then now() else arrived end,retain_until=greatest(retain_until,now()+${days}::int*interval '1 day') where property_id=${p} and id=${id}`;
       if (role === 'Lead' && b.state === 'In house')
-        await tx.roomStay.update({ where: { id: b.id }, data: { guestNameDigest: charge } });
+        await tx.roomStay.updateMany({
+          where: { OR: [{ id: b.id }, { folioGroupId: b.id }], checkedOutAt: null },
+          data: { guestNameDigest: charge },
+        });
     } else {
       await tx.$executeRaw`insert into guest_register(property_id,id,booking,guest_id,room,role,registration_version,sealed,name_key,address_key,phone_key,passport_key,charge_digest,candidates,creator,retain_until,arrived)
  values(${p},${id},${b.id},${guest},${b.room},${role},${revision},${sealed},${index('name', fields.name)},${index('address', fields.address)},${index('phone', fields.phone)},${index('passport', fields.passport)},${charge},${candidates}::text[],${who},now()+${days}::int*interval '1 day',case when ${b.state === 'In house'} then now() end)`;

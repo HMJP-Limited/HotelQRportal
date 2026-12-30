@@ -1198,3 +1198,151 @@ it('does not create a header after failed conversion and does not print a key fo
     }),
   ).rejects.toThrow();
 });
+
+import { changeInput } from './residence.js';
+import { deskFolios } from '../foundation/desk.js';
+async function changing(threshold = 500000) {
+  const f = await admissionFixture();
+  const { p, owner, booking, desk, register, admit, run, preview, policy } = f;
+  await register();
+  await run(admit((await preview()).options[0]));
+  await policy('residence', {
+    enabled: true,
+    dates: true,
+    moves: true,
+    requests: true,
+    occupants: true,
+    consent: true,
+    threshold,
+    approveMoves: false,
+  });
+  const alt = (await db.room.create({ data: { propertyId: p, number: '002' } })).id;
+  await db.$executeRaw`insert into booking_inventory(property_id,room,legacy_id,category,capacity,verified_by,approved_by)values(${p},${alt},'102','DBL',2,${desk.id},${owner.id})`;
+  await db.$executeRaw`insert into hotel_controls(property_id,id,kind,code,data,author) values(${p},${uuid()},'RoomType',${alt},'{"type":"DBL","capacity":"2"}',${owner.id})`;
+  await db.$executeRaw`insert into hotel_room_work(property_id,room,worker,state,version) values(${p},${alt},${desk.id},'Released',2)`;
+  await db.$executeRaw`update hotel_controls set data='{"type":"DBL","nightly":"123.00"}' where property_id=${p} and kind='Rate'`;
+  const call = async (body: object, user = owner, step = 'verified') =>
+    registerDesk.residenceChange(user, p, changeInput.parse({ booking, ...body }), step);
+  const draft = async (body: object) => {
+    const fields = { consent: 'ACK-001', ...body };
+    const a = await call({ op: 'preview', ...fields });
+    if (!('token' in a)) throw Error('Missing preview');
+    return { op: 'submit', id: uuid(), token: a.token, ...fields };
+  };
+  return {
+    ...f,
+    call,
+    draft,
+    alt,
+    day: (n: number) => new Date(Date.now() + 3600000 + 86400000 * n).toISOString().slice(0, 10),
+  };
+}
+it('refuses a conflicting extension, missing consent, denied staff and over-capacity occupants', async () => {
+  const { p, booking, desk, call, draft, day } = await changing();
+  await expect(call({ op: 'list' }, desk)).rejects.toThrow();
+  await expect(draft({ party: 3 })).rejects.toThrow();
+  await expect(call(await draft({ request: 'COT-1', consent: undefined }))).rejects.toThrow();
+  const x = await draft({ departure: day(3) });
+  await db.$executeRaw`insert into hotel_bookings(property_id,id,room,reference,arrival,departure,plan,nightly,state) select property_id,${uuid()},room,'NEXT',departure,departure+2,plan,nightly,'Confirmed' from hotel_bookings where id=${booking}`;
+  await expect(call(x)).rejects.toThrow();
+  expect(
+    await db.$queryRaw`select night from hotel_nights where property_id=${p} and booking=${booking}`,
+  ).toHaveLength(2);
+});
+it('rechecks destination release and replays one move with cleaning and a late restaurant posting', async () => {
+  const { p, booking, room, alt, call, draft } = await changing();
+  const x = await draft({ room: '002' });
+  await db.$executeRaw`update hotel_room_work set state='Rework',version=version+1 where room=${alt}`;
+  await expect(call(x)).rejects.toThrow();
+  await db.$executeRaw`update hotel_room_work set state='Released',version=version+1 where room=${alt}`;
+  await expect(call(x)).rejects.toThrow();
+  const outlet = await db.outlet.create({
+    data: { propertyId: p, nameI18n: { en: 'Terrace' }, type: 'restaurant' },
+  });
+  const bill = await db.order.create({
+    data: {
+      propertyId: p,
+      outletId: outlet.id,
+      number: uuid(),
+      roomId: room,
+      roomStayId: booking,
+      paymentMethod: 'room_charge',
+      status: 'completed',
+      subtotalMinor: 2500,
+      totalMinor: 2500,
+      taxMinor: 0,
+      serviceChargeMinor: 0,
+    },
+  });
+  const y = await draft({ room: '002' });
+  await Promise.all([call(y), call(y)]);
+  await expect(call({ ...y, room: '003' })).rejects.toThrow();
+  expect(await db.roomStay.count({ where: { folioGroupId: booking } })).toBe(1);
+  expect(await db.$queryRaw`select state from hotel_room_work where room=${room}`).toEqual([
+    { state: 'Rework' },
+  ]);
+  expect(await db.$queryRaw`select room from hotel_nights where booking=${booking}`).toEqual([
+    { room: alt },
+    { room: alt },
+  ]);
+  const folios = () => db.$transaction((tx) => deskFolios({ tx, p, currency: 'NGN' }));
+  expect((await folios())[0].blocked).toBe(true);
+  await db.pmsPosting.create({
+    data: {
+      orderId: bill.id,
+      pmsVendor: 'local_ledger',
+      pmsFolioRef: 'RES-001',
+      amountMinor: 2500,
+      status: 'posted',
+      idempotencyKey: uuid(),
+    },
+  });
+  expect(await folios()).toMatchObject([{ id: booking, room: alt, blocked: false, due: 2500 }]);
+  expect(await call(await draft({ request: 'COT-2' }))).toMatchObject({ state: 'Applied' });
+});
+it('requires a separate authenticated reviewer and preserves the paid balance on extension and shortening', async () => {
+  const { call, draft, member, owner, day, booking } = await changing(0);
+  const x = await draft({ departure: day(3) });
+  expect(await call(x)).toMatchObject({ state: 'Pending' });
+  const other = await member('group_admin');
+  const review = { op: 'review', id: x.id, token: x.token, accept: true };
+  await expect(call(review, owner)).rejects.toThrow();
+  await expect(call(review, other, 'invalid')).rejects.toThrow();
+  await call(review, other);
+  const root = () => db.roomStay.findUniqueOrThrow({ where: { id: booking } });
+  expect((await root()).stayCharges).toMatchObject({ accommodation: 36900, paid: 24600 });
+  const y = await draft({ departure: day(2) });
+  await call(y);
+  await call({ ...review, id: y.id, token: y.token }, other);
+  expect((await root()).stayCharges).toMatchObject({ accommodation: 24600, paid: 24600 });
+  await expect(draft({ departure: day(1) })).rejects.toThrow();
+});
+it('keeps companion registration separate from a priced place and preserves a released record', async () => {
+  const { call, draft, send, add, fields, p, booking } = await changing();
+  const companion = {
+    ...add,
+    role: 'Companion',
+    fields: { ...fields, name: 'Synthetic Other', address: 'Another Street' },
+  };
+  await expect(send(companion)).rejects.toThrow();
+  await call(await draft({ party: 2 }));
+  const row = await send(companion);
+  await expect(draft({ party: 1 })).rejects.toThrow();
+  await call(await draft({ party: 1, release: row.id }));
+  expect(
+    await db.$queryRaw`select role,departed is null present from stay_occupants where property_id=${p} and stay=${booking} order by role`,
+  ).toEqual([
+    { role: 'Companion', present: false },
+    { role: 'Lead', present: true },
+  ]);
+});
+it('rejects stale approvals and supports a recorded independent rejection', async () => {
+  const { call, draft, member, booking } = await changing(0);
+  const change = await draft({ request: 'BED-1' });
+  await call(change);
+  const reviewer = await member('group_admin');
+  await db.$executeRaw`update hotel_bookings set revision=revision+1 where id=${booking}`;
+  const x = { op: 'review', token: change.token, id: change.id };
+  await expect(call({ ...x, accept: true }, reviewer)).rejects.toThrow();
+  expect(await call({ ...x, accept: false }, reviewer)).toEqual({ state: 'Rejected' });
+});

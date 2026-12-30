@@ -5,37 +5,48 @@ import { billPayments, dueOnBill } from '../finance/bill-balance.js';
 
 export async function deskFolios(c: Pick<Ctx, 'tx' | 'p' | 'currency'>, id?: string) {
   const { tx, p } = c;
-  const stays = await tx.roomStay.findMany({
+  const ids = id
+    ? [id]
+    : (
+        await tx.$queryRaw<
+          { id: string }[]
+        >`select s.id from desk_current_segments s join rooms r on r.id=s."roomId" where r."propertyId"=${p} and s."checkedOutAt" is null`
+      ).map((s) => s.id);
+  if (!ids.length) return [];
+  const parts = await tx.roomStay.findMany({
     where: {
-      id,
       source: 'desk_pilot',
       room: { propertyId: p },
-      ...(!id && { checkedOutAt: null }),
+      OR: [{ id: { in: ids } }, { folioGroupId: { in: ids } }],
     },
     include: { room: true },
   });
-  if (!stays.length) return [];
+  const roots = parts.filter((s) => !s.folioGroupId);
+  const segments = new Map(parts.map((s) => [s.id, s]));
   const bills = await tx.order.findMany({
     where: {
       propertyId: p,
       isSynthetic: false,
-      roomStayId: { in: stays.map((s) => s.id) },
+      roomStayId: { in: [...segments.keys()] },
       OR: [{ paymentMethod: 'room_charge' }, { pmsPostings: { some: {} } }],
     },
     include: { ...billPayments, pmsPostings: true },
     orderBy: { id: 'asc' },
   });
-  return stays.map((s) => {
+  return roots.flatMap((s) => {
+    const active = parts.find((t) => t.folioGroupId === s.id && !t.checkedOutAt) ?? s;
+    if (!id && active.checkedOutAt) return [];
+
     const base = stayStatement.parse(s.stayCharges);
     const charges = bills
-      .filter((b) => b.roomStayId === s.id)
+      .filter((b) => b.roomStayId === s.id || segments.get(b.roomStayId!)?.folioGroupId === s.id)
       .map((b) => {
         const posted = b.pmsPostings.filter((x) => x.status === 'posted');
         const value = posted.reduce((n, x) => n + x.amountMinor, 0);
         const cancelled = ['cancelled', 'voided', 'expired'].includes(b.status);
         const hold =
           b.currency !== base.currency ||
-          b.roomId !== s.roomId ||
+          b.roomId !== segments.get(b.roomStayId!)?.roomId ||
           b.pmsPostings.some((t) => !['posted', 'reversed', 'cancelled'].includes(t.status)) ||
           posted.some((t) => t.pmsFolioRef !== s.folioRef) ||
           (cancelled
@@ -48,20 +59,21 @@ export async function deskFolios(c: Pick<Ctx, 'tx' | 'p' | 'currency'>, id?: str
     return {
       id: s.id,
       reference: s.folioRef,
-      number: s.room.number,
-      room: s.roomId,
+      segment: active.id,
+      number: active.room.number,
+      room: active.roomId,
       base,
       charges,
       total,
       due: total - base.paid,
-      blocked: base.currency !== c.currency || charges.some((b) => b.hold) || !!s.checkedOutAt,
+      blocked: base.currency !== c.currency || charges.some((b) => b.hold) || !!active.checkedOutAt,
     };
   });
 }
 export async function depart(c: Ctx, v: Data, deposit: number, room: string) {
   const { tx, p } = c;
   await tx.$queryRaw`select id from rooms where id=${room} and "propertyId"=${p} for update`;
-  await tx.$queryRaw`select id from room_stays where id=${v.booking} for update`;
+  await tx.$queryRaw`select id from room_stays where coalesce("folioGroupId",id)=${v.booking} order by id for update`;
   const [f] = await deskFolios(c, v.booking);
   requireThat(
     f &&
@@ -87,10 +99,12 @@ export async function depart(c: Ctx, v: Data, deposit: number, room: string) {
   await post('/payment', v.account, 'Room receivables', f.due);
   await tx.$executeRaw`update guest_register set departed=now(),role=case when role='Visitor' then 'Exited' else role end where property_id=${p} and booking=${v.booking} and departed is null`;
   await tx.roomStay.update({
+    where: { id: f.segment },
+    data: { checkedOutAt: new Date(), canCharge: false },
+  });
+  await tx.roomStay.update({
     where: { id: v.booking },
     data: {
-      checkedOutAt: new Date(),
-      canCharge: false,
       stayCharges: { ...f.base, paid: f.total, revision: f.base.revision + 1 },
     },
   });
@@ -114,7 +128,7 @@ export async function night(c: Ctx, day: string) {
     );
   const open = await tx.$queryRaw<
     { reference: string }[]
-  >`select b.reference from hotel_bookings b left join room_stays s on s.id=b.id and s."roomId"=b.room where b.property_id=${p} and b.state='Confirmed' and b.arrival<=${day}::date and (s.id is null or (b.departure<=${day}::date and s."checkedOutAt" is null)) order by b.id`;
+  >`select b.reference from hotel_bookings b left join desk_current_segments s on s.id=b.id and s."roomId"=b.room where b.property_id=${p} and b.state='Confirmed' and b.arrival<=${day}::date and (s.id is null or (b.departure<=${day}::date and s."checkedOutAt" is null)) order by b.id`;
   const key = createHash('sha256')
     .update(JSON.stringify([rows, open]))
     .digest('hex');
