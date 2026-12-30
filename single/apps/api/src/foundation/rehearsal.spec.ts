@@ -18,3 +18,41 @@ it.each(['Success', 'Failed', 'Reversed', 'Corrected', 'Partial'])(
     ).toBe(true);
   },
 );
+import { premiums } from './rota.js';
+import { journalControl, readiness } from './workforce-readiness.js';
+it('prorates weekend breaks and pays only one split premium per day', () => {
+  const rows = [
+    {
+      kind: 'DutyPay',
+      id: 'r',
+      fields: { outlet: 'A', start: '2026-05-01', weekendRate: '600', value: '500', minutes: '60' },
+    },
+    ...['17', '09', '13'].map((t) => ({
+      kind: 'Time',
+      id: t,
+      fields: {
+        arrival: '2026-05-02T' + t + ':00',
+        departure: '2026-05-02T' + (+t + 2) + ':00',
+        breakMinutes: '30',
+        employee: 'e',
+        outlet: 'A',
+      },
+    })),
+  ];
+  expect(premiums(rows, 'e', '2026-05')).toMatchObject({ weekendPay: 270000, splitPay: 50000 });
+  expect(premiums(rows, 'other', '2026-05').splitPay).toBe(0);
+});
+it('flags unmapped, unbalanced and incomplete files', () => {
+  const line = { employee: 'e', details: { net: '100', employerCost: '200' } };
+  const run = { id: 'r', kind: 'Run', fields: { period: '2026-01' }, lines: [line] };
+  expect(journalControl([], [run])[0].check).toBe('Investigate imbalance');
+  line.details.net = '200';
+  expect(journalControl([], [run])[0].check).toBe('Review accounts');
+  expect(
+    readiness(
+      [{ id: 'e', kind: 'Employee', fields: { number: '1', legalName: 'Demo' } }],
+      [],
+      '2026-02-01',
+    )[0].coverage,
+  ).toBe('0%');
+});

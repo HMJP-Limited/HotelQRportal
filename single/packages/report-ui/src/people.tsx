@@ -612,6 +612,7 @@ export function People({
       wait(false);
     }
   }
+  const tour=['Employee','FileReview','InterviewRating','DutyPay','ClockModel','PayMapping','ReturnReview','Acceptance'].map(k=>(state?.forms??[]).find(f=>f.kind===k)).filter((f):f is Form=>!!f)
   const records = state?.records ?? [],
     forms = state?.forms ?? [];
   const pending = records.filter((r) => r.canReview);
@@ -720,6 +721,12 @@ export function People({
             ))}
           </nav>
           {(area==='Overview'||area==='QR Admin') && state.controls && <WorkforceChecks checks={state.controls} open={(a,title)=>{choose(a);editForm('');search('');view('');notify(''); requestAnimationFrame(()=>document.getElementById('check-'+title)?.focus());}}/>}
+          {!!tour.length&&(area==='Overview'||area==='QR Admin')&&<details className="pp-batch"><summary>Guided practice · {tour.length} available tasks</summary>
+          <p>Open a task to inspect the fields. Use the simulators for practice. Submitting a form creates a real request.</p>
+          {tour.map(f=><p key={f.kind}><button type="button" onClick={()=>{choose(f.area); editForm(f.kind);setSubject('');requestAnimationFrame(()=>document.querySelector('.pp-fields')?.scrollIntoView({block:'center'}))}}>{f.title}</button> {f.description}</p>)}
+          </details>}
+          {area==='QR Admin'&&state.sheets?.filter(s=>s.title==='Acceptance and recovery').map(s=>{const checks=state.sheets?.filter(x=>x===s||x.rows.some(r=>r.progress&&r.step)).flatMap(x=>x.rows.map(r=>({control:r.test||r.step,owner:r.owner,status:r.next,expires:r.expires||r.renew})))??[]
+          return <div key={s.title} className="pp-preview"><strong>{checks.filter(x=>x.status==='Complete').length} of {checks.length} readiness checks complete</strong> <button type="button" onClick={()=>sheetDownload('Workforce readiness',checks,'xlsx')}>Download readiness report</button></div>})}
           {(area === 'Overview' || area === 'QR Admin') && !!state.setup?.length && (
             <details open={!state.setup.some((s) => s.status === 'Complete')}>
               <summary>
