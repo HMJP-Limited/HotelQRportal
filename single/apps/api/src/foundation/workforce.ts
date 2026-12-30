@@ -1,3 +1,4 @@
+import { induction } from './workforce-operations.js';
 import { riskReview } from './workforce-controls.js';
 import { costBook } from './workforce-controls.js';
 import { followUp } from './workforce-controls.js';
@@ -303,6 +304,7 @@ export async function workforce(
     StaffLetter: 'Personnel files',
     BadgeStyle: 'Personnel files',
     HireLink: 'Personnel files',
+    JoinCheck: 'Personnel files',
     LetterDesign: 'Personnel files',
     ExitStep: 'Personnel files',
     ContactRecord: 'Personnel files',
@@ -1178,6 +1180,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (hr && enabled('Personnel files'))
+      sheets.push({
+        area: 'People',
+        title: 'Onboarding progress and renewals',
+        rows: induction(rows, hotel.today),
+      });
 
     if (desk)
       sheets.push({
@@ -2964,6 +2972,13 @@ export async function workforce(
       'Unknown employee',
     );
   if (k === 'Incident') unique('reference');
+  if (k === 'JoinCheck') {
+    unique('reference');
+    requireThat(
+      v.milestoneStatus !== 'Completed' || v.verifiedThrough >= hotel.today,
+      'Renew expired evidence',
+    );
+  }
   if (k === 'HireLink') {
     unique('candidateCode');
     unique('employee');

@@ -1562,3 +1562,13 @@ form(
   'employee period day reference',
   'Confirm the exit worksheet matches the reconciled final monthly net, cleared bank evidence and approved HR clearance. This records sign-off only. Never pay the worksheet separately.',
 );
+import { checkpoints } from './workforce-operations.js';
+choices.joinStep = checkpoints;
+form(
+  'JoinCheck',
+  'Onboarding verification',
+  'People',
+  'hr',
+  'employee joinStep milestoneStatus owner deadline verifiedThrough reference',
+  'Work through each stage. Check supporting files before completion. Reference the protected evidence and enter the next verification date. Waivers remain visible as gaps.',
+);
