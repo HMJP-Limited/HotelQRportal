@@ -1,3 +1,4 @@
+import { rates } from './workforce-audit.js';
 import { linkExceptions } from './workforce-audit.js';
 import {
   clockChecks,
@@ -1366,6 +1367,12 @@ export async function workforce(
         area: 'People',
         title: 'Staff imports · identity exceptions',
         rows: linkExceptions(all, staff),
+      });
+    if ((pay || review) && policy?.preview === 'Enabled')
+      sheets.push({
+        area: 'Payroll',
+        title: 'Current pay · contract and salary controls',
+        rows: rates(rows, hotel.today, policy),
       });
     if (hr && enabled('Personnel files'))
       sheets.push({

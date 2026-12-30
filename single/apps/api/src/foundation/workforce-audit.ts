@@ -29,3 +29,46 @@ export function linkExceptions(rows: Row[], staff: { id: string }[]): Data[] {
       : [];
   });
 }
+export function rates(rows: Entry[], day: string, policy: Data): Data[] {
+  const active = rows
+    .filter(({ fields: f }) => f.start <= day && (!f.end || day <= f.end))
+    .sort((a, b) => b.fields.start.localeCompare(a.fields.start));
+  return rows
+    .filter(
+      (x) =>
+        x.kind === 'Employee' &&
+        !rows.some((e) => e.kind === 'Exit' && e.fields.employee === x.id && e.fields.day <= day),
+    )
+    .map((x) => {
+      const get = (kind: string) =>
+        active.filter((y) => y.kind === kind && y.fields.employee === x.id);
+      const terms = get('Contract'),
+        overrides = get('Salary'),
+        assign = get('Assignment');
+      const grade = (assign[0] ?? terms[0])?.fields.grade;
+      const base = active.find((r) => r.kind === 'Grade' && r.fields.code === grade);
+      const salary = overrides[0] ?? base;
+      const value = salary
+        ? ['basic', 'housing', 'transport', 'other'].reduce(
+            (n, k) => n + amount(salary.fields[k] || '0'),
+            0,
+          )
+        : 0;
+      const flags = [
+        !terms.length && 'Missing contract',
+        terms.length > 1 && 'Overlapping contracts',
+        assign.length > 1 && 'Check assignments',
+        overrides.length > 1 && 'Review salary overrides',
+        !base && 'Missing grade',
+        value < amount(policy.minimum || '0') && 'Below minimum',
+        policy.end && policy.end < day && 'Renew policy',
+      ].filter(Boolean);
+      return {
+        number: x.fields.number,
+        grade: grade || '—',
+        source: overrides.length ? 'Override' : base ? 'Grade' : '—',
+        monthly: money(value),
+        next: flags.join(' · ') || 'Check statutory elections',
+      };
+    });
+}
