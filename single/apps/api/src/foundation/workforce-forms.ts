@@ -702,7 +702,7 @@ form(
   'Settlement',
   'treasury',
   'run day providerLines reference',
-  'Paste one line per positive net payee with no header. Enter staff number, cleared amount and original payment reference separated by commas. Exclude bank account details.',
+  'For partial or combined payments use CSV or tabs with Staff, Amount, Reference, Transaction ID in any order. Use unique transaction IDs. Join combined staff numbers and matching references with +. Alternatively paste one line per positive net payee with no header. Enter staff number, cleared amount and original payment reference separated by commas. Exclude bank account details.',
 );
 form(
   'Remittance',

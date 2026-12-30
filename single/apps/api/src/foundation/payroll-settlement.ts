@@ -91,24 +91,62 @@ export function position(run: Row, rows: Row[]) {
 }
 type Position = ReturnType<typeof position>;
 export function matchStatement(payees: Position['payees'], text: string) {
-  const expected = new Map(payees.map((x) => [x.number, x]));
-  for (const row of text.trim().split(/\r?\n/)) {
-    const [number, net, ref] =
-      row
-        .match(/^([^,]+),([^,]+),(.+)$/)
-        ?.slice(1)
-        .map((x) => x.trim()) ?? [];
-    const match = expected.get(number);
+  const rows = text.trim().split(/\r?\n/);
+  const separator = rows[0].includes('\t') ? '\t' : ',';
+  const split = (s: string) => s.split(separator).map((x) => x.trim());
+  const headings = split(rows[0]).map((x) => x.toLowerCase());
+  const extended = headings.includes('transaction id');
+  if (extended) {
     requireThat(
-      match &&
-        match.status === 'Cleared' &&
-        ref === match.reference &&
-        amount(net) === amount(match.net),
-      'Check staff number, cleared amount and original reference. Each payee must occur once.',
+      headings.length === 4 &&
+        ['staff', 'amount', 'reference', 'transaction id'].every((x) => headings.includes(x)),
+      'Expected Staff, Amount, Reference, Transaction ID',
     );
-    expected.delete(number);
+    rows.shift();
   }
-  requireThat(!expected.size, 'Missing payee in bank statement');
+  const byStaff = new Map(payees.map((x) => [x.number, x]));
+  const sums = new Map<string, number>(),
+    seen = new Set<string>();
+  for (const row of rows) {
+    const cells = split(row);
+    requireThat(
+      cells.length === (extended ? 4 : 3) && cells.every(Boolean),
+      'Check bank statement columns',
+    );
+    const [staff, net, ref, id] = extended
+      ? ['staff', 'amount', 'reference', 'transaction id'].map((h) => cells[headings.indexOf(h)])
+      : cells;
+    const numbers = extended ? staff.split('+') : [staff],
+      refs = extended ? ref.split('+') : [ref];
+    requireThat(
+      numbers.length === refs.length && new Set(numbers).size === numbers.length,
+      'List one reference for each combined payee',
+    );
+    const transaction = extended ? id : staff;
+    requireThat(!seen.has(transaction) && amount(net) > 0, 'Duplicate or empty bank entry');
+    seen.add(transaction);
+    let expected = 0;
+    numbers.forEach((number, i) => {
+      const person = byStaff.get(number);
+      requireThat(
+        person && person.status === 'Cleared' && refs[i] === person.reference,
+        'Check staff number, cleared amount and original reference. Each payee must occur once.',
+      );
+      expected += amount(person.net);
+      const applied =
+        (sums.get(number) ?? 0) + (numbers.length === 1 ? amount(net) : amount(person.net));
+      requireThat(applied <= amount(person.net), 'Statement exceeds approved net');
+      sums.set(number, applied);
+    });
+    requireThat(
+      numbers.length === 1 || expected === amount(net),
+      'Combined debit must equal the selected payments',
+    );
+  }
+  requireThat(
+    payees.every((x) => sums.get(x.number) === amount(x.net)),
+    'Missing payee in bank statement or partial amount outstanding',
+  );
 }
 export function checkSettlement(
   k: string,

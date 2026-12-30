@@ -33,3 +33,19 @@ it('credits only matched receipts in the same period', () => {
     cycleRegister([item, receipt, { ...item, fields: { ...fields, reference: 's' } }])[0],
   ).toMatchObject({ cycles: '2', credited: '12.34', unconfirmed: '12.34' });
 });
+import { matchStatement } from './payroll-settlement.js';
+it('matches bank splits and batches once, rejecting duplicates and underpayment', () => {
+  const payees = ['A', 'B'].map((number) => ({
+    number,
+    net: '10.00',
+    status: 'Cleared',
+    reference: 'r' + number,
+  }));
+  const h = 'Amount,Reference,Staff,Transaction ID\n';
+  const text = h + '7,rA,A,1\n3,rA,A,2\n10,rB,B,3';
+  matchStatement(payees, text);
+  matchStatement(payees, (h + '20,rA+rB,A+B,1').replaceAll(',', '\t'));
+  expect(() => matchStatement(payees, text.replace('B,3', 'B,2'))).toThrow();
+  expect(() => matchStatement(payees, text.replace('7,', '6,'))).toThrow();
+  expect(() => matchStatement(payees, h + '20,rA+rA,A+A,1')).toThrow();
+});
