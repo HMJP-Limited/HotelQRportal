@@ -1,3 +1,12 @@
+import { monthlyReadiness } from './workforce-operations.js';
+import { payAnomalies } from './workforce-operations.js';
+import { filingActions } from './workforce-operations.js';
+import { departmentBudget } from './workforce-operations.js';
+import { teamProductivity } from './workforce-operations.js';
+import { myChanges } from './workforce-operations.js';
+import { parallelLedger } from './workforce-operations.js';
+import { forecastDemand } from './workforce-operations.js';
+import { induction } from './workforce-operations.js';
 import { riskReview } from './workforce-controls.js';
 import { costBook } from './workforce-controls.js';
 import { followUp } from './workforce-controls.js';
@@ -69,11 +78,15 @@ type RecordRow = Entry & {
 };
 type Stored = Omit<RecordRow, 'fields' | 'reason'> & { sealed: string; reason: string | null };
 const gates: Data = {
+  CloseTrial: 'preview',
+  ParallelLedger: 'preview',
+  CostCentre: 'preview',
   Recurring: 'preview',
   StopRecurring: 'preview',
   WorkRate: 'preview',
   PayReview: 'preview',
   Availability: 'timekeeping',
+  RestRule: 'timekeeping',
   PublishDuty: 'timekeeping',
   ClockRule: 'timekeeping',
   ...Object.fromEntries(rosterKinds.map((k) => [k, 'timekeeping'])),
@@ -298,11 +311,15 @@ export async function workforce(
     SalesBonus: 'Hospitality',
     TeamPool: 'Hospitality',
     LabourPlan: 'Executive intelligence',
+    CloseTrial: 'Executive intelligence',
+    CostCentre: 'Executive intelligence',
+    RestRule: 'Roster planner',
     Personnel: 'Personnel files',
     CandidateStage: 'Personnel files',
     StaffLetter: 'Personnel files',
     BadgeStyle: 'Personnel files',
     HireLink: 'Personnel files',
+    JoinCheck: 'Personnel files',
     LetterDesign: 'Personnel files',
     ExitStep: 'Personnel files',
     ContactRecord: 'Personnel files',
@@ -319,6 +336,7 @@ export async function workforce(
     ServiceLog: 'Hospitality',
   };
   const allowed = (k: string) =>
+    (k !== 'PayInquiry' || (desk && review)) &&
     enabled(modules[k]) &&
     Object.hasOwn(forms, k) &&
     (rights[forms[k].duty] || (!!scoped[k] && grant(scoped[k]))) &&
@@ -336,6 +354,7 @@ export async function workforce(
   const teamScope = (v: Data) => hr || team.some((x) => x.id === v.employee);
   const canSee = (r: RecordRow) => {
     const k = r.kind;
+    if (k === 'PayInquiry') return review && desk;
     if (k === 'FilingStage') return pay || review;
     if (k === 'Rehearsal') return review || treasury;
     if (settlementKinds.includes(k)) return review || (treasury && k !== 'PayrollClose');
@@ -351,6 +370,9 @@ export async function workforce(
     if (
       [
         'LabourPlan',
+        'CloseTrial',
+        'ParallelLedger',
+        'CostCentre',
         'TeamPool',
         'CyclePay',
         'CycleReceipt',
@@ -399,6 +421,9 @@ export async function workforce(
     if (
       [
         'LabourPlan',
+        'CloseTrial',
+        'ParallelLedger',
+        'CostCentre',
         'TeamPool',
         'CyclePay',
         'CycleReceipt',
@@ -1178,6 +1203,60 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if ((pay || review) && enabled('Executive intelligence') && policy?.preview === 'Enabled')
+      sheets.push({
+        area: 'Payroll',
+        title: 'Month-end staffing · estimate using up to three prior registers',
+        rows: monthlyReadiness(rows, reconciled, hotel.today.slice(0, 7)),
+      });
+    if (desk && review)
+      sheets.push({
+        area: 'Settlement',
+        title: 'Payroll exceptions · independent review',
+        rows: payAnomalies(rows),
+      });
+    if (pay || review)
+      sheets.push({
+        area: 'Compliance',
+        title: 'Filing escalation and evidence queue',
+        rows: filingActions(rows, hotel.today),
+      });
+    if ((pay || review) && enabled('Executive intelligence') && policy?.preview === 'Enabled')
+      sheets.push({
+        area: 'Payroll',
+        title: 'Department variance · reconciled pay at staff file department',
+        rows: departmentBudget(rows, reconciled),
+      });
+    if (hr && enabled('Hospitality'))
+      sheets.push({
+        area: 'Hospitality',
+        title: 'Outlet productivity and peer comparison',
+        rows: teamProductivity(rows),
+      });
+    if (me && rights.self && enabled('My workspace'))
+      sheets.push({
+        area: 'Self service',
+        title: 'My salary and deduction changes',
+        rows: myChanges(personal()),
+      });
+    if ((pay || review) && policy?.preview === 'Enabled')
+      sheets.push({
+        area: 'Payroll',
+        title: 'Historical parallel register · system less independent',
+        rows: parallelLedger(rows),
+      });
+    if (hr && enabled('Roster planner') && policy?.timekeeping === 'Enabled')
+      sheets.push({
+        area: 'Roster',
+        title: 'Next week · four prior weekday staffing targets',
+        rows: forecastDemand(rows, hotel.today),
+      });
+    if (hr && enabled('Personnel files'))
+      sheets.push({
+        area: 'People',
+        title: 'Onboarding progress and renewals',
+        rows: induction(rows, hotel.today),
+      });
 
     if (desk)
       sheets.push({
@@ -2964,6 +3043,72 @@ export async function workforce(
       'Unknown employee',
     );
   if (k === 'Incident') unique('reference');
+  if (k === 'CloseTrial') {
+    unique('reference');
+    requireThat(
+      v.day <= hotel.today && v.milestoneStatus !== 'Waived',
+      'A rehearsal requires dated evidence',
+    );
+  }
+  if (k === 'PayInquiry') {
+    unique('reference');
+    requireThat(
+      desk &&
+        review &&
+        rows.some(
+          (r) =>
+            r.kind === 'Run' &&
+            r.fields.period === v.period &&
+            r.lines?.some((l) => l.employee === v.employee),
+        ),
+      'Select an approved payroll line',
+    );
+  }
+
+  if (k === 'CostCentre') {
+    unique('period', 'department');
+    requireThat(
+      employees.some((e) => e.fields.department === v.department),
+      'Use a registered department',
+    );
+  }
+
+  if (k === 'Request' && v.requestType === 'Payslip acknowledgement')
+    requireThat(
+      v.start.slice(0, 7) === v.end.slice(0, 7) &&
+        rows.some(
+          (r) =>
+            r.kind === 'Run' &&
+            r.fields.period === v.start.slice(0, 7) &&
+            r.lines?.some(
+              (l) =>
+                l.employee ===
+                employees.find((e) => e.fields.login === (target?.author ?? who))?.id,
+            ) &&
+            rows.some((t) => t.kind === 'Reconcile' && t.fields.run === r.id),
+        ),
+      'Choose the month of your reconciled payslip',
+    );
+  if (k === 'ParallelLedger') {
+    unique('reference');
+    requireThat(
+      amount(v.gross) ===
+        amount(v.net) + amount(v.paye) + amount(v.employeePension) + amount(v.otherDeductions) &&
+        amount(v.employerCost) >= amount(v.gross),
+      'Independent totals do not balance',
+    );
+  }
+  if (k === 'RestRule') {
+    unique('reference');
+    requireThat(Number.isInteger(+v.minutes) && +v.minutes <= 1440, 'Use 0 to 1440 minutes');
+  }
+  if (k === 'JoinCheck') {
+    unique('reference');
+    requireThat(
+      v.milestoneStatus !== 'Completed' || v.verifiedThrough >= hotel.today,
+      'Renew expired evidence',
+    );
+  }
   if (k === 'HireLink') {
     unique('candidateCode');
     unique('employee');

@@ -1562,3 +1562,61 @@ form(
   'employee period day reference',
   'Confirm the exit worksheet matches the reconciled final monthly net, cleared bank evidence and approved HR clearance. This records sign-off only. Never pay the worksheet separately.',
 );
+import { checkpoints } from './workforce-operations.js';
+choices.joinStep = checkpoints;
+form(
+  'JoinCheck',
+  'Onboarding verification',
+  'People',
+  'hr',
+  'employee joinStep milestoneStatus owner deadline verifiedThrough reference',
+  'Work through each stage. Check supporting files before completion. Reference the protected evidence and enter the next verification date. Waivers remain visible as gaps.',
+);
+form(
+  'RestRule',
+  'Minimum duty rest',
+  'Roster',
+  'hr',
+  'outlet minutes reference',
+  'Minimum gap before or after a duty, including split shifts. Applies to future proposals, cover and duty checks across outlets. Enter zero to retire this outlet rule.',
+);
+form(
+  'ParallelLedger',
+  'Historical parallel pay',
+  'Payroll',
+  'pay',
+  'employee period gross paye employeePension otherDeductions net employerCost reference',
+  'Enter independent payroll figures. Other deductions exclude PAYE and employee pension. This comparison never posts or pays. Use a new reference for corrections.',
+);
+choices.requestType.push(
+  'Payslip acknowledgement',
+  'Incentive dispute',
+  'Employment confirmation',
+  'Service charge enquiry',
+  'Private grievance follow-up',
+);
+form(
+  'CostCentre',
+  'Department cost plan',
+  'Payroll',
+  'pay',
+  'department period budget value reference',
+  'Use the staff file department exactly. Enter the total approved budget and non-payroll expenditure in Value. Compare with reconciled employer cost. No duplicate journal is posted.',
+);
+choices.finding = ['Investigating', 'Escalated', 'Cleared with evidence', 'Correction required'];
+form(
+  'PayInquiry',
+  'Payroll investigation',
+  'Settlement',
+  'review',
+  'employee period finding owner deadline reference',
+  'Use a restricted evidence reference only. Obtain independent review. A cleared alert remains in history and does not change payroll or transfer status.',
+);
+form(
+  'CloseTrial',
+  'Month-end rehearsal',
+  'Payroll',
+  'pay',
+  'period owner milestoneStatus day reference',
+  'Use synthetic records in a test property. Check payroll, reconciliation, provider rejection, duplicate prevention and backup recovery. Reference the signed test log for independent review. No live settlement or filing is performed.',
+);
