@@ -103,3 +103,15 @@ it('reconciles POS source ahead of manual value and detects residuals', () => {
   };
   expect(earnings([pool])[0].unallocated).toBe('0.01');
 });
+import { followUp } from './workforce-controls.js';
+
+it('reopens appealed cases without exposing other files', () => {
+  const fields = { employee: 'a', deadline: '2026-12-25', caseRef: 'c' };
+  const rows = [
+    r('CaseAction', { ...fields, state: 'Appeal' }),
+    r('CaseAction', { ...fields, state: 'Closed' }),
+    r('Incident', { ...fields, reference: 'c' }),
+  ];
+  expect(followUp(rows, today, true)[0].next).toBe('Escalate overdue');
+  expect(followUp(rows, today, false)).toEqual([]);
+});

@@ -1,3 +1,4 @@
+import { followUp } from './workforce-controls.js';
 import { earnings } from './workforce-controls.js';
 import { payBridge } from './workforce-controls.js';
 import { timeQueue } from './workforce-controls.js';
@@ -1175,6 +1176,19 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+
+    if (hr && policy?.training === 'Enabled')
+      sheets.push({
+        area: 'People',
+        title: 'Appraisal progress and deadlines',
+        rows: followUp(rows, hotel.today, false),
+      });
+    if (hr && policy?.cases === 'Enabled')
+      sheets.push({
+        area: 'People',
+        title: 'Restricted case deadlines and appeals',
+        rows: followUp(rows, hotel.today, true),
+      });
 
     if ((pay || review) && enabled('Hospitality') && policy?.servicePool === 'Enabled')
       sheets.push({
@@ -2910,6 +2924,7 @@ export async function workforce(
       employees.some((x) => x.id === v.employee),
       'Unknown employee',
     );
+  if (k === 'Incident') unique('reference');
   if (k === 'HireLink') {
     unique('candidateCode');
     unique('employee');

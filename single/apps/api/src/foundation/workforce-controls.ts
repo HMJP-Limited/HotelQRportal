@@ -210,3 +210,38 @@ export function earnings(rows: Ledger[]): Data[] {
       });
     });
 }
+
+export function followUp(rows: Entry[], today: string, discipline: boolean): Data[] {
+  return rows
+    .filter((r) => r.kind === (discipline ? 'Incident' : 'StaffAppraisal'))
+    .map(({ fields: f }) => {
+      const history = rows.filter(
+        (r) =>
+          r.fields.employee === f.employee &&
+          (discipline
+            ? r.kind === 'CaseAction' && r.fields.caseRef === f.reference
+            : r.kind === 'GoalCheck' && r.fields.period === f.period),
+      );
+      const latest = history[0]?.fields || f;
+      const done = discipline ? latest.state === 'Closed' : +latest.percent === 100;
+      return {
+        staff: rows.find((r) => r.id === f.employee)?.fields.number || '—',
+        reference: f.reference,
+        subject: discipline ? f.caseType : f.goal,
+        owner: latest.owner || 'HR',
+        progress: discipline ? latest.state || 'Open' : (latest.percent || '0') + '%',
+        updates: String(history.length),
+        deadline: latest.deadline,
+        next: done
+          ? 'Complete'
+          : latest.deadline < today
+            ? 'Escalate overdue'
+            : discipline
+              ? latest.state === 'Appeal'
+                ? 'Review appeal'
+                : 'Review evidence'
+              : 'Review goal',
+      };
+    })
+    .sort((a, b) => a.deadline.localeCompare(b.deadline));
+}
