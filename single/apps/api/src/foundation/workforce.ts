@@ -1,3 +1,4 @@
+import { exceptions } from './workforce-planning.js'
 import { quote } from './treasury-rehearsal.js';
 import { commission } from './commission.js';
 import { calculateCycle } from './period-pay.js';
@@ -1124,6 +1125,7 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if(hr && policy?.timekeeping==='Enabled')sheets.push({area:'Attendance',title:'Roster exceptions · completed days only',rows:exceptions(rows,hotel.today)})
     if (enabled('Executive intelligence') && (owner || grant('workforceInsights'))) {
       const scopeIds = user.roles
         .filter((r) => !r.outletId && r.role === 'group_admin')

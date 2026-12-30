@@ -36,7 +36,9 @@ export function Kiosk({
   const [msg, set] = useState(''),
     [busy, wait] = useState(false);
   const prefix = 'attendance:' + employee + ':';
-  async function act(action: string) {
+  const pending=()=>Object.keys(localStorage).filter(k=>k.startsWith(prefix)).sort((a,b)=>Number(JSON.parse(localStorage.getItem(a)!).captured)-Number(JSON.parse(localStorage.getItem(b)!).captured))
+ const [queued,refresh]=useState(()=>Object.keys(localStorage).filter(k=>k.startsWith(prefix)).length)
+ async function act(action: string) {
     wait(true);
     try {
       const pair = await keys(),
@@ -47,7 +49,7 @@ export function Kiosk({
       }
       if (action === 'sync') {
         let count = 0;
-        for (const key of Object.keys(localStorage).filter((k) => k.startsWith(prefix))) {
+        for (const key of pending()) {
           const fields = JSON.parse(localStorage.getItem(key)!);
           await send(fields.reference, fields);
           localStorage.removeItem(key);
@@ -100,13 +102,14 @@ export function Kiosk({
     } catch (e) {
       set((e as Error).message);
     } finally {
-      wait(false);
+      refresh(Object.keys(localStorage).filter(k=>k.startsWith(prefix)).length)
+ wait(false);
     }
   }
   return (
     <details>
       <summary>Offline attendance</summary>
-      <p>
+      <strong>{queued} punches saved on this device</strong><p>
         Use only on an approved device. Capture stores your location and time on this device until
         submitted. Submit within seven days. HR must confirm working hours.
       </p>
