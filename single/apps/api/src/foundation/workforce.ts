@@ -1,3 +1,4 @@
+import { trialSettlement } from './workforce-audit.js';
 import { compensationExposure } from './workforce-audit.js';
 import { assuranceCalendar } from './workforce-audit.js';
 import { ledgerProof } from './workforce-audit.js';
@@ -1523,6 +1524,13 @@ export async function workforce(
         title:
           'Contract cost · monthly fixed components before proration, premiums and statutory deductions',
         rows: compensationExposure(rows, hotel.today),
+      });
+    if ((pay || review) && policy?.preview === 'Enabled')
+      sheets.push({
+        area: 'Payroll',
+        title:
+          'Settlement rehearsal · simulated responses on visible pay runs · no bank instructions',
+        rows: trialSettlement(rows),
       });
     if (hr && enabled('Personnel files'))
       sheets.push({

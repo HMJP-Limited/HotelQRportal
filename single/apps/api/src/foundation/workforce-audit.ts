@@ -722,3 +722,51 @@ export function compensationExposure(rows: Entry[], day: string): Data[] {
       };
     });
 }
+export function trialSettlement(rows: Row[]): Data[] {
+  return rows
+    .filter((x) => x.kind === 'Run' && x.lines?.length)
+    .flatMap((r) => {
+      const lines = r.lines!;
+      const expected = lines.reduce((s, l) => s + amount(l.details.net || '0', true), 0);
+      const invalid =
+        lines.some((l) => amount(l.details.net || '0', true) <= 0) ||
+        new Set(lines.map((l) => l.employee)).size !== lines.length;
+      const scenarios = [
+        ['Confirmed'],
+        ['Timeout'],
+        ['Failed'],
+        ['Timeout', 'Confirmed'],
+        ['Confirmed', 'Confirmed'],
+        ['Confirmed', 'Failed'],
+      ];
+      return scenarios.map((events) => {
+        const settled = new Set<string>();
+        for (const event of events)
+          if (event === 'Confirmed' && !invalid)
+            for (const line of lines) settled.add(line.employee);
+        const paid = lines.reduce(
+          (s, l) => s + (settled.has(l.employee) ? amount(l.details.net) : 0),
+          0,
+        );
+        return {
+          period: r.fields.period,
+          register: r.id.slice(-8),
+          scenario: events.join(' → '),
+          expected: money(expected),
+          simulated: money(paid),
+          unresolved: money(expected - paid),
+          next: invalid
+            ? 'Hold invalid or duplicate payees'
+            : events.at(-1) === 'Timeout'
+              ? 'Query original reference before retry'
+              : events.at(-1) === 'Failed'
+                ? paid
+                  ? 'Hold conflicting events for review'
+                  : 'Review failure before authorised retry'
+                : events[0] === 'Confirmed' && events.length === 2
+                  ? 'Ignore replay'
+                  : 'Match independent bank statement',
+        };
+      });
+    });
+}

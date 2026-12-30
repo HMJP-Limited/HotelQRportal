@@ -277,3 +277,21 @@ it('compares a signed four-component override to the active scale and expires it
   expect(audit.compensationExposure(rows, '2026-01-01')[0].variance).toBe('5.00');
   expect(audit.compensationExposure(rows, '2026-01-02')[0].review).toBe('Grade rate');
 });
+
+it('simulates idempotent confirmations, failed and uncertain outcomes without issuing instructions', () => {
+  const rows = audit.trialSettlement([
+    {
+      ...row('Run', { period: '2026-01' }),
+      lines: [{ number: 'a', employee: 'id', details: { net: '19.12' } }],
+    },
+  ]);
+  expect(rows.map((x) => x.simulated)).toEqual([
+    '19.12',
+    '0.00',
+    '0.00',
+    '19.12',
+    '19.12',
+    '19.12',
+  ]);
+  expect(rows[5].next).toContain('Hold');
+});
