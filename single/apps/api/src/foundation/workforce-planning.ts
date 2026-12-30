@@ -14,3 +14,26 @@ export function exceptions(rows:Entry[],today:string):Data[]{
  }
  return report
 }
+export function staffingPlan(rows:Entry[],today:string):Data[]{
+ const plan=duties(rows),seen=new Set<string>()
+ return rows.filter(x=>x.kind==='Staffing'&&x.fields.day>=today).flatMap(({fields:v})=>{
+ const {day,outlet}=v,key=day+'|'+outlet
+ if(seen.has(key))return []
+ seen.add(key)
+ const shifts=plan.filter(d=>d.arrival.startsWith(day)&&d.outlet===outlet)
+ const booked=new Set(shifts.map(s=>s.employee)).size
+ const gap=Math.max(0,Number(v.units)-booked)
+ const history=rows.filter(x=>x.kind==='Time'&&x.fields.outlet===outlet&&x.fields.arrival.slice(0,10)<today&&new Date(x.fields.arrival+'Z').getUTCDay()===new Date(day).getUTCDay())
+ const byDay=new Map<string,Set<string>>()
+ for(const {fields:t} of history){const k=t.arrival.slice(0,10);if(!byDay.has(k))byDay.set(k,new Set());byDay.get(k)!.add(t.employee)}
+ const eligible=rows.filter(x=>x.kind==='Employee').map(x=>{
+ const own=rows.filter(r=>r.fields.employee===x.id)
+ const unavailable=own.some(({kind,fields:f})=>(kind==='Exit'&&f.day<=day)||(['Leave','Availability'].includes(kind)&&f.start<=day&&f.end>=day))
+ const active=own.some(({kind,fields:f})=>kind==='Contract'&&f.outlet===outlet&&f.start<=day&&f.end>=day)
+ const assigned=plan.filter(d=>d.employee===x.id)
+ if(unavailable||!active||assigned.some(d=>d.arrival.slice(0,10)<=day&&d.departure.slice(0,10)>=day))return null
+ return {staff:x.fields.number,minutes:assigned.filter(d=>d.arrival.startsWith(day.slice(0,7))).reduce((sum,d)=>sum+interval(d).minutes,0)}
+ }).filter(x=>x!==null).sort((a,b)=>a.minutes-b.minutes)
+ return [{day,outlet,target:v.units,booked:String(booked),gap:String(gap),historicWeekday:byDay.size?String(Math.ceil([...byDay.values()].reduce((n,s)=>n+s.size,0)/byDay.size)):'—',suggested:eligible.slice(0,gap).map(x=>x.staff).join(', ')||'—'}]
+ })
+}

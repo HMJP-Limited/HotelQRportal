@@ -2,7 +2,7 @@
 import json,subprocess,os,shutil
 from pathlib import Path
 def docker(*args):
-    return subprocess.check_output(['docker',*args],text=True,timeout=90).splitlines()
+    return subprocess.check_output(['docker',*args],text=True,timeout=600).splitlines()
 refs=set()
 for c in docker('ps','-aq'):
     refs.update(docker('inspect','-f','{{.Image}}',c))

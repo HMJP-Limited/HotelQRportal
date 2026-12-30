@@ -1,4 +1,4 @@
-import { exceptions } from './workforce-planning.js'
+import { exceptions, staffingPlan } from './workforce-planning.js'
 import { quote } from './treasury-rehearsal.js';
 import { commission } from './commission.js';
 import { calculateCycle } from './period-pay.js';
@@ -81,6 +81,7 @@ const gates: Data = {
   Balance: 'leave',
   Adjustment: 'benefits',
   Pool: 'servicePool',
+  HireLink:'recruitment',
   Points: 'servicePool',
   Schedule: 'benefits',
   Loan: 'benefits',
@@ -278,7 +279,7 @@ export async function workforce(
     CandidateStage: 'Personnel files',
     StaffLetter: 'Personnel files',
     BadgeStyle: 'Personnel files',
-    HireLink: 'recruitment', LetterDesign:'Personnel files',
+    HireLink: 'Personnel files', LetterDesign:'Personnel files',
     ContactRecord: 'Personnel files',
     LifeEvent: 'Personnel files',
     Revalidation: 'Personnel files',
@@ -1125,6 +1126,7 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if(hr && policy?.timekeeping==='Enabled')sheets.push({area:'Roster',title:'Staffing gaps · candidates by lowest monthly minutes',rows:staffingPlan(rows,hotel.today)})
     if(hr && policy?.timekeeping==='Enabled')sheets.push({area:'Attendance',title:'Roster exceptions · completed days only',rows:exceptions(rows,hotel.today)})
     if (enabled('Executive intelligence') && (owner || grant('workforceInsights'))) {
       const scopeIds = user.roles
