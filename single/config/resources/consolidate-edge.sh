@@ -15,6 +15,7 @@ test -z "$(find "$src" ! -type d ! -type f -print -quit)"
 if docker image inspect "$tag" >/dev/null 2>&1;then echo "Tag already exists" >&2;exit 1;fi
 parent=$(docker image inspect -f '{{.Id}}' "$base")
 layers=$(docker image inspect -f '{{len .RootFS.Layers}}' "$parent")
+test "$layers" -lt 496 || { echo "Choose a shallower verified base image" >&2; exit 1; }
 size=$(du -sk --count-links "$src" | cut -f1)
 free=$(df -Pk /var/lib/docker | awk 'END{print $4}')
 ((free > size*3 + 262144)) || { echo "Insufficient staging space" >&2;exit 1; }
