@@ -600,27 +600,53 @@ it('serialises exclusive allocation, blocks online arrival and admits once throu
     status: 409,
   });
 });
-it('keeps an expired allocation until a different reviewer confirms recovery',async()=>{
- const {owner,member,p,booking,prepare,enable}=await outage()
- await enable()
- await continuity.event(owner,p,{...prepare,booking})
- const reviewer=await member('group_admin')
- const release=(operator:StaffUserData)=>continuity.publishPolicy(operator,p,'offline',{page:'release',permit:prepare.id,reason:'Verified vacancy and reconciled station'},'verified')
- await expect(release(reviewer)).rejects.toMatchObject({status:400})
- await db.$executeRaw`update reception_events set details=jsonb_set(details,'{until}','1') where property_id=${p} and id=${prepare.id}`
- await expect(release(owner)).rejects.toMatchObject({status:400})
- expect(await continuity.readPolicy(reviewer,p,'offline')).toMatchObject({allocations:[{permit:prepare.id}]})
- await release(reviewer)
- expect(await continuity.readPolicy(reviewer,p,'offline')).toMatchObject({allocations:[]})
- expect(await db.auditLog.count({where:{actorId:reviewer.id,action:'reception.release'}})).toBe(1)
-})
-it('rejects a stale price without allocating inventory or recording a posting',async()=>{
- const {owner,p,prepare,enable}=await outage()
- await enable()
- await continuity.event(owner,p,prepare)
- await db.$executeRaw`update hotel_controls set revision=revision+1 where property_id=${p} and kind='Rate'`
- const event={kind:'Draft',id:uuid(),permit:prepare.id,proof:prepare.proof,station:prepare.station,index:0,captured:Date.now(),reference:'RX-304',contactRef:'G-1',termsRef:'T-1'} as const
- await expect(continuity.event(owner,p,event)).rejects.toMatchObject({status:409})
- expect(await db.$queryRaw`select id from hotel_bookings where property_id=${p} and id=${event.id}`).toEqual([])
- expect(await db.$queryRaw`select id from hotel_evidence where property_id=${p} and id=${event.id}`).toEqual([])
-})
+it('keeps an expired allocation until a different reviewer confirms recovery', async () => {
+  const { owner, member, p, booking, prepare, enable } = await outage();
+  await enable();
+  await continuity.event(owner, p, { ...prepare, booking });
+  const reviewer = await member('group_admin');
+  const release = (operator: StaffUserData) =>
+    continuity.publishPolicy(
+      operator,
+      p,
+      'offline',
+      { page: 'release', permit: prepare.id, reason: 'Verified vacancy and reconciled station' },
+      'verified',
+    );
+  await expect(release(reviewer)).rejects.toMatchObject({ status: 400 });
+  await db.$executeRaw`update reception_events set details=jsonb_set(details,'{until}','1') where property_id=${p} and id=${prepare.id}`;
+  await expect(release(owner)).rejects.toMatchObject({ status: 400 });
+  expect(await continuity.readPolicy(reviewer, p, 'offline')).toMatchObject({
+    allocations: [{ permit: prepare.id }],
+  });
+  await release(reviewer);
+  expect(await continuity.readPolicy(reviewer, p, 'offline')).toMatchObject({ allocations: [] });
+  expect(
+    await db.auditLog.count({ where: { actorId: reviewer.id, action: 'reception.release' } }),
+  ).toBe(1);
+});
+it('rejects a stale price without allocating inventory or recording a posting', async () => {
+  const { owner, p, prepare, enable } = await outage();
+  await enable();
+  await continuity.event(owner, p, prepare);
+  await db.$executeRaw`update hotel_controls set revision=revision+1 where property_id=${p} and kind='Rate'`;
+  const event = {
+    kind: 'Draft',
+    id: uuid(),
+    permit: prepare.id,
+    proof: prepare.proof,
+    station: prepare.station,
+    index: 0,
+    captured: Date.now(),
+    reference: 'RX-304',
+    contactRef: 'G-1',
+    termsRef: 'T-1',
+  } as const;
+  await expect(continuity.event(owner, p, event)).rejects.toMatchObject({ status: 409 });
+  expect(
+    await db.$queryRaw`select id from hotel_bookings where property_id=${p} and id=${event.id}`,
+  ).toEqual([]);
+  expect(
+    await db.$queryRaw`select id from hotel_evidence where property_id=${p} and id=${event.id}`,
+  ).toEqual([]);
+});

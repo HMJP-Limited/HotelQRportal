@@ -208,8 +208,12 @@ test('isolates permission records and replays a protected enquiry after a lost a
   const click = (label: string) => desk.getByRole('button', { name: label, exact: true }).click();
   await click('Communication history · CASE-1');
   await expect(desk.getByText('WhatsApp · Service · Unknown')).toBeVisible();
-  await expect(desk.getByText('WhatsApp · Marketing · Granted',{exact:true})).toBeVisible();
+  await expect(desk.getByText('WhatsApp · Marketing · Granted', { exact: true })).toBeVisible();
   await click('Select topic · Arrival');
+  if (process.env.RECEPTION_SHOTS)
+    await desk.screenshot({
+      path: process.env.RECEPTION_SHOTS + '/messages-' + test.info().project.name + '.png',
+    });
   await expect(desk.getByText('Log Arrival · Sent')).toHaveCount(0);
   await click('Prepare offline access');
   await click('Cache availability');
@@ -218,6 +222,10 @@ test('isolates permission records and replays a protected enquiry after a lost a
   await desk.getByLabel('Provisional walk-in reference').fill('Private-301');
   await desk.getByLabel('Guest record code').fill('Guest-1');
   await desk.getByLabel('Terms reference').fill('Terms-1');
+  if (process.env.RECEPTION_SHOTS)
+    await desk.screenshot({
+      path: process.env.RECEPTION_SHOTS + '/offline-' + test.info().project.name + '.png',
+    });
   await desk.getByText(/Save provisional enquiry/).click();
   await expect(desk.getByText(/protected record awaiting/)).toBeVisible();
   const record = await page.evaluate(
