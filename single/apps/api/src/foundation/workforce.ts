@@ -277,6 +277,7 @@ export async function workforce(
     CandidateStage: 'Personnel files',
     StaffLetter: 'Personnel files',
     BadgeStyle: 'Personnel files',
+    HireLink: 'recruitment', LetterDesign:'Personnel files',
     ContactRecord: 'Personnel files',
     LifeEvent: 'Personnel files',
     Revalidation: 'Personnel files',
@@ -390,7 +391,7 @@ export async function workforce(
     const person = employees.find((x) => x.id === letter?.fields.employee);
     permit(hr && tools?.documents === 'Enabled' && enabled('Personnel files') && letter && person);
     await audit('Letter ' + letter.id);
-    return { content: await staffLetterPDF(person, letter) };
+    return { content: await staffLetterPDF(person, letter, letter.lines?.[0]?.details) };
   }
   if (input?.kind === 'CardSheet') {
     permit(hr && enabled('Personnel files') && tools?.documents === 'Enabled');
@@ -2692,6 +2693,8 @@ export async function workforce(
       employees.some((x) => x.id === v.employee),
       'Unknown employee',
     );
+  if(k==='HireLink'){unique('candidateCode');unique('employee');requireThat(rows.some(x=>x.kind==='CandidateStage' && x.fields.candidateCode===v.candidateCode && x.fields.hiringStage==='Hired'),'Complete hiring first')}
+  if(k==='LetterDesign'){unique('reference');requireThat(v.heading.length<=42,'Heading exceeds 42 characters')}
   if (k === 'StationKey') stationKey(v);
   if (k === 'KioskEvent') {
     const person = employees.find((x) => x.fields.login === (target?.author ?? who));
@@ -3317,6 +3320,11 @@ export async function workforce(
     );
   }
   let lines: Snapshot[] | undefined;
+  if(k==='StaffLetter'){
+ const style=rows.find(x=>x.kind==='LetterDesign')
+ if(style)lines=[{employee:v.employee,number:employees.find(x=>x.id===v.employee)!.fields.number,details:{heading:style.fields.heading,accent:style.fields.accent}}]
+ if(deciding)requireThat(JSON.stringify(lines)===JSON.stringify(target!.lines),'Stationery changed. Prepare a new letter')
+ }
   if (k === 'SalesBonus') {
     permit(
       enabled('Hospitality') &&

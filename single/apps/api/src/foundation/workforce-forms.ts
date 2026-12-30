@@ -1454,3 +1454,5 @@ form(
   'Record fixed fee per transfer, percentage charge and available funds for rehearsal. Estimates only. No automatic redirection of uncertain payments.',
 );
 choices.duty.push('workforceInsights', 'recruitmentDesk', 'welfareDesk');
+form('HireLink','Onboarding handoff','People','hr','candidateCode employee owner deadline reference','Connect a hired application to its employee record and assign onboarding responsibility.')
+form('LetterDesign','Letter stationery','People','hr','heading accent reference','Set the heading and colour for future employment letters. Existing letters retain their original design.')
