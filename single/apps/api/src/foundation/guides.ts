@@ -163,6 +163,15 @@ const catalogue = [
     visible: (a: Audience) => a[group],
   })),
   {
+    id: 'operations-223',
+    category: 'People & Payroll',
+    title: 'Workforce readiness',
+    description:
+      'Review onboarding, rest intervals, department spending, parallel registers, filings and payroll exceptions.',
+    audience: 'HR, administrators and settlement teams',
+    visible: (a: Audience) => a.admin || a.hr || a.settlement,
+  },
+  {
     id: 'operations-212',
     category: 'People & Payroll',
     title: 'Daily workforce checks',
@@ -295,21 +304,23 @@ export async function guides(
       audience,
       description,
       edition:
-        id === 'operations-212'
-          ? 'RC48.212'
-          : id === 'operations-202'
-            ? 'RC48.202'
-            : id === 'operations-192'
-              ? 'RC48.192'
-              : id === 'operations-182'
-                ? 'RC48.182'
-                : id === 'operations-172'
-                  ? 'RC48.172'
-                  : id === 'operations-162'
-                    ? 'RC48.162'
-                    : id.startsWith('role-')
-                      ? 'RC48.150'
-                      : 'RC48.141',
+        id === 'operations-223'
+          ? 'RC48.223'
+          : id === 'operations-212'
+            ? 'RC48.212'
+            : id === 'operations-202'
+              ? 'RC48.202'
+              : id === 'operations-192'
+                ? 'RC48.192'
+                : id === 'operations-182'
+                  ? 'RC48.182'
+                  : id === 'operations-172'
+                    ? 'RC48.172'
+                    : id === 'operations-162'
+                      ? 'RC48.162'
+                      : id.startsWith('role-')
+                        ? 'RC48.150'
+                        : 'RC48.141',
     }));
   const records = await tx.$queryRaw<
     { id: string; kind: string; sealed: string }[]

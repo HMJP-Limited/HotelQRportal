@@ -1,6 +1,5 @@
 import { amount, dayOffset, type Data } from './model.js';
 import { money, type Entry } from './pay-engine.js';
-import { duties } from './rota.js';
 type Run = Entry & { lines?: { employee: string; number: string; details: Data }[] };
 const of = (rows: Entry[], kind: string) =>
   rows.filter((r) => r.kind === kind).map((r) => r.fields);
@@ -232,4 +231,48 @@ export function payAnomalies(rows: Run[]): Data[] {
         : [];
     }),
   );
+}
+export function monthlyReadiness(rows: Entry[], runs: Run[], period: string): Data[] {
+  const contracts = of(rows, 'Contract'),
+    exits = of(rows, 'Exit');
+  const active = (month: string) =>
+    new Set(
+      contracts
+        .filter(
+          (c) =>
+            c.start.slice(0, 7) <= month &&
+            c.end.slice(0, 7) >= month &&
+            !exits.some((e) => e.employee === c.employee && e.day.slice(0, 7) <= month),
+        )
+        .map((c) => c.employee),
+    );
+  const before = active(dayOffset(period + '-01', -1).slice(0, 7)),
+    after = active(period);
+  const left = [...before].filter((id) => !after.has(id)).length;
+  const costs = runs
+    .filter((r) => r.fields.period < period && r.lines?.length)
+    .sort((a, b) => b.fields.period.localeCompare(a.fields.period))
+    .slice(0, 3)
+    .flatMap((r) => r.lines ?? []);
+  const signoff = of(rows, 'CloseTrial').find((t) => t.period === period);
+  return [
+    {
+      period,
+      prior: String(before.size),
+      active: String(after.size),
+      joined: String(after.size - before.size + left),
+      left: String(left),
+      turnoverOnOpening: before.size ? ((100 * left) / before.size).toFixed(1) + '%' : '—',
+      estimatedCost: costs.length
+        ? money(
+            Math.round(
+              (costs.reduce((n, l) => n + amount(l.details.employerCost), 0) * after.size) /
+                costs.length,
+            ),
+          )
+        : '—',
+      next: signoff?.milestoneStatus === 'Completed' ? 'Complete' : 'Rehearse month end',
+      evidence: signoff?.reference ?? '—',
+    },
+  ];
 }

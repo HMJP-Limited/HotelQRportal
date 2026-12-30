@@ -1612,3 +1612,11 @@ form(
   'employee period finding owner deadline reference',
   'Use a restricted evidence reference only. Obtain independent review. A cleared alert remains in history and does not change payroll or transfer status.',
 );
+form(
+  'CloseTrial',
+  'Month-end rehearsal',
+  'Payroll',
+  'pay',
+  'period owner milestoneStatus day reference',
+  'Use synthetic records in a test property. Check payroll, reconciliation, provider rejection, duplicate prevention and backup recovery. Reference the signed test log for independent review. No live settlement or filing is performed.',
+);

@@ -78,7 +78,7 @@ it('compares private statements in order without exporting hidden fields', () =>
 });
 import { teamProductivity } from './workforce-operations.js';
 it('ranks only comparable outlet measures', () => {
-  const f = { outlet: 'A', measure: 'Rooms', units: '5', goalUnits: '10' };
+  const f = { outlet: 'A', period: '2026-01', measure: 'Rooms', units: '5', goalUnits: '10' };
   const r = teamProductivity([
     row('HotelOutput', f),
     row('HotelOutput', { ...f, units: '9' }),
@@ -119,4 +119,23 @@ it('flags duplicate and missing employees without disclosing bank details', () =
   const a = payAnomalies([{ ...row('Run', { period: '2026-01' }), lines: [l, l] }]);
   expect(a[0].flags).toContain('Duplicate');
   expect(a[0].flags).toContain('Missing employee');
+});
+import { monthlyReadiness } from './workforce-operations.js';
+it('uses distinct contract holders and prior payroll cost without double counting renewals', () => {
+  const c = row('Contract', { employee: 'e', start: '2026-01-01', end: '2026-12-31' });
+  expect(
+    monthlyReadiness(
+      [c, c],
+      [
+        {
+          ...row('Run', { period: '2026-03' }),
+          lines: [{ employee: 'e', number: 'X', details: { employerCost: '30' } }],
+        },
+      ],
+      '2026-04',
+    )[0],
+  ).toMatchObject({ active: '1', estimatedCost: '30.00', left: '0' });
+  expect(
+    monthlyReadiness([c, row('Exit', { employee: 'e', day: '2026-04-03' })], [], '2026-04')[0].left,
+  ).toBe('1');
 });

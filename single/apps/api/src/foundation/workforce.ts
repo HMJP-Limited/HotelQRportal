@@ -1,3 +1,4 @@
+import { monthlyReadiness } from './workforce-operations.js';
 import { payAnomalies } from './workforce-operations.js';
 import { filingActions } from './workforce-operations.js';
 import { departmentBudget } from './workforce-operations.js';
@@ -77,6 +78,7 @@ type RecordRow = Entry & {
 };
 type Stored = Omit<RecordRow, 'fields' | 'reason'> & { sealed: string; reason: string | null };
 const gates: Data = {
+  CloseTrial: 'preview',
   ParallelLedger: 'preview',
   CostCentre: 'preview',
   Recurring: 'preview',
@@ -309,6 +311,7 @@ export async function workforce(
     SalesBonus: 'Hospitality',
     TeamPool: 'Hospitality',
     LabourPlan: 'Executive intelligence',
+    CloseTrial: 'Executive intelligence',
     CostCentre: 'Executive intelligence',
     RestRule: 'Roster planner',
     Personnel: 'Personnel files',
@@ -367,6 +370,7 @@ export async function workforce(
     if (
       [
         'LabourPlan',
+        'CloseTrial',
         'ParallelLedger',
         'CostCentre',
         'TeamPool',
@@ -417,6 +421,7 @@ export async function workforce(
     if (
       [
         'LabourPlan',
+        'CloseTrial',
         'ParallelLedger',
         'CostCentre',
         'TeamPool',
@@ -1198,6 +1203,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if ((pay || review) && enabled('Executive intelligence') && policy?.preview === 'Enabled')
+      sheets.push({
+        area: 'Payroll',
+        title: 'Month-end staffing · estimate using up to three prior registers',
+        rows: monthlyReadiness(rows, reconciled, hotel.today.slice(0, 7)),
+      });
     if (desk && review)
       sheets.push({
         area: 'Settlement',
@@ -3032,6 +3043,13 @@ export async function workforce(
       'Unknown employee',
     );
   if (k === 'Incident') unique('reference');
+  if (k === 'CloseTrial') {
+    unique('reference');
+    requireThat(
+      v.day <= hotel.today && v.milestoneStatus !== 'Waived',
+      'A rehearsal requires dated evidence',
+    );
+  }
   if (k === 'PayInquiry') {
     unique('reference');
     requireThat(

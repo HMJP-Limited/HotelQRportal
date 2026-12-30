@@ -396,6 +396,7 @@ it('separates employee records, approvals, previews, provider totals and self-se
     ['publishing', 3],
     [handbook, 13],
     ['staff-self-service', 3],
+    ['operations-223', 9],
     ['operations-212', 9],
     ['operations-202', 9],
     ['operations-192', 14],
@@ -653,6 +654,36 @@ it('separates employee records, approvals, previews, provider totals and self-se
   await submit(pay, reviewer, 'CycleReceipt', credit192);
   await expect(
     create(pay, 'CycleReceipt', { ...credit192, reference: 'duplicate' }),
+  ).rejects.toThrow();
+  await submit(a, b, 'JoinCheck', {
+    employee,
+    joinStep: 'Orientation',
+    milestoneStatus: 'Completed',
+    owner: 'HR',
+    deadline: start,
+    verifiedThrough: '2099-01-01',
+    reference,
+  });
+  await submit(pay, reviewer, 'CostCentre', {
+    department: 'Bar',
+    period,
+    budget: '250000',
+    value: '2000',
+    reference,
+  });
+  await submit(pay, reviewer, 'ParallelLedger', {
+    employee,
+    period,
+    gross: '100000',
+    paye: '5000',
+    employeePension: '8000',
+    otherDeductions: '0',
+    net: '87000',
+    employerCost: '110000',
+    reference,
+  });
+  await expect(
+    create(worker, 'CostCentre', { department: 'Bar', period, budget: '1', value: '1', reference }),
   ).rejects.toThrow();
   await submit(pay, reviewer, 'LabourPlan', {
     period,
