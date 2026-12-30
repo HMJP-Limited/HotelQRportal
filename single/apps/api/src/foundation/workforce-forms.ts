@@ -796,6 +796,7 @@ const toggle: Record<string, string[]> = Object.fromEntries(
   features.map((k) => [k, ['Disabled', 'Enabled']]),
 );
 const choices: Record<string, string[]> = {
+  frequency:['Monthly','Weekly','Fortnightly','Daily'],basis:['Hourly','Daily'],
   availability:['Available','Unavailable','Rest day'],
   careerEvent:['Confirmation','Promotion','Transfer','Resignation','Termination','Retirement','Clearance'],
   featureName: [
@@ -908,6 +909,7 @@ const choices: Record<string, string[]> = {
   scheme: [...schemes, 'Group life'],
   employment: ['Permanent', 'Part time', 'Fixed term', 'Casual', 'Trainee', 'Agency', 'Contractor'],
   category: [
+    'Transport allowance','Performance bonus','Thirteenth month','Leave allowance','Tips','Holiday allowance','Feeding allowance',
     'Acting',
     'Gratuity',
     'Commission',
@@ -1165,3 +1167,8 @@ form('Revalidation','Annual personnel verification','People','hr','employee veri
 form('ClockRule','Attendance tolerance','QR Admin','admin','outlet minutes activation reference','Minutes allowed for late arrivals and early departures. Live requires a current station PIN for new employee clock-ins at this outlet.')
 form('Availability','Availability and rest days','Roster','hr','employee start end availability reference','Block roster proposals for approved unavailable dates. Review existing duties separately.')
 form('PublishDuty','Publish roster period','Roster','hr','outlet start end reference','Confirm the duty schedule for this period and ask staff to acknowledge its reference.')
+form('Cycle','Payroll calendar and group','QR Admin','admin','code period frequency start end deadline day reference','Record service dates, cut-off and pay day per group. Salary and statutory reporting still consolidate monthly.')
+form('Recurring','Recurring pay instruction','Payroll','pay','employee category start end value reference','Enter the monthly NGN amount. Only whole payroll months. Use documented consent for recoveries. End by superseding the instruction through review.')
+form('StopRecurring','End recurring instruction','Payroll','pay','employee originalRef period reference','Identify the approved instruction. The selected month is the first month without payment.')
+form('PayReview','Salary review campaign','Payroll','pay','grade start percent reference','Model a grade increase. Check the budget and approve a dated grade change separately.')
+form('WorkRate','Hourly and daily earnings','Payroll','pay','employee period basis units hourlyRate reference','Additional approved work only. Verify hours or days and enter the NGN rate per unit. Do not repeat hours covered by salary or overtime.')

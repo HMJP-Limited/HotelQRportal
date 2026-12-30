@@ -158,7 +158,9 @@ export function payslip(rows: Entry[], employee: string, period: string) {
       : 'No active employment in this month',
   );
   const [basic, housing, transport, other] = sums.map((x) => ratio(x, 1, count));
-  const lines = person.filter((x) => x.kind === 'Adjustment' && x.fields.period === period);
+  const lines=person.filter(x=>x.kind==='Adjustment'&&x.fields.period===period||x.kind==='Recurring'&&x.fields.start<=start&&x.fields.end>=end&&!person.some(stop=>stop.kind==='StopRecurring'&&stop.fields.originalRef===x.fields.reference&&stop.fields.period<=period))
+ const additional=person.filter(x=>x.kind==='WorkRate'&&x.fields.period===period).reduce((sum,x)=>sum+ratio(amount(x.fields.hourlyRate),amount(x.fields.units),100),0)
+
   const total = (category: string) =>
     lines
       .filter((x) => x.fields.category === category)
@@ -192,7 +194,7 @@ export function payslip(rows: Entry[], employee: string, period: string) {
     correction('Arrears') +
     overtime +
     serviceShare +
-    total('Bonus') +
+    additional+['Transport allowance','Performance bonus','Thirteenth month','Leave allowance','Tips','Holiday allowance','Feeding allowance'].reduce((s,k)=>s+total(k),0)+total('Bonus') +
     total('Arrears') +
     total('Meal allowance') +
     total('Accommodation allowance') +

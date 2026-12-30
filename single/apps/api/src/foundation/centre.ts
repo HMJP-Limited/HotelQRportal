@@ -54,5 +54,16 @@ if(hr||team.length||me){
  }))
 }
 
+if(hr||admin||pay||treasury||review)add('Overview','Payroll calendar by group',of('Cycle').map(({fields:f})=>({group:f.code,frequency:f.frequency,from:f.start,through:f.end,cutOff:f.deadline,payDay:f.day,status:today>f.day?'Past pay date':today>f.deadline?'Past cut-off':'Open'})))
+if(pay||review){
+add('Payroll','Grade review · proposed monthly rates',of('PayReview').map(({fields:f})=>{
+ const grade=of('Grade').filter(g=>g.fields.code===f.grade&&g.fields.start<=f.start).sort((a,b)=>b.fields.start.localeCompare(a.fields.start))[0]?.fields
+ const current=grade?['basic','transport','housing','other'].reduce((s,k)=>s+amount(grade[k]),0):0
+ return {grade:f.grade,start:f.start,percent:f.percent,current:money(current),proposed:money(Math.round(current*(1+Number(f.percent)/100))),reference:f.reference}
+}))
+add('Payroll','Recurring approvals',of('Recurring').map(({fields:f})=>({staff:number(f.employee),component:f.category,start:f.start,end:f.end,monthly:f.value,stopFrom:of('StopRecurring').find(x=>x.fields.originalRef===f.reference)?.fields.period??'—',reference:f.reference})))
+}
+
+
 return sheets
 }

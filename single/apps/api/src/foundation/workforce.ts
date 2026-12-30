@@ -52,6 +52,7 @@ type RecordRow = Entry & {
 };
 type Stored = Omit<RecordRow, 'fields' | 'reason'> & { sealed: string; reason: string | null };
 const gates: Data = {
+  Recurring:'preview',StopRecurring:'preview',WorkRate:'preview',PayReview:'preview',
   Availability:'timekeeping',PublishDuty:'timekeeping',ClockRule:'timekeeping',
   ...Object.fromEntries(rosterKinds.map((k) => [k, 'timekeeping'])),
   Vacancy: 'recruitment',
@@ -2428,6 +2429,24 @@ export async function workforce(
   if(['ContactRecord','LifeEvent','Revalidation'].includes(k))unique('employee','reference')
   if(k==='ClockRule')requireThat(Number.isInteger(+v.minutes)&&+v.minutes<=180&&(v.activation!=='Live'||enabled('Station')&&tools?.clock==='Enabled'),'Enable stations and check tolerance (0–180 minutes)');
   if(k==='PublishDuty'||k==='Availability')unique('reference')
+if(k==='Cycle'){
+ requireThat(v.start<=v.deadline&&v.deadline<=v.day&&v.end<=v.day&&v.day.startsWith(v.period),'Check payroll dates and pay month')
+ requireThat(!same.some(s=>s.code===v.code&&s.start<=v.end&&s.end>=v.start),'Overlapping group period')
+}
+if(k==='Recurring'||k==='WorkRate'||k==='StopRecurring'){
+ unique('reference')
+ const month=v.period||v.start.slice(0,7)
+ requireThat(!reconciled.some(r=>r.fields.period>=month),'Use a month after the latest reconciliation')
+ if(k==='Recurring'){
+ requireThat(['Transport allowance','Meal allowance','Accommodation allowance','Feeding allowance','Welfare','Dues','Acting'].includes(v.category)&&amount(v.value)>0&&v.start.endsWith('-01')&&dayOffset(v.end,1).endsWith('-01'),'Use eligible recurring components and whole months')
+ requireThat(!same.some(s=>s.employee===v.employee&&s.category===v.category&&s.start<=v.end&&s.end>=v.start&&!rows.some(t=>t.kind==='StopRecurring'&&t.fields.originalRef===s.reference&&t.fields.period<=month)),'Overlapping pay components')
+ }
+ if(k==='WorkRate')requireThat(+v.units>0&&+v.units<=(v.basis==='Hourly'?744:31)&&amount(v.hourlyRate)>0,'Check units and rate')
+ if(k==='StopRecurring'){
+ unique('originalRef')
+ requireThat(rows.some(r=>r.kind==='Recurring'&&r.fields.employee===v.employee&&r.fields.reference===v.originalRef&&r.fields.start.slice(0,7)<=month&&r.fields.end.slice(0,7)>=month),'Select an active instruction')
+ }
+}
   if (v.login || v.supervisor)
     for (const id of [v.login, v.supervisor].filter(Boolean))
       permit(staff.some((x) => x.id === id));
