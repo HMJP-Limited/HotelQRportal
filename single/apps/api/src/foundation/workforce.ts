@@ -1,3 +1,4 @@
+import { outletPool } from './commission.js';
 import { cycleRegister } from './period-pay.js';
 import { attendanceReview } from './workforce-planning.js';
 import { allocate, exceptions, staffingPlan } from './workforce-planning.js';
@@ -3536,17 +3537,23 @@ export async function workforce(
     unique('period', 'outlet', 'incentive');
     unique('reference');
     requireThat(
-      v.period < hotel.today.slice(0, 7) &&
-        !reconciled.some((x) => x.fields.period === v.period) &&
-        amount(v.amount) > 0,
+      v.period < hotel.today.slice(0, 7) && !reconciled.some((x) => x.fields.period === v.period),
       'Choose an open completed month and positive amount',
     );
-    lines = allocate(rows, v, amount(v.amount));
+    const source = amount(v.amount) === 0 ? await outletPool(tx, p, v) : undefined;
+    lines = allocate(rows, v, source?.value ?? amount(v.amount));
+    if (source)
+      for (const l of lines)
+        Object.assign(l.details, {
+          posPool: money(source.value),
+          bills: source.bills,
+          splitBills: source.splits,
+        });
     requireThat(lines.length, 'No approved shifts');
     if (deciding)
       requireThat(
         JSON.stringify(lines) === JSON.stringify(target!.lines),
-        'Attendance changed. Recalculate',
+        'Attendance or POS totals changed. Recalculate',
       );
   }
   if (k === 'SalesBonus') {

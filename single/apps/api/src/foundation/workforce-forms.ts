@@ -1504,7 +1504,7 @@ form(
   'Payroll',
   'pay',
   'outlet period incentive distribution amount reference',
-  'Enter one verified net pool per outlet, category and month. Include only amounts still due. Approved worked shifts determine eligibility. Do not also assign these funds through points, premiums or manual bonuses.',
+  'Enter 0 for automatic service charges or POS tips (Electronic tips). Use the exact English outlet name. Settled bills count once at origin including splits, after credits. Otherwise enter a verified positive total. Include only amounts still due. Approved worked shifts determine eligibility. Do not also assign these funds through points, premiums or manual bonuses.',
 );
 choices.milestoneStatus = ['Assigned', 'In progress', 'Completed', 'Waived'];
 choices.handoverStep = [
