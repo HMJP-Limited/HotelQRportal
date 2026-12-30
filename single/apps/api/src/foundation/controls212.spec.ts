@@ -58,3 +58,39 @@ it('queues a completed shift immediately and rejects a shared interval', () => {
     ).every((t) => t.issue === 'Ambiguous'),
   ).toBe(true);
 });
+import { payBridge } from './workforce-controls.js';
+
+const details = {
+  basic: '100',
+  housing: '0',
+  transport: '0',
+  other: '0',
+  variable: '1.01',
+  employeePension: '1',
+  nhf: '0',
+  health: '0',
+  paye: '1',
+  recovery: '0',
+  employerPension: '2',
+  employerHealth: '0',
+  nsitf: '0',
+  itf: '0',
+  gross: '101.01',
+  deductions: '2',
+  net: '99.01',
+  employerCost: '103.01',
+};
+const run = {
+  ...r('Run', { period: '2026-12' }),
+  lines: [{ employee: 'a', number: '1', details }],
+};
+it('rebuilds payroll including employer costs and catches one kobo drift', () => {
+  expect(payBridge(run, [{ ...run, fields: { period: '2026-11' } }])[0]).toMatchObject({
+    check: 'Balanced',
+    netChange: '0.00',
+  });
+  expect(
+    payBridge({ ...run, lines: [{ ...run.lines[0], details: { ...details, net: '99' } }] }, [])[0]
+      .check,
+  ).toMatch(/Check/);
+});

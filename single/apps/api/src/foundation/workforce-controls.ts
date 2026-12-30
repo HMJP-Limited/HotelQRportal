@@ -137,3 +137,39 @@ export function timeQueue(rows: Entry[], now: string): Data[] {
     })
     .sort((a, b) => a.end.localeCompare(b.end));
 }
+
+import { amount } from './model.js';
+import { money } from './pay-engine.js';
+type Ledger = Entry & { lines?: { employee: string; number: string; details: Data }[] };
+export function payBridge(run: Ledger, history: Ledger[]): Data[] {
+  const prior = history
+    .filter((r) => r.kind === 'Run' && r.fields.period < run.fields.period)
+    .sort((a, b) => b.fields.period.localeCompare(a.fields.period))[0];
+  return (run.lines ?? []).map(({ employee, number, details: d }) => {
+    const prev = prior?.lines?.find((l) => l.employee === employee)?.details;
+    const sum = (keys: string) => keys.split(' ').reduce((n, k) => n + amount(d[k], true), 0);
+    const gross = sum('basic housing transport other variable'),
+      deductions = sum('employeePension nhf health paye recovery');
+    const cost = gross + sum('employerPension employerHealth nsitf itf');
+    const delta = (key: string) => (prev ? money(sum(key) - amount(prev[key], true)) : '—');
+    return {
+      period: run.fields.period,
+      staff: number,
+      prior: prev ? prior.fields.period : 'First comparison',
+      gross: money(gross),
+      deductions: money(deductions),
+      net: money(gross - deductions),
+      employerCost: money(cost),
+      grossChange: delta('gross'),
+      deductionChange: delta('deductions'),
+      netChange: delta('net'),
+      check:
+        gross === sum('gross') &&
+        deductions === sum('deductions') &&
+        cost === sum('employerCost') &&
+        gross - deductions === sum('net')
+          ? 'Balanced'
+          : 'Check calculations',
+    };
+  });
+}

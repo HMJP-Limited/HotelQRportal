@@ -1,3 +1,4 @@
+import { payBridge } from './workforce-controls.js';
 import { timeQueue } from './workforce-controls.js';
 import { coverage } from './workforce-controls.js';
 import { fileReview } from './workforce-controls.js';
@@ -1173,6 +1174,13 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+
+    if ((pay || review) && policy?.preview === 'Enabled')
+      sheets.push({
+        area: 'Payroll',
+        title: 'Pay components and change since last reconciled period',
+        rows: rows.filter((r) => r.kind === 'Run').flatMap((r) => payBridge(r, reconciled)),
+      });
 
     if (hr && policy?.timekeeping === 'Enabled' && enabled('Roster planner'))
       sheets.push({
@@ -3762,6 +3770,12 @@ export async function workforce(
       'Period already reconciled',
     );
     lines = preview(rows, v.period);
+    requireThat(
+      payBridge({ kind: k, id: 'draft', fields: v, lines }, []).every(
+        (x) => x.check === 'Balanced',
+      ),
+      'Payroll components do not balance',
+    );
     if (deciding)
       requireThat(
         JSON.stringify(lines) === JSON.stringify(target!.lines),
