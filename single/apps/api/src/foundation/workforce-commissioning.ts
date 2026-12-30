@@ -197,3 +197,53 @@ export function variances(rows: Row[]): Data[] {
   }
   return result.reverse();
 }
+export function rewards(rows: Row[]): Data[] {
+  return rows
+    .filter((x) => x.kind === 'Run')
+    .flatMap((run) =>
+      (run.lines ?? []).map((l) => {
+        const period = run.fields.period;
+        const shares = rows
+          .filter((x) => x.kind === 'TeamPool' && x.fields.period === period)
+          .flatMap((x) =>
+            (x.lines ?? [])
+              .filter((s) => s.employee === l.employee)
+              .map((s) => ({ name: x.fields.incentive, value: amount(s.details.share) })),
+          );
+        const total = shares.reduce((s, x) => s + x.value, 0);
+        const work = rows.filter(
+          (x) => x.fields.employee === l.employee && x.fields.period === period,
+        );
+        const units = work
+          .filter((x) => x.kind === 'WorkRate')
+          .reduce(
+            (s, x) =>
+              s +
+              Number(
+                (BigInt(amount(x.fields.hourlyRate)) * BigInt(amount(x.fields.units)) + 50n) / 100n,
+              ),
+            0,
+          );
+        const extras = work.filter(
+          (x) =>
+            x.kind === 'Adjustment' &&
+            ['Tips', 'Feeding allowance', 'Accommodation allowance', 'Meal allowance'].includes(
+              x.fields.category,
+            ),
+        );
+        return {
+          period,
+          number: l.number,
+          distribution: shares.map((x) => x.name + ' ' + money(x.value)).join(' · ') || '—',
+          pointsResidual: money(amount(l.details.serviceShare || '0') - total),
+          casualWork: money(units),
+          tipsAndAllowances: money(extras.reduce((s, x) => s + amount(x.fields.value), 0)),
+          variable: l.details.variable,
+          check:
+            total > amount(l.details.serviceShare || '0')
+              ? 'Investigate shortfall'
+              : 'Review against source',
+        };
+      }),
+    );
+}

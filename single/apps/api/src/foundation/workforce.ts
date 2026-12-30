@@ -1,3 +1,4 @@
+import { rewards } from './workforce-commissioning.js';
 import { variances } from './workforce-commissioning.js';
 import { integrity } from './workforce-commissioning.js';
 import { onboarding } from './workforce-commissioning.js';
@@ -1261,6 +1262,14 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (pay || review) {
+      if (policy?.preview === 'Enabled' && enabled('Hospitality'))
+        sheets.push({
+          area: 'Payroll',
+          title: 'Hospitality compensation reconciliation',
+          rows: rewards(rows),
+        });
+    }
     if ((pay || review) && policy?.preview === 'Enabled')
       sheets.push({
         area: 'Payroll',

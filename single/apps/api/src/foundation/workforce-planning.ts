@@ -1,6 +1,6 @@
 import { duties } from './rota.js';
 import { interval, type Entry } from './pay-engine.js';
-import type { Data } from './model.js';
+import { requireThat, type Data } from './model.js';
 
 export function exceptions(rows: Entry[], today: string): Data[] {
   const report: Data[] = [];
@@ -138,6 +138,37 @@ export function allocate(rows: Entry[], v: Data, kobo: number) {
       return { employee: e.id, number: e.fields.number, weight };
     })
     .filter((e) => e.weight > 0);
+  if (v.distribution === 'Equal by department') {
+    const groups = new Map<string, typeof candidates>();
+    for (const person of candidates) {
+      const department = (
+        rows.find((x) => x.kind === 'Profile' && x.fields.employee === person.employee) ??
+        rows.find((x) => x.id === person.employee)
+      )?.fields.department
+        ?.trim()
+        .toLowerCase();
+      requireThat(department, 'Verify department before sharing');
+      const members = groups.get(department) ?? [];
+      members.push(person);
+      groups.set(department, members);
+    }
+    return [...groups.keys()].sort().flatMap((department, i) => {
+      const members = groups.get(department)!;
+      const budget = Math.floor(kobo / groups.size) + Number(i < kobo % groups.size);
+      return members.map(({ employee, number }, j) => ({
+        employee,
+        number,
+        details: {
+          department,
+          weight: '1',
+          share: (
+            (Math.floor(budget / members.length) + Number(j < budget % members.length)) /
+            100
+          ).toFixed(2),
+        },
+      }));
+    });
+  }
   const total = candidates.reduce((n, x) => n + BigInt(x.weight), 0n);
   let running = 0n,
     prior = 0n;

@@ -1488,7 +1488,7 @@ form(
   'employee period hourlyRate units amount otherDeductions reference',
   'Hourly rate × unused leave hours, plus confirmed outstanding earnings and less authorised deductions. This worksheet requires independent review before a separate settlement.',
 );
-choices.distribution = ['Equal shares', 'Worked minutes', 'Distinct days'];
+choices.distribution = ['Equal shares', 'Equal by department', 'Worked minutes', 'Distinct days'];
 choices.incentive = [
   'Service charge',
   'Cash tips',
