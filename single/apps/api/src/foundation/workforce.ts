@@ -1,3 +1,4 @@
+import { journalPreview } from './workforce-audit.js';
 import { trialDelta } from './workforce-audit.js';
 import { collisions } from './workforce-audit.js';
 import { renewals } from './workforce-audit.js';
@@ -1444,6 +1445,12 @@ export async function workforce(
         area: 'Payroll',
         title: 'Historical payroll comparison · consecutive registers only · no dispatch',
         rows: trialDelta(rows),
+      });
+    if ((pay || review) && policy?.preview === 'Enabled' && enabled('Executive intelligence'))
+      sheets.push({
+        area: 'Payroll',
+        title: 'Reconciled payroll · journal preview · unbalanced amounts held',
+        rows: journalPreview(reconciled),
       });
     if (hr && enabled('Personnel files'))
       sheets.push({

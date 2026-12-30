@@ -368,3 +368,38 @@ export function trialDelta(rows: Row[]): Data[] {
           : 'Unchanged',
   }));
 }
+export function journalPreview(runs: Row[]): Data[] {
+  return runs.flatMap((r) => {
+    const accounts = [
+      'employerCost',
+      'net',
+      'paye',
+      'employeePension',
+      'employerPension',
+      'employeeHealth',
+      'employerHealth',
+      'nhf',
+      'nsitf',
+      'itf',
+      'recovery',
+    ];
+    const totals = accounts.map((k) =>
+      (r.lines ?? []).reduce(
+        (sum, l) => sum + amount(l.details[k === 'employeeHealth' ? 'health' : k] || '0'),
+        0,
+      ),
+    );
+    const variance = totals[0] - totals.slice(1).reduce((n, x) => n + x, 0);
+    return accounts
+      .map((account, i) => ({
+        register: r.id,
+        period: r.fields.period,
+        account,
+        debit: money(i ? 0 : totals[i]),
+        credit: money(i ? totals[i] : 0),
+        variance: money(variance),
+        status: variance || !totals[0] ? 'Hold' : 'Balanced preview',
+      }))
+      .filter((_, i) => !i || totals[i]);
+  });
+}

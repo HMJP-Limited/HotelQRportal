@@ -151,3 +151,15 @@ it('keeps payees omitted from the next register visible', () => {
     audit.trialDelta([run('2026-02', 'x'), run('2026-01', 'y')]).map((x) => x.difference),
   ).toEqual(['40.00', '-40.00']);
 });
+
+it('holds unbalanced journal previews', () => {
+  const r = {
+    ...row('Run', { period: '2026-01' }),
+    lines: [
+      { employee: 'x', number: 'y', details: { employerCost: '20', net: '16', health: '4' } },
+    ],
+  };
+  expect(audit.journalPreview([r])[0].variance).toBe('0.00');
+  r.lines[0].details.net = '15';
+  expect(audit.journalPreview([r])[0].status).toBe('Hold');
+});
