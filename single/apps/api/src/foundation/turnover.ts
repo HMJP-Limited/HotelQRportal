@@ -32,6 +32,9 @@ type Work = {
   floor: string | null;
   number: string;
   category: string | null;
+  updated: Date;
+  reassignedAt: Date | null;
+  faults: string[];
   age: number;
   due: string | null;
   preparation: string | null;
@@ -49,7 +52,8 @@ export async function roomWork(c: Ctx) {
     Number(lookup(c, 'ReceptionTiming', 'DESK')?.data.cleanMinutes) ||
     defaultDeskTiming.cleanMinutes;
   return tx.$queryRaw<Work[]>`
- select w.room,w.worker,w.state,w.version,v.floor,v.number,coalesce(v.category,t.data->>'type') category,
+ select w.room,w.worker,w.state,w.version,w.updated,w.reassigned_at "reassignedAt",
+ coalesce(last_check.faults, '[]'::jsonb) faults,v.floor,v.number,coalesce(v.category,t.data->>'type') category,
  greatest(0,floor(extract(epoch from statement_timestamp()-coalesce(w.opened_at,w.updated))/60))::int as age,
  a.due,case when ${policy.showPreparation} then a.preparation end preparation,
  statement_timestamp()>=coalesce(w.opened_at,w.updated)+make_interval(mins=>${minutes}::int) and w.state<>'Released' overdue,
@@ -59,6 +63,13 @@ export async function roomWork(c: Ctx) {
  where e."propertyId"=w.property_id and e.type='room.service' and e."aggregateId"=w.room and e."occurredAt">=coalesce(w.opened_at,w.updated)
  and (d.status='dead_letter' or (d.status='pending' and d.attempts>0))) failed
  from hotel_room_work w join booking_room_status v on v.property_id=w.property_id and v.room=w.room
+ left join lateral (
+   select e.result->'faults' faults from hotel_evidence e
+   where w.state in ('Assigned','Cleaning','Rework') and w.worker is not null
+     and e.property_id=w.property_id and e.created>=coalesce(w.opened_at,w.updated)
+     and e.operation in ('Clean','Inspect') and e.result->>'room'=w.room
+   order by e.created desc limit 1
+ ) last_check on true
  left join hotel_controls t on t.property_id=w.property_id and t.kind='RoomType' and t.code=w.room
  left join lateral (
  select to_char(b.arrival+coalesce(v.arrival_time,time '00:00'),'YYYY-MM-DD HH24:MI') due,

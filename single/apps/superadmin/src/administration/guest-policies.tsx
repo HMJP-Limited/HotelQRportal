@@ -3,6 +3,8 @@ import { guestPages, extras, guestLabels, type GuestPage } from '@hotelqr/contra
 import { ownerApi } from '../api.js';
 import './booking-inventory.css';
 const labels: Record<string, string> = {
+  checklist:
+    'Required checklist items (up to 16 unique items, 60 characters each). Leave blank to use the existing workflow',
   separateRelease: 'Require a second inspector to approve release after a passed inspection',
   requireStart: 'Require a recorded cleaning start before completion',
   priority: 'Prioritise confirmed arrivals in check-in time order',
@@ -131,6 +133,13 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
           Enable matching and resolve outstanding receipts first. A match never collects cash.
         </p>
       )}
+      {(page === 'cleaning' || page === 'inspection') && (
+        <p>
+          Staff must record a pass or fault for every item. A fault returns the room to its assigned
+          cleaner. Use the reason to describe the issue without guest details. Safety problems also
+          require a maintenance block.
+        </p>
+      )}
       {page === 'folios' && (
         <p>
           Post completed service dates using the hotel calendar. Checkout includes the remaining
@@ -168,7 +177,7 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
           wait(true);
           try {
             const value = { ...data.value };
-            for (const k of ['idTypes', 'recipients'])
+            for (const k of ['idTypes', 'recipients', 'checklist'])
               if (typeof value[k] === 'string')
                 value[k] = value[k]
                   .split(',')
@@ -188,6 +197,24 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
           }
         }}
       >
+        {'checklist' in data.value && (
+          <button
+            type="button"
+            disabled={busy || !!String(data.value.checklist).trim()}
+            onClick={() =>
+              change('checklist', [
+                'Linen',
+                'Amenities',
+                'Bathroom',
+                'Equipment',
+                'Safety',
+                'Reported faults resolved',
+              ])
+            }
+          >
+            Fill empty checklist with six suggested checks
+          </button>
+        )}
         {Object.entries(data.value).map(([k, v]) =>
           k === 'profiles' ? (
             <div key={k}>
@@ -320,7 +347,7 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
               {page === 'documents' && k === 'copies'
                 ? 'Permit marked copies with identity verification'
                 : labels[k]}
-              {['idTypes', 'recipients'].includes(k) ? ' · separate with commas' : ''}
+              {['idTypes', 'recipients', 'checklist'].includes(k) ? ' · separate with commas' : ''}
               {typeof v === 'boolean' ? (
                 <input type="checkbox" checked={v} onChange={(e) => change(k, e.target.checked)} />
               ) : (

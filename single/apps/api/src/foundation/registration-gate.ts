@@ -16,9 +16,22 @@ const profile = z.strictObject({
   approvers: z.array(z.uuid()).min(1).max(50),
   services: z.array(z.enum(['lodging', 'extras', 'outlets'])).min(1),
 });
+const checklist = z
+  .array(
+    z
+      .string()
+      .trim()
+      .min(1)
+      .max(60)
+      .regex(/^[^,\p{Cc}]+$/u),
+  )
+  .max(16)
+  .refine((items) => new Set(items.map((item) => item.toLowerCase())).size === items.length)
+  .default([]);
 export const defaults = {
-  inspection: { separateRelease: false },
+  inspection: { checklist: [] as string[], separateRelease: false },
   cleaning: {
+    checklist: [] as string[],
     requireStart: false,
     priority: true,
     showPreparation: false,
@@ -77,8 +90,9 @@ export const defaults = {
   'authority-requests': { copies: false, recipients: [] as string[] },
 };
 export const policies = {
-  inspection: z.strictObject({ separateRelease: z.boolean() }),
+  inspection: z.strictObject({ checklist, separateRelease: z.boolean() }),
   cleaning: z.strictObject({
+    checklist,
     requireStart: z.boolean().default(false),
     priority: z.boolean(),
     showPreparation: z.boolean(),

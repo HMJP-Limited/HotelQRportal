@@ -689,6 +689,7 @@ test('turnover queue filters by floor and binds the selected inspection version'
   await page.route('**/staff/hotel-controls', (r) =>
     r.fulfill({ json: [{ id: propertyId, name: 'Ternopil Dew Hotel' }] }),
   );
+  const submissions: unknown[] = [];
   const work = [
     {
       room: 'one',
@@ -714,33 +715,39 @@ test('turnover queue filters by floor and binds the selected inspection version'
     },
   ];
   await page.route('**/staff/hotel-controls/' + propertyId, (r) =>
-    r.fulfill({
-      json: {
-        today: '2026-12-30',
-        day: '2026-12-30',
-        currency: 'NGN',
-        work,
-        rooms: work.map((w) => ({ id: w.room, number: w.number, occupied: false })),
-        queue: [],
-        evidence: [],
-        staff: [],
-        periods: [],
-        controls: [],
-        expenses: [],
-        departments: [],
-        bookings: [],
-        outlets: [],
-        choices: { outcome: ['Released', 'Rework'] },
-        forms: {
-          Inspect: {
-            title: 'Inspect room',
-            area: 'Reservations',
-            fields: 'room outcome version',
-            hint: 'Confirm inspection',
+    r.request().method() === 'POST'
+      ? (submissions.push(r.request().postDataJSON()),
+        r.fulfill({ json: { message: 'Rework recorded' } }))
+      : r.fulfill({
+          json: {
+            today: '2026-12-30',
+            day: '2026-12-30',
+            currency: 'NGN',
+            work,
+            rooms: work.map((w) => ({ id: w.room, number: w.number, occupied: false })),
+            queue: [],
+            evidence: [],
+            staff: [],
+            periods: [],
+            controls: [],
+            expenses: [],
+            departments: [],
+            bookings: [],
+            outlets: [],
+            choices: {
+              inspectionCheckA: ['Pass · Linen', 'Fault · Linen'],
+              outcome: ['Released', 'Rework'],
+            },
+            forms: {
+              Inspect: {
+                title: 'Inspect room',
+                area: 'Reservations',
+                fields: 'room outcome version inspectionCheckA',
+                hint: 'Confirm inspection',
+              },
+            },
           },
-        },
-      },
-    }),
+        }),
   );
   await page.goto('/management/hotel-controls');
   const jobs = page.getByRole('region', { name: 'Turnover queue' });
@@ -755,4 +762,30 @@ test('turnover queue filters by floor and binds the selected inspection version'
     await jobs.screenshot({
       path: process.env.RECEPTION_SHOTS + '/turnover-' + test.info().project.name + '.png',
     });
+  await page.locator('select[name=outcome]').selectOption('Rework');
+  await page.locator('select[name=inspectionCheckA]').selectOption('Fault · Linen');
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    ),
+  ).toBe(true);
+  await page.getByPlaceholder('Search or choose a reason').click();
+  await page.getByRole('option', { name: 'Others', exact: true }).click();
+  await page
+    .getByPlaceholder('Explain this decision without including private credentials')
+    .fill('Replace stained linen');
+  if (process.env.RECEPTION_SHOTS)
+    await page
+      .locator('form')
+      .filter({ has: page.locator('select[name=inspectionCheckA]') })
+      .screenshot({
+        path: process.env.RECEPTION_SHOTS + '/inspection-' + test.info().project.name + '.png',
+      });
+  await page.getByRole('button', { name: 'Inspect room', exact: true }).click();
+  await expect.poll(() => submissions.length).toBe(1);
+  expect(submissions[0]).toMatchObject({
+    kind: 'Inspect',
+    reason: 'Replace stained linen',
+    fields: { room: 'one', outcome: 'Rework', version: '4', inspectionCheckA: 'Fault · Linen' },
+  });
 });

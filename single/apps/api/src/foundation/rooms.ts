@@ -262,6 +262,16 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
   if (k === 'Inspect') {
     permit(old?.state === 'Cleaned' && old.worker !== who);
   }
+  const faults = Object.entries(v)
+    .filter(
+      ([field, value]) =>
+        /^(cleaning|inspection)Check[A-P]$/.test(field) && value.startsWith('Fault · '),
+    )
+    .map(([, value]) => value.slice(8));
+  requireThat(
+    !(k === 'Inspect' && faults.length && v.outcome === 'Released'),
+    'Select Rework for an inspection with faults.',
+  );
   const state =
     k === 'StartCleaning'
       ? 'Cleaning'
@@ -270,11 +280,18 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
         : k === 'Assign'
           ? 'Assigned'
           : k === 'Clean'
-            ? 'Cleaned'
+            ? faults.length
+              ? 'Rework'
+              : 'Cleaned'
             : v.outcome === 'Released' && rule(c, 'inspection').separateRelease
               ? 'Inspected'
               : v.outcome;
   const worker = v.worker || old!.worker;
+  if (state === 'Rework')
+    requireThat(
+      c.staff.some((s) => !s.outlet && s.id === worker && s.duty === 'Housekeeping'),
+      'Reassign this room to an active housekeeper first.',
+    );
   requireThat(worker, 'Assign a cleaner first.');
   await tx.$executeRaw`insert into hotel_room_work(property_id,room,worker,state,version,opened_at)
   values(${p},${v.room},${worker},${state},1,clock_timestamp()) on conflict(room) do update set
@@ -282,7 +299,14 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
   opened_at=case when hotel_room_work.state='Released' then clock_timestamp() else coalesce(hotel_room_work.opened_at,hotel_room_work.updated) end,
   reassigned_at=case when excluded.state='Assigned' and hotel_room_work.state<>'Released' and hotel_room_work.worker<>excluded.worker then clock_timestamp()
     when excluded.state='Assigned' and hotel_room_work.state='Assigned' then hotel_room_work.reassigned_at end`;
-  return { before: old ?? null, after: state, room: v.room };
+  return {
+    before: old ?? null,
+    after: state,
+    room: v.room,
+    jobVersion: (old?.version ?? 0) + 1,
+    worker,
+    ...(state === 'Rework' ? { followUp: worker, faults } : {}),
+  };
 }
 
 export async function postDeposit(

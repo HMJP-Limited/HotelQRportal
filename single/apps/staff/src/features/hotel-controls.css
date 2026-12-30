@@ -268,6 +268,9 @@
 
 @media (max-width: 760px) {
   .hctrl .hc-turnover thead {
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
     position: absolute;
     clip-path: inset(50%);
   }

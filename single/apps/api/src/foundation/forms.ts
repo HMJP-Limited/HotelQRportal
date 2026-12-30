@@ -1,3 +1,4 @@
+import { rule } from './registration-gate.js';
 import { z } from 'zod';
 import { type Ctx, type Data, requireThat, permit, amount } from './model.js';
 export const areas = ['Accounts', 'People', 'Reservations', 'Governance', 'Expenses'] as const;
@@ -508,6 +509,21 @@ const bounds: Record<string, [number, number]> = {
   minutes: [5, 1440],
   version: [0, 1000000],
 };
+// Use the existing form protocol so installed clients post the exact item they reviewed.
+export function roomChecks(c: Ctx, k: string) {
+  const items =
+    k === 'Clean'
+      ? rule(c, 'cleaning').checklist
+      : k === 'Inspect'
+        ? rule(c, 'inspection').checklist
+        : [];
+  return Object.fromEntries(
+    items.map((item, i) => [
+      (k === 'Clean' ? 'cleaning' : 'inspection') + 'Check' + String.fromCharCode(65 + i),
+      ['Pass · ' + item, 'Fault · ' + item],
+    ]),
+  );
+}
 export function validate(c: Ctx, k: string, v: Data) {
   const f = Object.hasOwn(forms, k) ? forms[k] : undefined;
   requireThat(f, 'Unknown operation');
@@ -516,6 +532,13 @@ export function validate(c: Ctx, k: string, v: Data) {
     k === 'Hold' &&
     !['bookingSource', 'contactRef', 'termsRef'].some((key) => Object.hasOwn(v, key));
   const keys = (legacyHold ? 'reference room plan start end guests minutes' : f.fields).split(' ');
+  for (const [field, answers] of Object.entries(roomChecks(c, k))) {
+    requireThat(
+      answers.includes(v[field] ?? ''),
+      'Complete the current room checklist. Refresh if it changed.',
+    );
+    keys.push(field);
+  }
   if (['Cancel', 'Confirm', 'Arrival'].includes(k) && Object.hasOwn(v, 'bookingRevision'))
     keys.push('bookingRevision');
   // Older clients can create a hold without first requesting a quote.

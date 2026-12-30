@@ -6,7 +6,7 @@ import { pilotChecks } from './deployment-health.js';
 import { deskFolios, night } from './desk.js';
 import { expenseDetails, expenseRelease } from './expenses.js';
 import { createHash } from 'node:crypto';
-import { forms, choices, validate } from './forms.js';
+import { forms, choices, validate, roomChecks } from './forms.js';
 import {
   type Ctx,
   type Data,
@@ -290,7 +290,11 @@ export async function command(c: Ctx, request: Input) {
       await tx.$executeRaw`insert into hotel_requests(property_id,id,kind,data,note,author,due,policy,state) values(${p},${id},${k},${JSON.stringify(v)}::jsonb,${reason},${who},now()+${Number(policy.hours ?? 24)}*interval '1 hour',${JSON.stringify(rules)}::jsonb,'Pending')`;
       result = { state: 'Pending', policy: rules };
       message = two ? 'Sent for two independent reviews' : 'Sent for independent review';
-    } else result = await execute(c, k, v, id);
+    } else {
+      result = await execute(c, k, v, id);
+      if ((k === 'Clean' || k === 'Inspect') && 'after' in result && result.after === 'Rework')
+        message = 'Rework recorded. The assigned cleaner is responsible for follow-up.';
+    }
   }
   await tx.$executeRaw`insert into hotel_evidence(property_id,id,actor,operation,request,result) values(${p},${id},${who},${k},${evidence}::jsonb,${JSON.stringify(result)}::jsonb)`;
   // Sensitive personnel information stays in the restricted evidence register.
@@ -331,6 +335,32 @@ export async function read(c: Ctx, date?: string) {
       canWithdraw: t.author === who && ['Pending', 'Endorsed'].includes(t.state),
     }));
   const work = rooms && rights.queue ? await roomWork(c) : [];
+  const fieldChoices = { ...choices };
+  for (const kind of ['Clean', 'Inspect']) {
+    const form = visible[kind];
+    if (!form) continue;
+    const checks = roomChecks(c, kind);
+    Object.assign(fieldChoices, checks);
+    const corrections =
+      kind === 'Clean'
+        ? work
+            .filter((w) => w.worker === who && w.faults.length)
+            .map((w) => 'Room ' + w.number + ' · ' + w.faults.join(', '))
+        : [];
+    visible[kind] = {
+      ...form,
+      fields: [form.fields, ...Object.keys(checks)].join(' '),
+      hint: [
+        form.hint,
+        ...(Object.keys(checks).length
+          ? [
+              'Record every check. Describe faults in the reason without guest details. Faults require rework by the assigned cleaner.',
+            ]
+          : []),
+        ...corrections,
+      ].join(' '),
+    };
+  }
   const auditor = access.audit;
   const people = access.owner || access.hr || access.pay || access.admin || auditor;
   const staff = c.staff
@@ -388,7 +418,7 @@ export async function read(c: Ctx, date?: string) {
     access,
     devices: access.admin ? await pilotChecks(tx, p) : [],
     forms: visible,
-    choices,
+    choices: fieldChoices,
     staff,
     departments: access.admin
       ? await tx.staffDepartment.findMany({

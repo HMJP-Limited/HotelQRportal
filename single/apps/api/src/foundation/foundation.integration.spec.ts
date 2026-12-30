@@ -2922,3 +2922,91 @@ it('enforces configured cleaning start and independent staged release after fail
   expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
   expect((await get(owner)).work[0]).toMatchObject({ state: 'Released', version: 8 });
 });
+
+it('binds room checks to hotel settings, tracks faults through reassignment and requires a second inspection', async () => {
+  const { p, room, worker, admin, owner, post, get, member, desk } = await fixture();
+  const { registerConfig } = await import('../admin/guest-register.js');
+  const configure = (page: 'cleaning' | 'inspection', checklist: string[], revision = 0) =>
+    db.$transaction(async (tx) => {
+      const c = await context(tx, p, owner);
+      const { value } = await registerConfig(c, page);
+      return registerConfig(c, page, {
+        revision,
+        reason: 'HotelQA',
+        value: { ...value, checklist },
+      });
+    });
+  await expect(configure('cleaning', ['Bath', ' bath '])).rejects.toThrow();
+  await configure('cleaning', ['Bath', 'Linen']);
+  await configure('inspection', ['Floor']);
+  const next = await member('runner');
+  for (const person of [worker, next])
+    await post(owner, 'Duty', {
+      assignment: person.assignment,
+      duty: 'Housekeeping',
+      action: 'Grant',
+    });
+  await post(admin, 'Assign', { room, worker: worker.id, version: '0' });
+  expect((await get(worker)).forms.Clean?.fields).toContain('cleaningCheckA cleaningCheckB');
+  expect((await get(desk)).choices.cleaningCheckA).toBeUndefined();
+  const clean = {
+    room,
+    version: '1',
+    cleaningCheckA: 'Pass · Bath',
+    cleaningCheckB: 'Fault · Linen',
+  };
+  await expect(post(worker, 'Clean', { room, version: '1' })).rejects.toThrow();
+  await expect(
+    post(worker, 'Clean', { ...clean, cleaningCheckA: 'Pass · Sink' }),
+  ).rejects.toThrow();
+  const fault = await post(worker, 'Clean', clean);
+  await post(worker, 'Clean', clean, fault);
+  expect((await get(worker)).work[0]).toMatchObject({
+    state: 'Rework',
+    faults: ['Linen'],
+    version: 2,
+  });
+  await post(admin, 'Assign', { room, worker: next.id, version: '2' });
+  expect((await get(worker)).work).toEqual([]);
+  expect((await get(next)).forms.Clean?.hint).toContain('Linen');
+  await expect(post(worker, 'Clean', { ...clean, version: '3' })).rejects.toThrow();
+  const corrected = { ...clean, version: '3', cleaningCheckB: 'Pass · Linen' };
+  await post(next, 'Clean', corrected);
+  const check = { room, version: '4', outcome: 'Released', inspectionCheckA: 'Fault · Floor' };
+  await expect(post(admin, 'Inspect', check)).rejects.toThrow();
+  const fail = await post(admin, 'Inspect', { ...check, outcome: 'Rework' });
+  const inventory = async () =>
+    (await db.$transaction((tx) => inventorySnapshot(tx, p, owner))).rooms[0]?.cleaning;
+  expect(await inventory()).toBe('Rework');
+  expect((await get(owner)).evidence.find((e) => e.id === fail)?.result).toMatchObject({
+    followUp: next.id,
+    jobVersion: 5,
+  });
+  await post(next, 'Clean', { ...corrected, version: '5' });
+  const release = { ...check, version: '6', inspectionCheckA: 'Pass · Floor' };
+  const results = await Promise.allSettled([
+    post(admin, 'Inspect', release),
+    post(owner, 'Inspect', release),
+  ]);
+  expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  expect((await get(admin)).work[0]).toMatchObject({ state: 'Released', version: 7, faults: [] });
+  expect(await inventory()).toBe('Released');
+});
+
+it('rejects occupied release and self-inspection and serialises competing assignments', async () => {
+  const { room, owner, admin, worker, post, get } = await fixture();
+  for (const duty of ['Housekeeping', 'Inspector'])
+    await post(owner, 'Duty', { assignment: worker.assignment, duty, action: 'Grant' });
+  const assign = (actor: typeof owner) =>
+    post(actor, 'Assign', { room, worker: worker.id, version: '0' });
+  const results = await Promise.allSettled([assign(admin), assign(owner)]);
+  expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  await post(worker, 'Clean', { room, version: '1' });
+  const pass = { room, outcome: 'Released', version: '2' };
+  await expect(post(worker, 'Inspect', pass)).rejects.toThrow();
+  await db.roomStay.create({
+    data: { roomId: room, guestNameDigest: 'private', folioRef: uuid() },
+  });
+  await expect(post(admin, 'Inspect', pass)).rejects.toThrow(/active stay/);
+  expect((await get(admin)).work[0]).toMatchObject({ state: 'Cleaned', version: 2 });
+});
