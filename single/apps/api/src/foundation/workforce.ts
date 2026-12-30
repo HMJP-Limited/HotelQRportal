@@ -3012,6 +3012,16 @@ export async function workforce(
   }
   requireThat(!gates[k] || policy?.[gates[k]] === 'Enabled', 'Disabled by policy');
   if (k === 'Duty') permit(teamScope(v));
+  if (k === 'DutyPay') {
+    requireThat(
+      !rows.some((r) => r.kind === k && r.fields.outlet === v.outlet && r.fields.start === v.start),
+      'A rate already starts on this day',
+    );
+    requireThat(
+      !reconciled.some((r) => r.fields.period >= v.start.slice(0, 7)),
+      'Choose an open period',
+    );
+  }
   if (rosterKinds.includes(k)) rotaCheck(k, v, rows, hotel.now);
   if (k === 'Swap') {
     const changes = exchangeDuties(v, rows, hotel.now);

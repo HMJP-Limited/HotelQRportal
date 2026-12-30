@@ -211,6 +211,8 @@ export function payslip(rows: Entry[], employee: string, period: string) {
       .reduce((n, r) => n + amount(r.fields.value), 0);
   const variable =
     extra.night +
+    extra.weekendPay +
+    extra.splitPay +
     extra.holiday +
     correction('Arrears') +
     overtime +
@@ -333,6 +335,9 @@ export function payslip(rows: Entry[], employee: string, period: string) {
     variable,
     overtime,
     nightPremium: extra.night,
+    ...(extra.weekendPay || extra.splitPay
+      ? { weekendPay: extra.weekendPay, splitPay: extra.splitPay }
+      : {}),
     holidayPremium: extra.holiday,
     serviceShare,
     gross,

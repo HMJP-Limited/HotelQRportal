@@ -214,6 +214,8 @@ it('stacks holiday and overnight premiums, suppressing only manual overtime', ()
     entry('Holiday', { day: '2026-04-02' }),
   ];
   expect(premiums(rows, employee, '2026-04')).toEqual({
+    weekendPay: 0,
+    splitPay: 0,
     overtime: 1000,
     holiday: 12000,
     night: 4000,

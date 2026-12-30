@@ -1083,7 +1083,9 @@ export function validate(kind: string, v: Data) {
         amount(val) <= 100000000000 &&
           (!(
             (k.endsWith('Rate') &&
-              !['hourlyRate', 'nightRate', 'extraRate', 'holidayRate'].includes(k)) ||
+              !['hourlyRate', 'nightRate', 'weekendRate', 'extraRate', 'holidayRate'].includes(
+                k,
+              )) ||
             k === 'percent'
           ) ||
             Number(val) <= 100),
@@ -1717,4 +1719,12 @@ form(
   'admin',
   'trialArea owner milestoneStatus day verifiedThrough reference',
   'Capture the test lead and signed evidence from a test property. Rehearsal records do not enable payments or change permissions.',
+);
+form(
+  'DutyPay',
+  'Weekend and split duty allowance',
+  'QR Admin',
+  'admin',
+  'outlet start weekendRate value minutes reference',
+  'Weekend supplement in NGN per hour on Saturday and Sunday, prorated for breaks. Split duty value is paid once per outlet per arrival day after the minimum unpaid gap in minutes. Both stack with shift premiums. Set either amount to zero to disable it.',
 );

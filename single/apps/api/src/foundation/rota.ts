@@ -1,6 +1,15 @@
 import { amount, dayOffset, requireThat, type Data } from './model.js';
 import { interval, type Entry } from './pay-engine.js';
-export const rosterKinds = ['Swap', 'Duty', 'Cover', 'Staffing', 'PunchFile', 'Premium', 'Holiday'];
+export const rosterKinds = [
+  'Swap',
+  'Duty',
+  'Cover',
+  'Staffing',
+  'PunchFile',
+  'DutyPay',
+  'Premium',
+  'Holiday',
+];
 export function duties(rows: Entry[]) {
   return rows
     .filter((x) => x.kind === 'Duty')
@@ -67,7 +76,7 @@ export function rotaCheck(k: string, v: Data, rows: Entry[], now: string) {
   }
   if (k === 'Staffing')
     requireThat(Number.isInteger(+v.units) && +v.units > 0, 'Check planned headcount');
-  if (k === 'Premium')
+  if (k === 'Premium' || k === 'DutyPay')
     requireThat(
       +v.minutes > 0 && +v.minutes <= 1440 && Number.isInteger(+v.minutes),
       'Check regular minutes',
@@ -154,14 +163,42 @@ export function rosterReport(rows: Entry[], now: string) {
   });
 }
 export function premiums(rows: Entry[], employee: string, period: string) {
-  let overtime = 0,
+  const prior = new Map<string, number>(),
+    paid = new Set<string>();
+  let weekendPay = 0,
+    splitPay = 0,
+    overtime = 0,
     night = 0,
     holiday = 0;
-  for (const x of rows.filter(
-    (x) =>
-      x.kind === 'Time' && x.fields.employee === employee && x.fields.arrival.startsWith(period),
-  )) {
+  for (const x of rows
+    .filter(
+      (x) =>
+        x.kind === 'Time' && x.fields.employee === employee && x.fields.arrival.startsWith(period),
+    )
+    .sort((a, b) => a.fields.arrival.localeCompare(b.fields.arrival))) {
     const d = x.fields;
+    const supplement = rows
+      .filter(
+        (r) => r.kind === 'DutyPay' && r.fields.outlet === d.outlet && r.fields.start <= d.arrival,
+      )
+      .sort((a, b) => b.fields.start.localeCompare(a.fields.start))[0]?.fields;
+    if (supplement) {
+      const { start, end, minutes } = interval(d);
+      let weekendMinutes = 0;
+      for (let i = start; i < end; i++)
+        if ([0, 6].includes(new Date(i * 60000).getUTCDay())) weekendMinutes++;
+      weekendPay += Math.round(
+        (amount(supplement.weekendRate) * Math.round((weekendMinutes * minutes) / (end - start))) /
+          60,
+      );
+      const key = d.outlet + '|' + d.arrival.slice(0, 10),
+        last = prior.get(key);
+      if (last !== undefined && !paid.has(key) && start - last >= Number(supplement.minutes)) {
+        splitPay += amount(supplement.value);
+        paid.add(key);
+      }
+      prior.set(key, Math.max(last ?? 0, end));
+    }
     const rule = rows
       .filter(
         (r) => r.kind === 'Premium' && r.fields.start <= d.arrival && r.fields.outlet === d.outlet,
@@ -183,7 +220,7 @@ export function premiums(rows: Entry[], employee: string, period: string) {
     if (!rows.some((r) => r.kind === 'Overtime' && r.fields.work === x.id))
       overtime += pay(rule.extraRate, Math.max(0, minutes - Number(rule.minutes)));
   }
-  return { night, holiday, overtime };
+  return { night, holiday, overtime, weekendPay, splitPay };
 }
 
 export const night = (at: string) => at.slice(11, 16) >= '18:00' || at.slice(11, 16) < '06:00';
