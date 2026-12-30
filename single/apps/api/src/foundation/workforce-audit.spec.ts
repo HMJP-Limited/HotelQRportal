@@ -98,3 +98,8 @@ it('never suggests retry on uncertain settlement', () => {
   expect(audit.recoveryAction('cleared', 'disputed', 7)).toContain('Freeze');
   expect(audit.recoveryAction('attention', 'normal', 3)).toContain('do not resend');
 });
+
+it('requires fresh recovery evidence', () => {
+  const items = audit.readiness([], '2026-01-01');
+  expect(items.find((i) => i.test === 'Backup restore')?.priority).toContain('Verify');
+});

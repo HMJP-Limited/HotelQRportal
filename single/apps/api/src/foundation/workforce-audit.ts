@@ -233,3 +233,36 @@ export function recoveryDrill(): Data[] {
     ),
   }));
 }
+import { acceptance, launchSteps } from './workforce-launch.js';
+export function readiness(rows: Entry[], today: string): Data[] {
+  const steps = launchSteps(rows, today);
+  const trials = acceptance(rows, today);
+  const actions = trials.map((x) => ({
+    ...x,
+    priority:
+      x.next !== 'Complete' || x.checked > today
+        ? '1 · Verify'
+        : x.expires <= dayOffset(today, 14)
+          ? '2 · Renew'
+          : '3 · Current',
+    activity:
+      x.test === 'Backup restore'
+        ? 'Restore isolated backup and compare totals'
+        : x.test === 'QR Admin recovery'
+          ? 'Review access and test recovery'
+          : x.test === 'Transfer interruption'
+            ? 'Simulate lost response and verify no duplicate'
+            : 'Demonstrate role tasks and attach evidence',
+  }));
+  return [
+    {
+      test: 'Launch prerequisites',
+      owner: 'QR Admin',
+      checked: today,
+      expires: '—',
+      priority: steps.some((s) => s.next !== 'Complete') ? '1 · Verify' : '3 · Current',
+      activity: steps.filter((s) => s.next !== 'Complete').length + ' outstanding launch steps',
+    },
+    ...actions,
+  ].sort((a, b) => a.priority.localeCompare(b.priority));
+}

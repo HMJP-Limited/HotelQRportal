@@ -1,3 +1,4 @@
+import { readiness } from './workforce-audit.js';
 import { recoveryDrill } from './workforce-audit.js';
 import { recoveryAction } from './workforce-audit.js';
 import { pensionChecks } from './workforce-audit.js';
@@ -1409,6 +1410,12 @@ export async function workforce(
         area: 'Settlement',
         title: 'Payment recovery · simulated decisions only',
         rows: recoveryDrill(),
+      });
+    if (admin)
+      sheets.push({
+        area: 'QR Admin',
+        title: 'Operational readiness · security, recovery and role training',
+        rows: readiness(rows, hotel.today),
       });
     if (hr && enabled('Personnel files'))
       sheets.push({
