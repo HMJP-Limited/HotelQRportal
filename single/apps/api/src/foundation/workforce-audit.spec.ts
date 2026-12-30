@@ -196,3 +196,9 @@ it('excludes future recovery attestations', () => {
       .find((x) => x.test === 'Backup restore')?.next,
   ).toBe('Needs evidence');
 });
+
+it('provides an exercise for every launch gate without self-certifying', () => {
+  const p = audit.trainingPack([], '2026-12-30');
+  expect(p.length).toBeGreaterThanOrEqual(9);
+  expect(p.every((x) => x.proof !== 'Signed evidence' && x.next !== 'Complete')).toBe(true);
+});

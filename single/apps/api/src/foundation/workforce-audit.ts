@@ -475,3 +475,48 @@ export function assurance(rows: Entry[], today: string): Data[] {
             : 'Run isolated rehearsal',
   }));
 }
+export function trainingPack(rows: Entry[], today: string): Data[] {
+  const guides: Record<string, string[]> = {
+    'HR file review': [
+      'Match account to permanent staff number and check employment and emergency details',
+      'Approved sample file and exception list',
+    ],
+    'Accountant parallel payroll': [
+      'Compare a closed period against the trial register by staff number and reconcile liabilities',
+      'Signed variance report',
+    ],
+    'Supervisor attendance': [
+      'Replay offline punches and resolve missed or overlapping clock intervals',
+      'Reviewed register and exception decisions',
+    ],
+    'Manager operations': [
+      'Follow a Restaurant order through Kitchen and compare the signed handover to the shift report',
+      'Sample ticket and independently checked shift totals',
+    ],
+    'Director oversight': [
+      'Verify scope and dual approval on a paid void and compare the audit trail',
+      'Redacted approval record',
+    ],
+    'QR Admin recovery': [
+      'Recover a test account and verify MFA with an independent reviewer',
+      'Recovery test record without credentials',
+    ],
+    'Year-end reconciliation': [
+      'Tie monthly payroll journals and remittances to annual statements',
+      'Reconciliation and filing receipts',
+    ],
+    'Transfer interruption': [
+      'Simulate a timeout and query the original reference before any retry',
+      'Evidence of a single settlement',
+    ],
+    'Backup restore': [
+      'Restore a fresh backup on an isolated host and reconcile order and payment counts',
+      'Restore log and signed control totals',
+    ],
+  };
+  return acceptance(rows, today).map((x) => ({
+    ...x,
+    exercise: guides[x.test]?.[0] || 'Review procedure',
+    proof: guides[x.test]?.[1] || 'Signed evidence',
+  }));
+}

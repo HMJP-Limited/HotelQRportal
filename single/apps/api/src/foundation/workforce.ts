@@ -1,3 +1,4 @@
+import { trainingPack } from './workforce-audit.js';
 import { assurance } from './workforce-audit.js';
 import { dispatchScenarios } from './workforce-audit.js';
 import { dispatchPriority } from './workforce-audit.js';
@@ -1473,6 +1474,12 @@ export async function workforce(
         area: 'QR Admin',
         title: 'Recovery controls · evidence and ownership',
         rows: assurance(rows, hotel.today),
+      });
+    if (admin)
+      sheets.push({
+        area: 'QR Admin',
+        title: 'Launch workbook · role demonstrations and evidence',
+        rows: trainingPack(rows, hotel.today),
       });
     if (hr && enabled('Personnel files'))
       sheets.push({
