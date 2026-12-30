@@ -1,5 +1,7 @@
+import * as vault from 'expo-secure-store'
+import {useDeskContinuity,type Outbox} from '../../staff/src/lib/use-desk-continuity'
 import { BookingPreview } from './BookingPreview';
-import { randomUUID } from 'expo-crypto';
+import { randomUUID, digestStringAsync, CryptoDigestAlgorithm } from 'expo-crypto';
 import {
   holdClock,
   roomLabel,
@@ -28,6 +30,13 @@ import {
   type DeskSection,
 } from '../../../packages/contracts/src/reception';
 
+
+const box:Outbox={
+ async station(){const id=vault.getItem('desk.station')||randomUUID();vault.setItem('desk.station',id);return {proof:id,station:await digestStringAsync(CryptoDigestAlgorithm.SHA256,id)}},
+ async read(k){return vault.getItem(k)},
+ async put(k,text){if(vault.getItem(k))throw Error('Protected record pending');vault.setItem(k,text)},
+ async remove(k,id){const old=vault.getItem(k);if(old&&JSON.parse(old).id===id)await vault.deleteItemAsync(k)}
+}
 // Reception data stays in memory only. The general mobile feed can persist offline copies.
 export function ReceptionDeskScreen({
   controls,
@@ -100,7 +109,10 @@ export function ReceptionDeskScreen({
     };
   }, [online, active, client, key, path, search]);
   const retry = <Button light title="Refresh" onPress={() => bump((v) => v + 1)} />;
-  if (!online || !active) return <Text>Reception records hidden until connected and active.</Text>;
+  const items=useDeskContinuity({property:o.propertyId,user:client.user.id,active:active&&!error,online,today:result?.data.today,booking:result?.data.selected,box,uuid:randomUUID,send:(path,body)=>client.api(path,body,'POST'),refresh:()=>bump(v=>v+1)})
+ const continuity=items.map((c,i)=>c.run?<Button key={i} light title={c.label} onPress={c.run}/>:c.set?<Field key={i} label={c.label} value={c.value} secureTextEntry={c.private} onChangeText={c.set}/>:<Text key={i}>{c.label}</Text>)
+ if(!active)return <Text>Reception records hidden until active.</Text>
+ if(!online)return <View style={s.card}><Text>Offline · Live records hidden.</Text>{continuity}</View>
   if (
     !result ||
     result.key !== key ||
@@ -154,6 +166,7 @@ export function ReceptionDeskScreen({
         <Text>Online · Updated {deskDate(data.now, true)}</Text>
         {retry}
       </View>
+      {data.layout && data.manage && continuity}
       {data.layout && data.manage && quote ? (
         <BookingPreview
           {...quote}

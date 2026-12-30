@@ -1,3 +1,4 @@
+import { ReceptionPolicy } from './administration/reception-policy.js'
 import { ReceptionCalendar } from './administration/reception-calendar.js';
 import { ReceptionTiming } from './administration/reception-timing.js';
 import { ReceptionLayout } from './administration/reception-layout.js';
@@ -1187,6 +1188,7 @@ function HotelCommandCenter({
               />
             ) : null}
             {section.startsWith('settings/booking-room-management/') && propertyId && (
+              section.endsWith('/messages')||section.endsWith('/offline') ? <ReceptionPolicy key={propertyId+section} property={propertyId} page={section.endsWith('/messages')?'messages':'offline'}/> :
               section.endsWith('/calendar') ? (
                 <ReceptionCalendar key={propertyId} property={propertyId} />
               ) : section.endsWith('/alerts') ? (

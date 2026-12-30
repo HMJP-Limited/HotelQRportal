@@ -134,3 +134,111 @@ for (const layout of ['08', '12'])
       await expect(desk.getByText('TD-132')).toHaveCount(0);
     },
   );
+
+test('isolates permission records and replays a protected enquiry after a lost acknowledgement', async ({
+  page,
+}) => {
+  await fixture(page, 'front_desk');
+  const booking = '22222222-2222-4222-8222-222222222222';
+  await page.route('**/staff/reception/workspace*', (r) =>
+    r.fulfill({
+      json: {
+        layout: '08',
+        property: propertyId,
+        operator: 'Tester',
+        operatorId: 'fixture-owner',
+        properties: [{ id: propertyId, name: 'Ternopil Dew Hotel' }],
+        now: '2026-12-30T12:00:00Z',
+        today: '2026-12-30',
+        manage: true,
+        bookings: [],
+        selected: {
+          id: booking,
+          number: '102',
+          reference: 'CASE-1',
+          state: 'Confirmed',
+          arrival: '2026-12-30',
+          departure: '2026-12-31',
+        },
+      },
+    }),
+  );
+  const attempts: string[] = [];
+  await page.route('**/staff/reception/events/*', (r) => {
+    const x = r.request().postDataJSON();
+    if (x.kind === 'history')
+      return r.fulfill({
+        json: {
+          channels: ['WhatsApp'],
+          topics: ['Arrival'],
+          message: true,
+          consent: true,
+          history: [
+            {
+              channel: 'WhatsApp',
+              purpose: 'Marketing',
+              status: 'Granted',
+              recorded: '2026-12-30',
+              evidence: 'REF1',
+            },
+          ],
+        },
+      });
+    if (x.kind === 'Prepare')
+      return r.fulfill({
+        json: {
+          issued: Date.now(),
+          until: Date.now() + 60000,
+          start: x.start,
+          end: x.end,
+          guests: 1,
+          draft: true,
+          offers: [{ number: '103', plan: 'DESK', total: 2500000 }],
+        },
+      });
+    if (x.kind === 'Draft') {
+      attempts.push(x.id);
+      if (attempts.length === 1) return r.abort();
+      return r.fulfill({ json: { ok: true } });
+    }
+    return r.abort();
+  });
+  await page.goto('/reception');
+  const desk = page.locator('main.rx');
+  const click = (label: string) => desk.getByRole('button', { name: label, exact: true }).click();
+  await click('Communication history · CASE-1');
+  await expect(desk.getByText('WhatsApp · Service · Unknown')).toBeVisible();
+  await expect(desk.getByText('WhatsApp · Marketing · Granted',{exact:true})).toBeVisible();
+  await click('Select topic · Arrival');
+  await expect(desk.getByText('Log Arrival · Sent')).toHaveCount(0);
+  await click('Prepare offline access');
+  await click('Cache availability');
+  await expect(desk.getByText(/Snapshot .*Valid until/)).toBeVisible();
+  await page.context().setOffline(true);
+  await desk.getByLabel('Provisional walk-in reference').fill('Private-301');
+  await desk.getByLabel('Guest record code').fill('Guest-1');
+  await desk.getByLabel('Terms reference').fill('Terms-1');
+  await desk.getByText(/Save provisional enquiry/).click();
+  await expect(desk.getByText(/protected record awaiting/)).toBeVisible();
+  const record = await page.evaluate(
+    async () =>
+      new Promise<{ secret: boolean; encrypted: boolean }>((resolve) => {
+        const db = indexedDB.open('hotelqr-reception');
+        db.onsuccess = () => {
+          const q = db.result.transaction('pending').objectStore('pending').getAll();
+          q.onsuccess = () =>
+            resolve({
+              secret: JSON.stringify([q.result, localStorage]).includes('Private-301'),
+              encrypted: q.result[0].body instanceof ArrayBuffer && !q.result[0].key.extractable,
+            });
+        };
+      }),
+  );
+  expect(record).toEqual({ secret: false, encrypted: true });
+  await page.context().setOffline(false);
+  await expect.poll(() => attempts.length).toBe(1);
+  await page.reload();
+  await expect.poll(() => attempts.length).toBe(2);
+  expect(attempts[0]).toEqual(attempts[1]);
+  await expect(desk.getByText(/Enquiry recorded/)).toBeVisible();
+});

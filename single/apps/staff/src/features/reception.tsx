@@ -1,3 +1,5 @@
+import { deskOutbox } from '../lib/desk-outbox.js';
+import { useDeskContinuity } from '../lib/use-desk-continuity.js';
 import { Board, QuoteDesk } from './reception-board.js';
 import { useRef, useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -99,6 +101,47 @@ function Desk({
     if (!hotel && property && data?.operatorId === user) choose(property.id);
   }, [hotel, property, data?.operatorId, user, choose]);
   useWorkspaceScope({ propertyId: property?.id, propertyName: property?.name });
+  const [visible, see] = useState(!document.hidden);
+  useEffect(() => {
+    const change = () => see(!document.hidden);
+    document.addEventListener('visibilitychange', change);
+    return () => document.removeEventListener('visibilitychange', change);
+  }, []);
+  const deskActions = useDeskContinuity({
+    property: hotel,
+    user,
+    active: visible && currentUser()?.id === user && isAuthenticated() && !state.isError,
+    online,
+    today: data?.today,
+    booking: data?.selected,
+    box: deskOutbox,
+    uuid: () => crypto.randomUUID(),
+    send: (path, body) => api('/api/v1' + path, { method: 'POST', body: JSON.stringify(body) }),
+    refresh: () => recheck((n) => n + 1),
+  });
+  const continuity = deskActions.length > 0 && (
+    <section aria-label="Communication and offline access" className="rx-continuity">
+      {deskActions.map((c, i) =>
+        c.run ? (
+          <button key={i} onClick={c.run}>
+            {c.label}
+          </button>
+        ) : c.set ? (
+          <label key={i}>
+            {c.label}
+            <input
+              autoComplete="off"
+              type={c.private ? 'password' : 'text'}
+              value={c.value}
+              onChange={(e) => c.set?.(e.target.value)}
+            />
+          </label>
+        ) : (
+          <p key={i}>{c.label}</p>
+        ),
+      )}
+    </section>
+  );
   const denied = state.error instanceof ApiError && [401, 403].includes(state.error.status);
   if (
     !online ||
@@ -122,6 +165,7 @@ function Desk({
                 ? 'Checking reception access…'
                 : 'Cannot verify reception access. Records hidden.'}
         </p>
+        {!online && continuity}
         {online && !state.isPending && (
           <button
             onClick={() => {
@@ -189,6 +233,7 @@ function Desk({
           Refresh
         </button>
       </header>
+      {data.layout && data.manage && continuity}
       {!data.layout ? (
         <p role="status">
           Management must choose a reception layout in QR Admin under Booking &amp; Room Management

@@ -1,3 +1,9 @@
+import { createHash } from 'node:crypto';
+import { deskEvent } from './reception-continuity.js';
+import type { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
+const encryption = {
+  blindIndex: () => 'verified-test-digest',
+} as unknown as PhoneEncryptionService;
 import { lock } from '../foundation/finance.js';
 import { context } from '../foundation/model.js';
 import { command } from '../foundation/controls.js';
@@ -121,7 +127,7 @@ function sessionLab(propertyId: string) {
   });
   const guard = new JwtAuthGuard(db, new Reflector(), config);
   const auth = new AuthService(db, guard, new MfaService(config));
-  const controller = new ReceptionWorkspaceController(db, auth);
+  const controller = new ReceptionWorkspaceController(db, auth, encryption);
   async function authenticate(token?: string) {
     const url = '/api/v1/staff/reception/workspace';
     const req = {
@@ -403,3 +409,218 @@ it('includes vacant rooms and clips a calendar at exclusive boundaries without d
   expect(grid.rooms[0]?.events.map((e) => e.kind).sort()).toEqual(['Blocked', 'Held', 'Occupied']);
   expect(JSON.stringify(grid)).not.toContain('SECRET');
 });
+
+const continuity = new ReceptionWorkspaceController(
+  db,
+  { verifyStepUp: (step: string) => step === 'verified' } as unknown as AuthService,
+  encryption,
+);
+it('separates consent by channel and purpose, rejects stale decisions and preserves failed service history', async () => {
+  const { owner, p, desk, booking, setup } = await fixture();
+  await setup();
+  const cfg = {
+    page: 'messages',
+    channels: ['WhatsApp'],
+    topics: ['Arrival'],
+    revision: 0,
+    reason: 'Approved template',
+  } as const;
+  const publish = async (proof: string) =>
+    continuity.publishPolicy(
+      owner,
+      p,
+      'messages',
+      { ...cfg, channels: ['WhatsApp'], topics: ['Arrival'] },
+      proof,
+    );
+  await expect(publish('')).rejects.toMatchObject({ status: 403 });
+  await publish('verified');
+  await expect(publish('verified')).rejects.toMatchObject({ status: 409 });
+  const base = { channel: 'WhatsApp', booking, evidence: 'REF-1', previous: null } as const;
+  const grant = {
+    ...base,
+    id: uuid(),
+    kind: 'Consent',
+    purpose: 'Marketing',
+    status: 'Granted',
+  } as const;
+  const msg = { ...base, id: uuid(), kind: 'Message', topic: 'Arrival', status: 'Failed' } as const;
+  await expect(continuity.event(desk, p, grant)).rejects.toMatchObject({ status: 403 });
+  await continuity.event(owner, p, grant);
+  await expect(continuity.event(owner, p, msg)).rejects.toMatchObject({ status: 403 });
+  const service = { ...grant, purpose: 'Service', id: uuid() } as const;
+  await continuity.event(owner, p, service);
+  await Promise.all([1, 2].map(() => continuity.event(owner, p, { ...msg, previous: service.id })));
+  await continuity.event(owner, p, {
+    ...service,
+    previous: service.id,
+    status: 'Withdrawn',
+    id: uuid(),
+  });
+  await expect(
+    continuity.event(owner, p, { ...msg, previous: service.id, id: uuid() }),
+  ).rejects.toMatchObject({ status: 409 });
+  const result = await continuity.event(owner, p, { kind: 'history', booking });
+  expect(result).toMatchObject({
+    history: [
+      { status: 'Withdrawn' },
+      { status: 'Failed' },
+      { purpose: 'Service' },
+      { purpose: 'Marketing' },
+    ],
+  });
+  expect(deskEvent.safeParse({ ...msg, amount: 10 }).success).toBe(false);
+});
+async function outage() {
+  const f = await fixture();
+  const { p, owner, room, booking, desk, setup } = f;
+  await setup();
+  await db.$executeRaw`insert into booking_categories(property_id,code,label,capacity,adults,children,beds,amenities) values(${p},'DBL','Double',2,2,0,1,'Desk')`;
+  await db.$executeRaw`insert into booking_inventory(property_id,room,legacy_id,category,capacity,verified_by,approved_by)values(${p},${room},'101','DBL',2,${desk.id},${owner.id})`;
+  await db.$executeRaw`insert into hotel_controls(property_id,id,kind,code,data,author) values(${p},${uuid()},'RoomType',${room},'{"type":"DBL","capacity":"2"}',${owner.id}),(${p},${uuid()},'Rate','TEST','{"type":"DBL","nightly":"12300"}',${owner.id})`;
+  await db.$executeRaw`insert into hotel_room_work(property_id,room,worker,state,version) values(${p},${room},${desk.id},'Released',2)`;
+  await db.$executeRaw`update hotel_bookings set deposit=24600,party_size=1 where id=${booking}`;
+  await db.$executeRaw`insert into hotel_nights(property_id,room,night,booking) select property_id,room,arrival+i,id from hotel_bookings cross join generate_series(0,1) i where id=${booking}`;
+  await db.staffShift.create({
+    data: {
+      propertyId: p,
+      userId: owner.id,
+      role: 'front_desk',
+      startsAt: new Date(Date.now() - 5000),
+      endsAt: new Date(Date.now() + 3600000),
+      createdBy: owner.id,
+    },
+  });
+  const proof = uuid(),
+    station = createHash('sha256').update(proof).digest('hex');
+  const day = (n: number) =>
+    new Date(Date.now() + 3600000 + 86400000 * n).toISOString().slice(0, 10);
+  const prepare = {
+    kind: 'Prepare',
+    id: uuid(),
+    station,
+    proof,
+    start: day(3),
+    end: day(4),
+    guests: 1,
+  } as const;
+  const enable = (revision = 0) =>
+    continuity.publishPolicy(
+      owner,
+      p,
+      'offline',
+      {
+        page: 'offline',
+        draft: true,
+        emergency: true,
+        minutes: 30,
+        rooms: ['001'],
+        stations: [station],
+        revision,
+        reason: 'Test decision',
+      },
+      'verified',
+    );
+  return { ...f, prepare, enable };
+}
+it('requires station proof, rejects financial payloads and replays once as an unconfirmed enquiry', async () => {
+  const { owner, p, prepare, enable, desk } = await outage();
+  await expect(continuity.event(owner, p, prepare)).rejects.toMatchObject({ status: 403 });
+  await enable();
+  await expect(continuity.event(owner, p, { ...prepare, proof: uuid() })).rejects.toMatchObject({
+    status: 403,
+  });
+  const snap = await continuity.event(owner, p, prepare);
+  expect(snap).toMatchObject({ draft: true, offers: [{ number: '001' }] });
+  const entry = {
+    kind: 'Draft',
+    id: uuid(),
+    permit: prepare.id,
+    proof: prepare.proof,
+    station: prepare.station,
+    index: 0,
+    captured: Date.now(),
+    reference: 'RX-305',
+    contactRef: 'G-1',
+    termsRef: 'T-1',
+  } as const;
+  expect(deskEvent.safeParse({ ...entry, payment: 'Cash' }).success).toBe(false);
+  await expect(continuity.event(desk, p, entry)).rejects.toMatchObject({ status: 403 });
+  await Promise.all([1, 2].map(() => continuity.event(owner, p, entry)));
+  expect(await db.$queryRaw`select state from hotel_bookings where id=${entry.id}`).toEqual([
+    { state: 'Enquiry' },
+  ]);
+  expect(await db.$queryRaw`select booking from hotel_nights where booking=${entry.id}`).toEqual(
+    [],
+  );
+  await expect(
+    continuity.event(owner, p, { ...entry, reference: 'Changed' }),
+  ).rejects.toMatchObject({ status: 409 });
+  await enable(1);
+  await expect(continuity.event(owner, p, { ...entry, id: uuid() })).rejects.toMatchObject({
+    status: 409,
+  });
+});
+it('serialises exclusive allocation, blocks online arrival and admits once through the existing stay command', async () => {
+  const { p, owner, prepare, enable, booking } = await outage();
+  await enable();
+  await continuity.event(owner, p, { ...prepare, booking });
+  await expect(
+    continuity.event(owner, p, { ...prepare, id: uuid(), booking }),
+  ).rejects.toMatchObject({ status: 409 });
+  await expect(
+    db.$transaction(async (tx) =>
+      command(await context(tx, p, owner), {
+        id: uuid(),
+        kind: 'Arrival',
+        reason: 'Online duplicate',
+        fields: { booking, bookingRevision: '1', guest: 'guest', registration: 'REG', guests: '1' },
+      }),
+    ),
+  ).rejects.toThrow(/exclusive/);
+  const entry = {
+    kind: 'Admit',
+    id: uuid(),
+    permit: prepare.id,
+    proof: prepare.proof,
+    station: prepare.station,
+    registration: 'REG-1',
+    guest: 'Fixture name',
+    captured: Date.now(),
+  } as const;
+  await expect(continuity.event(owner, p, { ...entry, captured: 1 })).rejects.toMatchObject({
+    status: 409,
+  });
+  await Promise.all([1, 2].map(() => continuity.event(owner, p, entry)));
+  expect(await db.roomStay.count({ where: { id: booking } })).toBe(1);
+  expect(
+    JSON.stringify(await db.$queryRaw`select * from reception_events where property_id=${p}`),
+  ).not.toContain('Fixture name');
+  await expect(continuity.event(owner, p, { ...entry, id: uuid() })).rejects.toMatchObject({
+    status: 409,
+  });
+});
+it('keeps an expired allocation until a different reviewer confirms recovery',async()=>{
+ const {owner,member,p,booking,prepare,enable}=await outage()
+ await enable()
+ await continuity.event(owner,p,{...prepare,booking})
+ const reviewer=await member('group_admin')
+ const release=(operator:StaffUserData)=>continuity.publishPolicy(operator,p,'offline',{page:'release',permit:prepare.id,reason:'Verified vacancy and reconciled station'},'verified')
+ await expect(release(reviewer)).rejects.toMatchObject({status:400})
+ await db.$executeRaw`update reception_events set details=jsonb_set(details,'{until}','1') where property_id=${p} and id=${prepare.id}`
+ await expect(release(owner)).rejects.toMatchObject({status:400})
+ expect(await continuity.readPolicy(reviewer,p,'offline')).toMatchObject({allocations:[{permit:prepare.id}]})
+ await release(reviewer)
+ expect(await continuity.readPolicy(reviewer,p,'offline')).toMatchObject({allocations:[]})
+ expect(await db.auditLog.count({where:{actorId:reviewer.id,action:'reception.release'}})).toBe(1)
+})
+it('rejects a stale price without allocating inventory or recording a posting',async()=>{
+ const {owner,p,prepare,enable}=await outage()
+ await enable()
+ await continuity.event(owner,p,prepare)
+ await db.$executeRaw`update hotel_controls set revision=revision+1 where property_id=${p} and kind='Rate'`
+ const event={kind:'Draft',id:uuid(),permit:prepare.id,proof:prepare.proof,station:prepare.station,index:0,captured:Date.now(),reference:'RX-304',contactRef:'G-1',termsRef:'T-1'} as const
+ await expect(continuity.event(owner,p,event)).rejects.toMatchObject({status:409})
+ expect(await db.$queryRaw`select id from hotel_bookings where property_id=${p} and id=${event.id}`).toEqual([])
+ expect(await db.$queryRaw`select id from hotel_evidence where property_id=${p} and id=${event.id}`).toEqual([])
+})

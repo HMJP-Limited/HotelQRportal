@@ -1,3 +1,5 @@
+import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
+import { deskEvent, policyInput, policy, exchange } from './reception-continuity.js';
 import { compareOffers, compareQuery, roomBoard } from './reception-board.js';
 import { randomUUID } from 'node:crypto';
 import {
@@ -83,6 +85,8 @@ async function access(tx: Tx, user: StaffUserData) {
     {
       property: { id: string; name: string };
       manage: boolean;
+      admin: boolean;
+      tasks: string[];
       guestAccess: boolean;
       finance: boolean;
       configure: boolean;
@@ -100,6 +104,8 @@ async function access(tx: Tx, user: StaffUserData) {
       property: a.property,
       finance: !!last?.finance || admin || a.role === 'accountant',
       manage,
+      admin: admin || !!last?.admin,
+      tasks,
       view: manage || tasks.includes('reception.view'),
       guestAccess: !!last?.guestAccess || admin || tasks.includes('reception.guests'),
       configure:
@@ -292,7 +298,61 @@ export class ReceptionWorkspaceController {
   constructor(
     private db: PrismaClient,
     private auth: AuthService,
+    private encryption: PhoneEncryptionService,
   ) {}
+
+  @Get('admin/reception-policy/:propertyId/:page')
+  @Header('Cache-Control', 'private, no-store')
+  readPolicy(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Param('page') page: string,
+  ) {
+    return this.db.$transaction(async (tx) => {
+      const r = (await access(tx, user)).get(p);
+      permit(r);
+      return policy(tx, p, user, r, page);
+    });
+  }
+  @Post('admin/reception-policy/:propertyId/:page')
+  publishPolicy(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Param('page') page: string,
+    @Body(new ZodValidationPipe(policyInput)) input: z.infer<typeof policyInput>,
+    @Headers('x-step-up-token') step?: string,
+  ) {
+    if (!this.auth.verifyStepUp(step, user.id))
+      throw new ForbiddenException({
+        error: {
+          code: 'STEP_UP_REQUIRED',
+          message: 'Verify your identity to change reception policy.',
+        },
+      });
+    return this.db.$transaction(async (tx) => {
+      await lock(tx, p);
+      const r = (await access(tx, user)).get(p);
+      permit(r);
+      return policy(tx, p, user, r, page, input);
+    });
+  }
+  @Post('staff/reception/events/:propertyId')
+  @Header('Cache-Control', 'private, no-store')
+  event(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(deskEvent)) input: z.infer<typeof deskEvent>,
+  ) {
+    return this.db.$transaction(
+      async (tx) => {
+        if (input.kind !== 'history') await lock(tx, p);
+        const r = (await access(tx, user)).get(p);
+        permit(r && (await setting(tx, p)).layout);
+        return exchange(tx, p, user, r, input, this.encryption);
+      },
+      { timeout: 15000 },
+    );
+  }
   @Get('staff/reception/quotes/:propertyId')
   @Header('Cache-Control', 'private, no-store')
   compare(

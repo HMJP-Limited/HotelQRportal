@@ -3,6 +3,15 @@ import { GREETING_TASKS, greetingOutletTask } from './greeting-access.js';
 export const STAFF_TASKS = {
   ...GREETING_TASKS,
   'reception.view': ['/reception', 'Open the reception diary (read only)'],
+  'reception.message': ['/reception', 'Record manual service messages'],
+  'reception.consent': ['/reception', 'Manage channel and marketing permissions'],
+  'reception.offline': ['/reception', 'Prepare protected offline availability'],
+  'reception.draft': ['/reception', 'Record provisional offline enquiries'],
+  'reception.admit': ['/reception', 'Use exclusive emergency allocations'],
+  'reception.resolve': [
+    '/settings/booking-room-management/offline',
+    'Reconcile exclusive allocations',
+  ],
   'reception.guests': ['/reception', 'See and search masked guest references'],
   'workspace.configure': [
     '/settings/booking-room-management/workspace',

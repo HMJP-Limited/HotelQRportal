@@ -41,6 +41,10 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
     return save(c, k, v.code, v, id);
   }
   if (v.booking) {
+    const [reserved] = await tx.$queryRaw<
+      { booking: string }[]
+    >`select booking from reception_allocations where property_id=${p} and booking=${v.booking}`;
+    requireThat(!reserved, 'Reconcile the exclusive offline allocation first.');
     const booking = (await bookings(c)).find((x) => x.id === v.booking);
     requireThat(booking, 'Select a booking at this property');
     if (k === 'Convert' || k === 'Amend') return changeBooking(c, k, v, booking);

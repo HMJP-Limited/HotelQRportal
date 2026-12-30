@@ -296,3 +296,23 @@
     border-width: 2px;
   }
 }
+.rx-continuity {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: center;
+  margin-block: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.rx-continuity p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.rx-continuity label {
+  display: grid;
+  max-width: 100%;
+}
+.rx-continuity input {
+  min-width: 0;
+  max-width: 100%;
+}
