@@ -1,3 +1,4 @@
+import { trialDelta } from './workforce-audit.js';
 import { collisions } from './workforce-audit.js';
 import { renewals } from './workforce-audit.js';
 import { migrationBatch } from './workforce-audit.js';
@@ -1437,6 +1438,12 @@ export async function workforce(
         area: 'Roster',
         title: 'Attendance · overlapping clock records and replay checks',
         rows: collisions(rows, hotel.today),
+      });
+    if ((pay || review) && policy?.preview === 'Enabled')
+      sheets.push({
+        area: 'Payroll',
+        title: 'Historical payroll comparison · consecutive registers only · no dispatch',
+        rows: trialDelta(rows),
       });
     if (hr && enabled('Personnel files'))
       sheets.push({

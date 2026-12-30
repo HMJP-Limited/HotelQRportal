@@ -141,3 +141,13 @@ it('keeps touching clocks separate but catches double capture', () => {
     ),
   ).toHaveLength(1);
 });
+
+it('keeps payees omitted from the next register visible', () => {
+  const run = (period: string, number: string) => ({
+    ...row('Run', { period }),
+    lines: [{ number, employee: number, details: { net: '40' } }],
+  });
+  expect(
+    audit.trialDelta([run('2026-02', 'x'), run('2026-01', 'y')]).map((x) => x.difference),
+  ).toEqual(['40.00', '-40.00']);
+});

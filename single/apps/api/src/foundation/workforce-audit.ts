@@ -341,3 +341,30 @@ export function collisions(rows: Entry[], day: string): Data[] {
   }
   return result;
 }
+export function trialDelta(rows: Row[]): Data[] {
+  const registers = new Map<string, Map<string, number>>();
+  for (const r of rows.filter((r) => r.kind === 'Run')) {
+    const b = registers.get(r.fields.period) ?? new Map<string, number>();
+    for (const l of r.lines ?? []) b.set(l.number, (b.get(l.number) ?? 0) + amount(l.details.net));
+    registers.set(r.fields.period, b);
+  }
+  const [current, last] = [...registers.keys()].sort().reverse();
+  if (!last) return [];
+  const a = registers.get(current)!,
+    b = registers.get(last)!;
+  return [...new Set([...a.keys(), ...b.keys()])].map((number) => ({
+    number,
+    previous: last,
+    period: current,
+    before: money(b.get(number) ?? 0),
+    now: money(a.get(number) ?? 0),
+    difference: money((a.get(number) ?? 0) - (b.get(number) ?? 0)),
+    check: !a.has(number)
+      ? 'Verify exit or omission'
+      : !b.has(number)
+        ? 'Verify new payee'
+        : a.get(number) !== b.get(number)
+          ? 'Explain movement'
+          : 'Unchanged',
+  }));
+}
