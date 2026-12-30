@@ -127,3 +127,17 @@ it('checks employment continuity across year end', () => {
     )[0].next,
   ).toBe('Review coverage gap');
 });
+
+it('keeps touching clocks separate but catches double capture', () => {
+  const f = { employee: '1', arrival: '2026-12-01T22:00', departure: '2026-12-02T06:00' };
+  expect(
+    audit.collisions(
+      [
+        row('Time', f),
+        row('Time', f),
+        row('Time', { ...f, arrival: f.departure, departure: '2026-12-02T08:00' }),
+      ],
+      '2026-12-02',
+    ),
+  ).toHaveLength(1);
+});

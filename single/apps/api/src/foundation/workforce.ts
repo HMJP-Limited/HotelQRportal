@@ -1,3 +1,4 @@
+import { collisions } from './workforce-audit.js';
 import { renewals } from './workforce-audit.js';
 import { migrationBatch } from './workforce-audit.js';
 import { readiness as operationalReadiness } from './workforce-audit.js';
@@ -1430,6 +1431,12 @@ export async function workforce(
         area: 'People',
         title: 'Contract renewals · next 60 days and continuity',
         rows: renewals(rows, hotel.today),
+      });
+    if (hr && enabled('Roster planner') && policy?.timekeeping === 'Enabled')
+      sheets.push({
+        area: 'Roster',
+        title: 'Attendance · overlapping clock records and replay checks',
+        rows: collisions(rows, hotel.today),
       });
     if (hr && enabled('Personnel files'))
       sheets.push({

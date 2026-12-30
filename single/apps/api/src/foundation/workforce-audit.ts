@@ -318,3 +318,26 @@ export function renewals(rows: Entry[], day: string): Data[] {
       };
     });
 }
+export function collisions(rows: Entry[], day: string): Data[] {
+  const result: Data[] = [],
+    active = new Map<string, Data>(),
+    from = dayOffset(day, -31);
+  for (const { fields: f } of rows
+    .filter((r) => r.kind === 'Time' && r.fields.departure >= from)
+    .sort((a, b) => a.fields.arrival.localeCompare(b.fields.arrival))) {
+    const p = active.get(f.employee);
+    if (p && p.departure > f.arrival)
+      result.push({
+        number: rows.find((e) => e.id === f.employee)?.fields.number ?? '—',
+        arrival: f.arrival,
+        departure: f.departure,
+        priorEnd: p.departure,
+        next:
+          p.arrival === f.arrival && p.departure === f.departure
+            ? 'Check duplicate submission'
+            : 'Reconcile overlapping clocks',
+      });
+    if (!p || p.departure < f.departure) active.set(f.employee, f);
+  }
+  return result;
+}
