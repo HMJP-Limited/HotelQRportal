@@ -1672,3 +1672,11 @@ form(
   'employee start end dutyPreference reference',
   'Use an approved staff preference to prioritise matching shifts. Unavailable excludes the employee from generated schedules.',
 );
+form(
+  'ParallelSignoff',
+  'Parallel payroll certificate',
+  'Payroll',
+  'review',
+  'period day reference',
+  'Certify the independently checked register after resolving every employee difference. This does not release payments.',
+);

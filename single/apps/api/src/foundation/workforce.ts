@@ -1,3 +1,4 @@
+import { comparePeriod } from './workforce-launch.js';
 import { shiftLoad } from './workforce-launch.js';
 import { personnelHistory } from './workforce-launch.js';
 import { launchSteps } from './workforce-launch.js';
@@ -84,6 +85,7 @@ const gates: Data = {
   DutyPreference: 'timekeeping',
   CloseTrial: 'preview',
   ParallelLedger: 'preview',
+  ParallelSignoff: 'preview',
   CostCentre: 'preview',
   Recurring: 'preview',
   StopRecurring: 'preview',
@@ -1209,6 +1211,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if ((pay || review) && policy?.preview === 'Enabled')
+      sheets.push({
+        area: 'Payroll',
+        title: 'Migration and parallel certification',
+        rows: comparePeriod(rows),
+      });
     if (hr && enabled('Roster planner') && policy?.timekeeping === 'Enabled')
       sheets.push({
         area: 'Roster',
@@ -3067,6 +3075,20 @@ export async function workforce(
       'Unknown employee',
     );
   if (k === 'Incident') unique('reference');
+  if (k === 'ParallelSignoff') {
+    unique('reference');
+    requireThat(
+      v.day <= hotel.today &&
+        comparePeriod(rows).some((s) => s.period === v.period && s.next === 'Complete') &&
+        !rows.some(
+          (x) =>
+            ['Run', 'ParallelLedger'].includes(x.kind) &&
+            x.fields.period === v.period &&
+            [who, target?.author].includes(x.author),
+        ),
+      'Use independent reviewers and resolve all parallel differences first',
+    );
+  }
   if (k === 'DutyPreference') {
     unique('reference');
     requireThat(v.end >= v.start, 'Check preference dates');

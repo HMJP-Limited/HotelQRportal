@@ -797,7 +797,7 @@ export function People({
             .filter(
               (f) =>
                 f.area === area &&
-                ['Employee', 'Salary', 'Adjustment', 'Duty', 'Time'].includes(f.kind),
+                ['Employee', 'Salary', 'Adjustment', 'Duty', 'Time','ParallelLedger'].includes(f.kind),
             )
             .map((f) => (
               <Batch

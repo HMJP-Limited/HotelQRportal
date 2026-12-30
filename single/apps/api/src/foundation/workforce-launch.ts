@@ -37,7 +37,7 @@ export function launchSteps(rows: Entry[], today: string): Data[] {
     has('Policy'),
     true,
     has('Grant'),
-    has('ParallelLedger'),
+    has('ParallelSignoff'),
   ];
   const steps = launchTasks.map((step, i) => {
     const f = of(rows, 'LaunchStep').find((v) => v.launchTask === step);
@@ -133,3 +133,42 @@ export function shiftLoad(rows: Entry[], today: string): Data[] {
     });
 }
 import { night, weekend } from './rota.js';
+import { money } from './pay-engine.js';
+import { amount } from './model.js';
+type Run = Entry & { lines?: { employee: string; number: string; details: Data }[] };
+export function comparePeriod(rows: Run[]): Data[] {
+  const periods = new Set([...of(rows, 'ParallelLedger'), ...of(rows, 'Run')].map((f) => f.period));
+  return [...periods]
+    .sort()
+    .reverse()
+    .map((period) => {
+      const lines = rows.find((r) => r.kind === 'Run' && r.fields.period === period)?.lines ?? [];
+      const opening = new Map<string, Data>();
+      for (const f of of(rows, 'ParallelLedger'))
+        if (f.period === period && !opening.has(f.employee)) opening.set(f.employee, f);
+      let variance = 0;
+      const issues: string[] = [];
+      const ids = new Set([...opening.keys(), ...lines.map((l) => l.employee)]);
+      for (const id of ids) {
+        const a = opening.get(id),
+          l = lines.find((s) => s.employee === id),
+          b = l?.details;
+        variance += (b ? amount(b.net) : 0) - (a ? amount(a.net) : 0);
+        const changes = !a
+          ? 'Missing register entry'
+          : !b
+            ? 'Missing payroll line'
+            : ['gross', 'employeePension', 'paye', 'net', 'employerCost']
+                .filter((k) => amount(a[k]) !== amount(b[k]))
+                .join(', ');
+        if (changes) issues.push((l?.number || a?.reference) + ' · ' + changes);
+      }
+      return {
+        period,
+        employees: String(ids.size),
+        netVariance: money(variance),
+        exceptions: String(issues.length),
+        next: issues.join(' | ') || (ids.size ? 'Complete' : 'Empty period'),
+      };
+    });
+}

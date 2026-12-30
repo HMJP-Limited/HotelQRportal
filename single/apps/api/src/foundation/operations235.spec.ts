@@ -43,3 +43,17 @@ it('counts weekend nights and flags missing attendance', () => {
   )[0];
   expect([r.weekends, r.nights, r.unmatched]).toEqual(['1', '1', '1']);
 });
+import { comparePeriod } from './workforce-launch.js';
+it('detects missing people even with zero aggregate variance across a year', () => {
+  const periods = Array.from({ length: 12 }, (_, i) => ({
+    period: '2026-' + String(i + 1).padStart(2, '0'),
+  }));
+  const r = comparePeriod(
+    periods.flatMap((f) => [
+      row('ParallelLedger', { ...f, employee: 'a', net: '10' }),
+      { ...row('Run', f), lines: [{ employee: 'b', number: '2', details: { net: '10' } }] },
+    ]),
+  );
+  expect(r).toHaveLength(12);
+  expect(r.every((x) => x.exceptions === '2' && x.netVariance === '0.00')).toBe(true);
+});
