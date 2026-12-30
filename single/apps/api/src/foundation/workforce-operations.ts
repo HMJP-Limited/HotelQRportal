@@ -84,3 +84,22 @@ export function parallelLedger(rows: Run[]): Data[] {
     };
   });
 }
+export function myChanges(lines: Data[]): Data[] {
+  const sorted = [...lines].sort((a, b) => a.period.localeCompare(b.period));
+  return sorted
+    .map((line, i) => {
+      const prev = sorted[i - 1];
+      const change = (k: string) => (prev ? money(amount(line[k]) - amount(prev[k])) : '—');
+      return {
+        period: line.period,
+        previous: prev?.period ?? '—',
+        gross: line.gross,
+        grossChange: change('gross'),
+        deductions: line.deductions,
+        deductionChange: change('deductions'),
+        net: line.net,
+        netChange: change('net'),
+      };
+    })
+    .reverse();
+}

@@ -69,3 +69,10 @@ it('flags offsetting one-kobo differences even when net agrees', () => {
     ])[0].check,
   ).toBe('paye, employeePension');
 });
+import { myChanges } from './workforce-operations.js';
+it('compares private statements in order without exporting hidden fields', () => {
+  const a = { gross: '30', deductions: '2', net: '28', period: '2026-02', secret: 'private' };
+  const result = myChanges([a, { ...a, period: '2026-01', net: '29' }]);
+  expect(result[0].netChange).toBe('-1.00');
+  expect(result[0]).not.toHaveProperty('secret');
+});

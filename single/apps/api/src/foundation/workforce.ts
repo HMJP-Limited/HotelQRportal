@@ -1,3 +1,4 @@
+import { myChanges } from './workforce-operations.js';
 import { parallelLedger } from './workforce-operations.js';
 import { forecastDemand } from './workforce-operations.js';
 import { induction } from './workforce-operations.js';
@@ -1190,6 +1191,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (me && rights.self && enabled('My workspace'))
+      sheets.push({
+        area: 'Self service',
+        title: 'My salary and deduction changes',
+        rows: myChanges(personal()),
+      });
     if ((pay || review) && policy?.preview === 'Enabled')
       sheets.push({
         area: 'Payroll',
@@ -2994,6 +3001,18 @@ export async function workforce(
       'Unknown employee',
     );
   if (k === 'Incident') unique('reference');
+  if (k === 'Request' && v.requestType === 'Payslip acknowledgement')
+    requireThat(
+      v.start.slice(0, 7) === v.end.slice(0, 7) &&
+        rows.some(
+          (r) =>
+            r.kind === 'Run' &&
+            r.fields.period === v.start.slice(0, 7) &&
+            r.lines?.some((l) => l.employee === employees.find(e=>e.fields.login===(target?.author??who))?.id) &&
+            rows.some((t) => t.kind === 'Reconcile' && t.fields.run === r.id),
+        ),
+      'Choose the month of your reconciled payslip',
+    );
   if (k === 'ParallelLedger') {
     unique('reference');
     requireThat(

@@ -1588,3 +1588,10 @@ form(
   'employee period gross paye employeePension otherDeductions net employerCost reference',
   'Enter independent payroll figures. Other deductions exclude PAYE and employee pension. This comparison never posts or pays. Use a new reference for corrections.',
 );
+choices.requestType.push(
+  'Payslip acknowledgement',
+  'Incentive dispute',
+  'Employment confirmation',
+  'Service charge enquiry',
+  'Private grievance follow-up',
+);
