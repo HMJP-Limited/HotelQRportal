@@ -529,8 +529,8 @@ export function Resources({ propertyId }: { propertyId: string }) {
                   </select>
                 </label>
               )}
-              <label>Rollback versions per image (3–30)<input type="number" min={3} max={30} disabled={busy} value={s.rollbackVersions??3} onChange={e=>update('rollbackVersions', Number(e.target.value))}/></label>
-              <label>Workspace budget in GiB<input type="number" min={1} max={100} disabled={busy} value={s.workspaceBudget??4} onChange={e=>update('workspaceBudget',Number(e.target.value))}/></label>
+              <label>Rollback versions per image (3–30)<input type="number" min={3} max={30} disabled={busy} value={s.rollbackVersions??3} onChange={e=>update({rollbackVersions: Number(e.target.value)})}/></label>
+              <label>Workspace budget in GiB<input type="number" min={1} max={100} disabled={busy} value={s.workspaceBudget??4} onChange={e=>update({workspaceBudget: Number(e.target.value)})}/></label>
               <label>
                 Free space target (GiB)
                 <input type="number" min={40} max={512} disabled={busy} value={s.targetGiB ?? 80} onChange={e=>update({targetGiB:Number(e.target.value)})}/>
