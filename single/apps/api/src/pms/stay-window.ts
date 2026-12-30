@@ -49,6 +49,3 @@ export async function guardDiary(
 export async function saveWindow(tx: Tx, id: string, at: Date) {
   await tx.$executeRaw`insert into booking_stay_windows(stay,expected_at) values(${id},${at}) on conflict(stay) do update set expected_at=excluded.expected_at,revision=booking_stay_windows.revision+1`;
 }
-export async function requireInspection(tx: Tx, id: string) {
-  await tx.$executeRaw`update hotel_room_work w set state='Rework',version=w.version+1,updated=now() where w.room=${id} and exists(select from booking_inventory where room=w.room)`;
-}

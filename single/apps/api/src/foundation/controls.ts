@@ -1,3 +1,4 @@
+import { workRights } from './turnover.js';
 import { reviewDeparture } from './desk.js';
 import { allowPosting, checkoutRight } from '../foundation/checkout.js';
 import { rule } from './registration-gate.js';
@@ -313,10 +314,13 @@ export async function read(c: Ctx, date?: string) {
     financial = access.finance || access.audit,
     rooms = access.front || access.inspector || access.cleaner;
   const day = date || c.today;
+  const rights = await workRights(c);
   const visible = Object.fromEntries(
     Object.entries(forms).filter(
       ([key, form]) =>
-        access[form.access] && (key !== 'Expense' || lookup(c, 'Policy', 'Expenses')),
+        access[form.access] &&
+        (!Object.hasOwn(rights, key) || rights[key as keyof typeof rights]) &&
+        (key !== 'Expense' || lookup(c, 'Policy', 'Expenses')),
     ),
   );
   const queue = (await tickets(c))
@@ -326,7 +330,7 @@ export async function read(c: Ctx, date?: string) {
       canDecide: canDecide(c, t),
       canWithdraw: t.author === who && ['Pending', 'Endorsed'].includes(t.state),
     }));
-  const work = rooms ? await roomWork(c) : [];
+  const work = rooms && rights.queue ? await roomWork(c) : [];
   const auditor = access.audit;
   const people = access.owner || access.hr || access.pay || access.admin || auditor;
   const staff = c.staff

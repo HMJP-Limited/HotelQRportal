@@ -1,3 +1,4 @@
+import { turnover, workOptions } from '../../staff/src/lib/turnover';
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import {
@@ -48,9 +49,17 @@ function Board({ d, path, action }: { d: State; path: string } & FromDesk) {
   const [area, choose] = useState(action ? 'Reservations' : 'Reviews'),
     [kind, select] = useState(action?.kind || ''),
     [limit, more] = useState(15);
+  const [floor, setFloor] = useState('');
+  const jobs = turnover(d.work, floor);
   const opts = options(d);
   const areas = Array.from(
-    new Set(['Reviews', ...Object.values(d.forms).map((f) => f.area), 'Records', 'History']),
+    new Set([
+      'Reviews',
+      ...Object.values(d.forms).map((f) => f.area),
+      ...(d.work.length ? ['Reservations'] : []),
+      'Records',
+      'History',
+    ]),
   );
   const forms = Object.entries(d.forms).filter(([, x]) => x.area === area);
   const op = forms.some(([k]) => kind === k) ? kind : forms[0]?.[0] || '';
@@ -64,6 +73,8 @@ function Board({ d, path, action }: { d: State; path: string } & FromDesk) {
   const fields = f?.fields.split(' ') || [];
   const rows = d.finance?.days[6]?.outlets || [];
   function inputs(key: string): Input[] {
+    if (key === 'room' && fields.includes('version'))
+      return [{ key, label: 'Room', items: workOptions(d.work, opts.room ?? new Map()) }];
     if (key === 'bookingRevision') return [];
     if (key === 'booking') {
       const items = bookingOptions(d, op);
@@ -115,7 +126,7 @@ function Board({ d, path, action }: { d: State; path: string } & FromDesk) {
           : k === 'day' && op !== 'Attendance'
             ? d.day
             : k === 'version'
-              ? String(d.work.find((x) => x.room === v.room)?.version ?? 0)
+              ? ''
               : v[k]!,
       ]),
     );
@@ -149,6 +160,32 @@ function Board({ d, path, action }: { d: State; path: string } & FromDesk) {
         }}
         value={area}
       />
+      {area === 'Reservations' && (jobs.floors.length > 0 || !!floor) && (
+        <View style={s.card}>
+          <Text style={s.h}>Room turnover</Text>
+          <Choice
+            label="Floor"
+            items={[{ id: '', name: 'All floors' }, ...jobs.floors.map((id) => ({ id, name: id }))]}
+            set={setFloor}
+            value={floor}
+          />
+          <Text style={s.cap}>{jobs.summary}</Text>
+          {jobs.rows.map((w) => (
+            <View key={w.room} style={s.card}>
+              <Text style={s.h}>
+                Room {w.number} · Floor {w.floor} · {w.category}
+              </Text>
+              <Text style={s.text}>
+                {w.state} · {w.age}
+              </Text>
+              <Text style={s.text}>
+                Due in {w.arrival} · {w.setup}
+              </Text>
+              {!!w.alerts && <Text style={s.cap}>{w.alerts}</Text>}
+            </View>
+          ))}
+        </View>
+      )}
       {f && (
         <>
           <Choice

@@ -63,7 +63,6 @@ export async function dirtyRoom(
   snapshot: object,
 ) {
   await tx.$executeRaw`insert into checkout_events(property_id,booking,room,segment,actor,departed,snapshot) values(${p},${id},${room},${segment},${actor},${at},${JSON.stringify(snapshot)}::jsonb)`;
-  await tx.$executeRaw`update hotel_room_work set state='Rework',version=version+1,updated=now() where property_id=${p} and room=${room}`;
 }
 
 // Retain the underlying finance / room duty checks and apply current group and individual restrictions.

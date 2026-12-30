@@ -2790,3 +2790,135 @@ it('validates a walk-in estimate without blocking inventory until an explicit ho
   expect(await claims()).toHaveLength(1);
   await expect(post(desk, 'Hold', { ...data, reference: uuid() })).rejects.toThrow();
 });
+
+it('creates one unassigned turnover on close, protects every generation and never releases on a stale inspection', async () => {
+  const { room, p, worker, owner, admin, get, post } = await fixture();
+  await post(owner, 'Duty', {
+    assignment: worker.assignment,
+    duty: 'Housekeeping',
+    action: 'Grant',
+  });
+  const checkIn = () =>
+    db.roomStay.create({ data: { roomId: room, guestNameDigest: 'private', folioRef: uuid() } });
+  const close = (id: string) =>
+    db.roomStay.update({ where: { id }, data: { checkedOutAt: new Date() } });
+  const first = await checkIn();
+  await expect(post(admin, 'Assign', { room, worker: worker.id, version: '0' })).rejects.toThrow();
+  await close(first.id);
+  const replay = (id: string) => db.$queryRaw`select start_room_turnover(${id})::text`;
+  await Promise.all([replay(first.id), replay(first.id)]);
+  expect((await get(admin)).work).toMatchObject([{ worker: null, version: 1, state: 'Rework' }]);
+  expect((await get(worker)).work).toEqual([]);
+  await post(admin, 'Assign', { room, worker: worker.id, version: '1' });
+  await post(worker, 'Clean', { room, version: '2' });
+  await post(admin, 'Inspect', { room, version: '3', outcome: 'Released' });
+  const next = await checkIn();
+  await db
+    .$transaction(async (tx) => {
+      await tx.roomStay.update({ where: { id: next.id }, data: { checkedOutAt: new Date() } });
+      throw Error('rollback');
+    })
+    .catch((e) => expect(e.message).toBe('rollback'));
+  expect((await get(admin)).work[0].state).toBe('Released');
+  await close(next.id);
+  await replay(first.id);
+  await replay(next.id);
+  expect(
+    await db.$queryRaw`select version from room_turnovers where property_id=${p} order by version`,
+  ).toEqual([{ version: 1 }, { version: 5 }]);
+  await expect(
+    post(admin, 'Inspect', { room, version: '3', outcome: 'Released' }),
+  ).rejects.toThrow();
+  await expect(post(worker, 'Clean', { room, version: '5' })).rejects.toThrow();
+  expect((await get(admin)).work[0]).toMatchObject({ version: 5, state: 'Rework', worker: null });
+});
+
+it('orders confirmed arrivals by hotel time, masks booking IDs and alerts on reassignment, overdue work and failed delivery', async () => {
+  const { room, p, worker, member, owner, admin, get, post, today } = await fixture();
+  const other = await member('runner');
+  const second = await db.room.create({ data: { propertyId: p, number: '99', floor: 'Upper' } });
+  const policy = { taskGrants: true, showPreparation: true, minutes: 15, priority: true };
+  await db.$executeRaw`insert into hotel_controls(property_id,id,kind,code,data,author) values(${p},${uuid()},'GuestPolicy','cleaning',${JSON.stringify({ json: JSON.stringify(policy) })}::jsonb,${owner.id})`;
+  const sub = await db.webhookSubscription.create({
+    data: {
+      propertyId: p,
+      name: 'Synthetic',
+      url: 'https://example.invalid',
+      secretEncrypted: 'test',
+      events: ['room.service'],
+    },
+  });
+  for (const w of [worker, other])
+    await post(owner, 'Duty', { assignment: w.assignment, duty: 'Housekeeping', action: 'Grant' });
+  for (const r of [room, second.id]) {
+    await post(admin, 'RoomType', { room: r, type: 'DLX', capacity: '2' });
+    await seedApproved(p, r);
+    await db.$executeRaw`update booking_inventory set arrival_time=${r === room ? '16:00' : '12:00'}::time where room=${r}`;
+    const booking = uuid();
+    await db.$executeRaw`insert into hotel_bookings(property_id,id,room,reference,arrival,departure,plan,nightly,state) values(${p},${booking},${r},${'PRIVATE-' + r},${today}::date+1,${today}::date+2,'TEST',10000,'Confirmed')`;
+    await post(owner, 'PrepareRoom', {
+      booking,
+      bookingRevision: '1',
+      preparation: 'Shower chair',
+    });
+    await post(admin, 'Assign', { room: r, worker: worker.id, version: '0' });
+  }
+  expect((await get(worker)).work).toEqual([]);
+  await expect(post(worker, 'Clean', { room, version: '1' })).rejects.toThrow();
+  await db.$executeRaw`insert into staff_page_grants(assignment_id,property_id,user_id,role,tasks) values(${worker.assignment},${p},${worker.id},'runner',array['reception.cleaning.queue','reception.cleaning.clean'])`;
+  const jobs = (await get(worker)).work;
+  expect(jobs.map((j) => j.number)).toEqual(['99', '21']);
+  expect(jobs[0]).toMatchObject({ category: 'DLX', floor: 'Upper', preparation: 'Shower chair' });
+  expect(JSON.stringify(jobs)).not.toMatch(/PRIVATE|booking|guest/i);
+  await post(admin, 'Assign', { room, worker: other.id, version: '1' });
+  await db.$executeRaw`update hotel_room_work set opened_at=now()-interval '23 minutes' where room=${room}`;
+  const event = await db.webhookEvent.findFirstOrThrow({
+    where: { aggregateId: room, type: 'room.service' },
+  });
+  await db.webhookDelivery.create({
+    data: { subscriptionId: sub.id, eventId: event.id, status: 'dead_letter', attempts: 5 },
+  });
+  const flagged = (await get(admin)).work.find((j) => j.room === room);
+  expect(flagged).toMatchObject({ failed: true, reassigned: true, overdue: true });
+  expect((await get(worker)).work.map((j) => j.room)).toEqual([second.id]);
+  await post(worker, 'Clean', { room: second.id, version: '1' });
+});
+
+it('enforces configured cleaning start and independent staged release after failed inspection', async () => {
+  const { room, p, worker, owner, admin, post, get } = await fixture();
+  for (const [page, policy] of [
+    [
+      'cleaning',
+      {
+        taskGrants: false,
+        showPreparation: false,
+        minutes: 30,
+        priority: true,
+        requireStart: true,
+      },
+    ],
+    ['inspection', { separateRelease: true }],
+  ] as const) {
+    await db.$executeRaw`insert into hotel_controls(property_id,id,kind,code,data,author) values(${p},${uuid()},'GuestPolicy',${page},${JSON.stringify({ json: JSON.stringify(policy) })}::jsonb,${owner.id})`;
+  }
+  await post(owner, 'Duty', {
+    assignment: worker.assignment,
+    duty: 'Housekeeping',
+    action: 'Grant',
+  });
+  await post(admin, 'Assign', { room, worker: worker.id, version: '0' });
+  await expect(post(worker, 'Clean', { room, version: '1' })).rejects.toThrow();
+  await post(worker, 'StartCleaning', { room, version: '1' });
+  expect((await get(worker)).work[0].state).toBe('Cleaning');
+  await post(worker, 'Clean', { room, version: '2' });
+  await post(admin, 'Inspect', { room, version: '3', outcome: 'Rework' });
+  await post(worker, 'StartCleaning', { room, version: '4' });
+  await post(worker, 'Clean', { room, version: '5' });
+  await post(admin, 'Inspect', { room, version: '6', outcome: 'Released' });
+  expect((await get(owner)).work[0].state).toBe('Inspected');
+  await expect(post(admin, 'ReleaseRoom', { room, version: '7' })).rejects.toThrow();
+  const release = () => post(owner, 'ReleaseRoom', { room, version: '7' });
+  const results = await Promise.allSettled([release(), release()]);
+  expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  expect((await get(owner)).work[0]).toMatchObject({ state: 'Released', version: 8 });
+});

@@ -1,13 +1,7 @@
 import { issuePdf } from '../printer/snapshot.js';
 import { profiles, profile, recordDocument, copies } from '../printer/profiles.js';
 import { letterhead } from '../printer/sheet.js';
-import {
-  guardDiary,
-  canDateStay,
-  expectedDeparture,
-  saveWindow,
-  requireInspection,
-} from './stay-window.js';
+import { guardDiary, canDateStay, expectedDeparture, saveWindow } from './stay-window.js';
 import { buildFolioPdf, stayAmounts, stayStatement } from './folio-pdf.js';
 import type { FastifyReply } from 'fastify';
 import {
@@ -379,7 +373,6 @@ export class FolioController {
         const now = new Date();
         await guardDiary(tx, current.room.propertyId, destination, now, window?.at ?? null);
         await tx.roomStay.update({ where: { id }, data: { checkedOutAt: now } });
-        await requireInspection(tx, current.roomId);
         next = (
           await tx.roomStay.create({
             data: {

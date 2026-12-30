@@ -1278,6 +1278,10 @@ it('rechecks destination release and replays one move with cleaning and a late r
   await Promise.all([call(y), call(y)]);
   await expect(call({ ...y, room: '003' })).rejects.toThrow();
   expect(await db.roomStay.count({ where: { folioGroupId: booking } })).toBe(1);
+  await db.$queryRaw`select start_room_turnover(${booking})::text`;
+  expect(
+    await db.$queryRaw`select count(*)::int n from room_turnovers where segment=${booking} and room=${room}`,
+  ).toEqual([{ n: 1 }]);
   expect(await db.$queryRaw`select state from hotel_room_work where room=${room}`).toEqual([
     { state: 'Rework' },
   ]);
