@@ -129,10 +129,10 @@ it('separates employee records, approvals, previews, provider totals and self-se
   await expect(create(a, 'Employee', profile)).rejects.toThrow();
   const contacts = { contact: "Test change", emergency: "Test emergency", residence: "Test home", reference };
   await expect(create(outsider, "MyContacts", contacts)).rejects.toThrow();
-  const correction = await create(worker, "MyContacts", contacts);
+  const contactCorrection = await create(worker, "MyContacts", contacts);
   await expect(create(worker, "MyContacts", contacts)).rejects.toThrow();
-  await expect(approve(worker, correction)).rejects.toThrow();
-  await approve(b, correction);
+  await expect(approve(worker, contactCorrection)).rejects.toThrow();
+  await approve(b, contactCorrection);
   await submit(a, b, 'Contract', {
     employee,
     start,
