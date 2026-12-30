@@ -247,3 +247,46 @@ export function rewards(rows: Row[]): Data[] {
       }),
     );
 }
+export function packets(rows: Entry[], today: string): Data[] {
+  return rows
+    .filter((x) => x.kind === 'Calendar')
+    .map(({ fields: f, id }) => {
+      const linked = rows.filter((x) => x.fields.calendar === id);
+      const template = rows.find(
+        (x) =>
+          x.kind === 'FilingLayout' &&
+          x.fields.authority === f.authority &&
+          x.fields.scheme === f.scheme,
+      )?.fields;
+      const ack = linked.find((x) => x.kind === 'PortalReceipt')?.fields;
+      const stage = linked.find((x) => x.kind === 'FilingStage')?.fields.filingStep;
+      const proof = linked.find((x) => x.kind === 'Filing');
+      const missing = [
+        !template && 'Cover instructions',
+        ack?.response !== 'Accepted' && 'Acknowledgement',
+        !proof && 'Independent evidence',
+        stage !== 'Closed' && 'Close',
+      ].filter(Boolean);
+      return {
+        deadline: f.deadline,
+        authority: f.authority,
+        scheme: f.scheme,
+        owner: f.owner,
+        action: !missing.length
+          ? 'Complete'
+          : ack?.response === 'Rejected'
+            ? 'Escalate rejection'
+            : today > f.deadline
+              ? 'Escalate overdue'
+              : today === f.deadline
+                ? 'Due today'
+                : 'Prepare',
+        missing: missing.join(' · ') || '—',
+        heading: template?.heading || '—',
+        instructions: template?.instructions || '—',
+        receipt: ack?.reference || '—',
+        verification: proof?.fields.reference || '—',
+      };
+    })
+    .sort((a, b) => a.deadline.localeCompare(b.deadline));
+}

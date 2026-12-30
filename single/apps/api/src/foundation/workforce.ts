@@ -1,3 +1,4 @@
+import { packets } from './workforce-commissioning.js';
 import { rewards } from './workforce-commissioning.js';
 import { variances } from './workforce-commissioning.js';
 import { integrity } from './workforce-commissioning.js';
@@ -383,7 +384,7 @@ export async function workforce(
   const canSee = (r: RecordRow) => {
     const k = r.kind;
     if (k === 'PayInquiry') return review && desk;
-    if (k === 'FilingStage') return pay || review;
+    if (k === 'FilingStage' || k === 'FilingLayout') return pay || review;
     if (k === 'Rehearsal') return review || treasury;
     if (settlementKinds.includes(k)) return review || (treasury && k !== 'PayrollClose');
     if (['Exchange', 'Receipt'].includes(k)) return review || treasury;
@@ -465,7 +466,7 @@ export async function workforce(
       ].includes(r.kind)
     )
       return review;
-    if (r.kind === 'FilingStage') return review;
+    if (r.kind === 'FilingStage' || r.kind === 'FilingLayout') return review;
     if (r.kind === 'Rehearsal') return review;
     if (settlementKinds.includes(r.kind)) return review && !treasury;
     if (['Exchange', 'Receipt'].includes(r.kind)) return review && !treasury;
@@ -1262,6 +1263,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (pay || review)
+      sheets.push({
+        area: 'Compliance',
+        title: 'Submission covers and deadline escalation',
+        rows: packets(rows, hotel.today),
+      });
     if (pay || review) {
       if (policy?.preview === 'Enabled' && enabled('Hospitality'))
         sheets.push({
@@ -3240,7 +3247,14 @@ export async function workforce(
       'Unknown employee',
     );
   if (k === 'Incident') unique('reference');
-  if (k === 'Acceptance') {
+  if (k === 'FilingLayout') {
+    unique('reference');
+    requireThat(
+      v.instructions.trim().length > 0 && v.heading.trim().length > 0,
+      'Add filing instructions',
+    );
+  }
+  if (k === 'Acceptance' || k === 'DepartmentTrial') {
     unique('reference');
     requireThat(
       v.day <= hotel.today && v.verifiedThrough >= v.day && v.milestoneStatus !== 'Waived',
