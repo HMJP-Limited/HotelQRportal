@@ -130,7 +130,13 @@ def disk():
     fs = os.statvfs("/")
     used = fs.f_blocks - fs.f_bfree
     total = used + fs.f_bavail
-    return dict(total=total * fs.f_frsize, free=fs.f_bavail * fs.f_frsize,
+    scratch = os.statvfs("/tmp")
+    audit = None
+    try:
+        audit = json.loads(Path("/var/lib/hotelqr-resources/release.json").read_text())
+    except (OSError, ValueError):
+        pass
+    return dict(scratch=scratch.f_bavail * scratch.f_frsize, audit=audit,total=total * fs.f_frsize, free=fs.f_bavail * fs.f_frsize,
                 percent=100 * used / total, inodes=100 * (fs.f_files - fs.f_ffree) / max(fs.f_files, 1))
 
 

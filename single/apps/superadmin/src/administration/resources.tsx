@@ -58,7 +58,20 @@ type Report = {
   emergencyAfter: Record<string, number>;
   metrics: {
     at: number;
-    disk: { percent: number; total: number; free: number; inodes: number };
+    disk: {
+      percent: number;
+      total: number;
+      free: number;
+      inodes: number;
+      scratch?: number;
+      audit?: {
+        at: number;
+        pending: { files: number; bytes: number };
+        review: number;
+        protected: number;
+        layers: number;
+      };
+    };
     cpu: number;
     cores: number;
     load: number;
@@ -294,6 +307,30 @@ export function Resources({ propertyId }: { propertyId: string }) {
             <span>File entries used {pct(disk.inodes)}</span>
             <span>Alerts in QR Admin at 80% · 90% · 95%</span>
           </div>
+          <h3>Release capacity</h3>
+          <p>
+            Packaging reserve ·{' '}
+            {disk.free < 6.5 * 2 ** 30 || (disk.scratch ?? Infinity) < 6.5 * 2 ** 30
+              ? 'Below minimum'
+              : 'Check build volume before packaging'}{' '}
+            · 6.5 GiB minimum · 20 GiB operating target
+          </p>
+          {disk.scratch !== undefined && <p>Temporary storage · {size(disk.scratch)} free</p>}
+          {disk.audit && (
+            <>
+              <p>
+                Retention queue · {disk.audit.pending.files} files ·{' '}
+                {size(disk.audit.pending.bytes)} pending final checks
+              </p>
+              <p>
+                Containers · {disk.audit.protected} referenced images · {disk.audit.layers} shared
+                or active layers · {disk.audit.review} other images for manual review
+              </p>
+              <small>
+                Inventory at {stamp(disk.audit.at)} · Keep rollback images and shared layers.
+              </small>
+            </>
+          )}
           <p role="status">{forecast(d.samples, disk.free, disk.total)}</p>
           {d.samples.length > 1 && (
             <div className="host-samples">
