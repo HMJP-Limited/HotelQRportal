@@ -50,6 +50,20 @@ const tracks: Record<string, string[]> = {
   ],
   'Launch evidence': ['Assurance', 'LaunchStep', 'Acceptance', 'LaunchControl'],
 };
+const practical: Record<string, string> = {
+  'Employee onboarding':
+    'HR · Select one staff file. Verify identity against the source document, match the account, check contract dates and have a second reviewer verify the bank record.',
+  'Pay and allowances':
+    'Payroll · Match the salary to the approved grade. Inspect override dates and compare shift, service and duty allowances with the signed roster.',
+  Attendance:
+    'Supervisor · Record a test clock-in and clock-out. Reconnect the kiosk, verify a single interval, then review missed punches and overnight shifts.',
+  'Trial payroll':
+    'Accountant · Use a closed month. Match the independent register to payslips and the journal. Record each difference and obtain independent review before any live run.',
+  'Accounts and close':
+    'Finance · Verify opening balances, match settlement references and compare costs by department. Check the closing statement against the next opening and resolve differences.',
+  'Launch evidence':
+    'QR Admin · Demonstrate an allowed task and a denied task for each role. Restore a backup in isolation and verify counts. Record the reference and an independent reviewer.',
+};
 export function Commission({
   records,
   forms,
@@ -134,6 +148,48 @@ export function Commission({
           variance. Payment dispatch is separate.
         </p>
       )}
+      <p>{practical[active]}</p>
+      <button
+        type="button"
+        onClick={() => {
+          const lines = [
+            'LadyLynx POS · Commissioning review',
+            active,
+            personal
+              ? people.find((x) => x.id === employee)?.title || 'All visible staff'
+              : period || 'All visible periods',
+            new Date().toISOString(),
+            practical[active],
+            'Visible records only. Undated setup records apply across periods. Counts do not certify completion.',
+            ...tasks.map(
+              ({ f, approved, pending }) =>
+                '[  ] ' + f.title + ' · ' + approved + ' approved · ' + pending + ' pending',
+            ),
+            'Exceptions and supporting references ___________________________',
+            'I independently checked the marked steps against the evidence above.',
+            'Reviewer __________ Signature __________ Date __________',
+          ];
+          const w = window.open('', '_blank');
+          if (w) {
+            w.opener = null;
+            w.document.title = 'LadyLynx POS · Commissioning review';
+            for (const [i, line] of lines.entries()) {
+              const el = w.document.createElement(i === 0 ? 'h1' : i === 1 ? 'h2' : 'p');
+              el.textContent = line;
+              w.document.body.appendChild(el);
+            }
+            w.print();
+          } else {
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(new Blob([lines.join('\n\n')], { type: 'text/plain' }));
+            a.download = 'commissioning.txt';
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+          }
+        }}
+      >
+        Print independent review checklist
+      </button>
       <progress value={tasks.filter((x) => x.approved).length} max={tasks.length} />{' '}
       {tasks.filter((x) => x.approved).length} of {tasks.length} steps have approved records
       <table>
