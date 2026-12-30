@@ -1,3 +1,4 @@
+import {calculateCycle} from './period-pay.js'
 import {stationKey,checkProof} from './station-proof.js'
 import { centre, workforceTrends } from './centre.js';
 import { insights } from './insights.js';
@@ -301,6 +302,7 @@ export async function workforce(
     if (['Time', 'Leave', 'Duty', 'Cover'].includes(k))
       return teamScope(r.fields) || (!!me && me.id === r.fields.employee);
     if (k === 'Policy' || k === 'Grade' || k === 'Calendar') return admin || hr || pay || review;
+    if(k==='CyclePay')return pay||review
     if (k === 'Run' || k === 'Supplement') return pay || review;
     if (
       [
@@ -336,6 +338,7 @@ export async function workforce(
       mine.some((a) => a.assignment === v.assignment)
     )
       return false;
+    if(r.kind==='CyclePay')return review
     if (r.kind === 'FilingStage') return review;
     if (r.kind === 'Rehearsal') return review;
     if (settlementKinds.includes(r.kind)) return review && !treasury;
@@ -1020,6 +1023,7 @@ export async function workforce(
               .map((x) => [x.assignment, x.name + ' · ' + x.role]),
           ),
         );
+      if(key==='cycleId')return rows.filter(x=>x.kind==='Cycle').map(x=>[x.id,x.fields.code+' · '+x.fields.start+' – '+x.fields.end])
       if (key === 'poolId')
         return rows
           .filter((x) => x.kind === 'Pool')
@@ -1095,6 +1099,7 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if(pay||review)sheets.push({area:'Payroll',title:'Approved period pay · reconcile before settlement',rows:rows.filter(r=>r.kind==='CyclePay').flatMap(r=>(r.lines??[]).map(l=>({staff:l.number,...l.details,reference:r.fields.reference})))})
     if (
       enabled('Executive intelligence') &&
       (admin || has('director') || pay || review || has('accountant'))
@@ -3172,6 +3177,7 @@ export async function workforce(
     );
   }
   let lines: Snapshot[] | undefined;
+  if(k==='CyclePay'){permit(policy?.preview==='Enabled'&&hotel.currency==='NGN');unique('reference');lines=[calculateCycle(rows,v)];if(deciding)requireThat(JSON.stringify(lines)===JSON.stringify(target!.lines),'Inputs changed. Recalculate period pay')}
   if (k === 'Run') {
     requireThat(
       policy?.preview === 'Enabled' && policy['Group life'] !== 'Unresolved',

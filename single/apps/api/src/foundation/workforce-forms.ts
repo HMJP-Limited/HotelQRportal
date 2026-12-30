@@ -1346,3 +1346,5 @@ form('Letter','Employment letters','People','hr','employee letterType day instru
 form('BadgeStyle','ID card design','People','hr','heading accent layout reference','Choose the heading, colour and field order for single and batch ID cards.')
 form('StationKey','Register attendance kiosk','QR Admin','admin','outlet stationKey latitude longitude radius activation reference','Paste the public key from the signed-in device. Enter coordinates in decimal degrees and a radius in metres. Pause a key to prevent new submissions.')
 form('KioskEvent','Kiosk evidence','Attendance','self','stationKey captured direction latitude longitude accuracy reference proof','Check identity and location before adding confirmed hours to Worked shifts. This evidence does not release pay.')
+choices.payBasis=['Approved hours','Worked days','Fixed period']
+form('CyclePay','Calculate period pay','Payroll','pay','employee cycleId payBasis hourlyRate amount otherDeductions reference','Use the unit rate or fixed period pay. Amount adds approved arrears or separation earnings. Enter reviewed aggregate deductions. Reconcile to the monthly register before settlement. No automatic transfer.')

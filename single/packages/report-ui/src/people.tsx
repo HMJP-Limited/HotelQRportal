@@ -171,6 +171,7 @@ function Input({ f, caption }: { f: Field; caption?: string }) {
 function Breakdown({ item }: { item: Item }) {
   const lines = item.lines;
   if (!lines) return null;
+  if(item.kind==='CyclePay')return <table><caption>Period pay · NGN · payable only after monthly reconciliation</caption><tbody>{Object.entries(lines[0]!.details).map(([k,v])=><tr key={k}><th>{k}</th><td>{v}</td></tr>)}</tbody></table>
   const sum = (...names: string[]) =>
     lines.reduce(
       (n, line) => n + names.reduce((a, k) => a + Math.round(Number(line.details[k]) * 100), 0),
