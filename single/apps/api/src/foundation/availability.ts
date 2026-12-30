@@ -42,6 +42,7 @@ export async function availableRooms(
   end: string,
   room?: string,
   ownHold?: string,
+  arrival = false,
 ) {
   const nights = days(start, end);
   requireThat(
@@ -49,34 +50,22 @@ export async function availableRooms(
     'Select 1 to 365 nights starting today or later',
   );
   return c.tx.$queryRaw<{ id: string; number: string; version?: number }[]>`
-    select r.id,r.number,v.version from rooms r join booking_room_status v on v.room=r.id
-    where r."propertyId"=${c.p} and (${room ?? null}::text is null or r.id=${room ?? null})
-    and v.approved and v.maintenance is not true
-    and (v.sale_from is null or v.sale_from<=${start}::date)
-    and (v.sale_until is null or v.sale_until>=${end}::date)
-    and ${start}::date<=v.today+v.horizon
-    and (not v.occupied or (v.departure>=v.today and v.departure+v.buffer_days<=${start}::date and ${start}::date>v.today))
-    and not exists(select from booking_restrictions m where m.room=r.id and m.cleared is null
-      and m.starts<${end}::date and (m.ends is null or m.ends>${start}::date or m.ends<=v.today))
-    -- A missing materialised night must never make a live booking saleable.
-    -- A checked-out stay, however, has released its remaining nights.
-    and not exists (
-      select 1 from hotel_bookings b
-      where b.property_id=r."propertyId" and b.room=r.id
-        and b.id is distinct from ${ownHold ?? null}::text
-        and b.arrival<${end}::date+v.buffer_days and b.departure+v.buffer_days>${start}::date
-        and (b.state='Confirmed' or (b.state='Held' and b.expires>statement_timestamp()))
-        and not exists (select 1 from room_stays s where s.id=b.id and s."roomId"=r.id
-          and s."checkedOutAt" is not null)
-    )
-    and not exists (
-      select 1 from hotel_nights n
-      join hotel_bookings b on b.property_id=n.property_id and b.id=n.booking
-      where n.room=r.id and n.night>=${start}::date and n.night<${end}::date
-        and n.booking is distinct from ${ownHold ?? null}::text
-        and (b.state<>'Held' or b.expires is null or b.expires>statement_timestamp())
-    )
-    order by r.number`;
+    select * from booking_available(${c.p},${room ?? null},${start}::date,${end}::date,null,null,${ownHold ?? null},null,${arrival ? 'arrival' : 'overnight'})`;
+}
+
+// Read-only exact intervals never reserve inventory. The PMS rechecks under the
+// same room lock as booking writes, including when an occupied stay changes.
+export async function timedRooms(
+  tx: Tx,
+  p: string,
+  room: string | null,
+  start: Date,
+  end: Date | null,
+  mode: 'admit' | 'extend' | 'interval',
+  stay?: string,
+) {
+  return tx.$queryRaw<{ id: string; number: string; version: number }[]>`
+ select * from booking_available(${p},${room},null,null,${start}::timestamptz,${end}::timestamptz,null,${stay ?? null},${mode})`;
 }
 
 export async function quotes(

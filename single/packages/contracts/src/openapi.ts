@@ -1906,7 +1906,7 @@ registry.registerPath({
   method: 'post',
   path: '/api/v1/admin/room-stays',
   tags: ['admin', 'pms'],
-  summary: 'Replace the active room-stay verification record without storing the guest name',
+  summary: 'Register a stay or refresh undated verification in an unmanaged room',
   security: adminSecurity,
   request: { body: { content: { 'application/json': { schema: SyncRoomStaySchema } } } },
   responses: {

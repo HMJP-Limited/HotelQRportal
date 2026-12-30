@@ -13,17 +13,7 @@ import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { AuditService } from '../audit/audit.service.js';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 
-export async function guardDiary(tx: Prisma.TransactionClient, roomId: string) {
-  const blocked = await tx.$queryRaw<
-    unknown[]
-  >`select 1 from rooms r join properties p on p.id=r."propertyId" where r.id=${roomId} and
- (exists(select from hotel_bookings b where b.room=r.id and b.property_id=p.id and b.departure>(now() at time zone p."timeZone")::date and (b.state='Confirmed' or (b.state='Held' and b.expires>now())))
- or exists(select from booking_restrictions m where m.room=r.id and m.cleared is null)
- or exists(select from booking_room_status v where v.room=r.id and v.legacy_id is not null and (v.approved is not true or v.cleaning<>'Released'))
- or exists(select from hotel_controls h where h.property_id=p.id and h.kind='RoomBlock' and h.code=r.id and h.data->>'condition'='Maintenance'))`;
-  if (blocked?.length)
-    throw new ConflictException('Review the reservation diary or maintenance block first.');
-}
+import { expectedDeparture, guardDiary, saveWindow, requireInspection } from './stay-window.js';
 @Injectable()
 export class RoomChargeService {
   constructor(
@@ -38,6 +28,7 @@ export class RoomChargeService {
       !user.roles.some(
         (r) =>
           r.propertyId === propertyId &&
+          !r.outletId &&
           ['front_desk', 'manager', 'property_admin', 'group_admin'].includes(r.role),
       )
     )
@@ -65,38 +56,62 @@ export class RoomChargeService {
       );
   }
 
-  /** Replace the active occupancy record without persisting the guest name itself. */
+  /** Register a vacant room without persisting the guest name itself. */
   async syncStay(input: SyncRoomStay, user: StaffUserData) {
     const room = await this.prisma.room.findUnique({ where: { id: input.roomId } });
     if (!room) throw new NotFoundException('Room not found');
     this.permit(room.propertyId, user);
-    const now = new Date();
     const stay = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM rooms WHERE id=${room.id} FOR UPDATE`;
-      await guardDiary(tx, room.id);
-      await this.unresolved(tx, room.id);
-      await tx.roomStay.updateMany({
-        where: { roomId: room.id, checkedOutAt: null },
-        data: { checkedOutAt: now },
-      });
-      return tx.roomStay.create({
+      const now = new Date(),
+        start = input.checkedInAt ? new Date(input.checkedInAt) : now;
+      if (start > now) throw new ConflictException('Use Reservations for future arrivals.');
+      const end = input.expectedDeparture
+        ? await expectedDeparture(tx, user, room.propertyId, input.expectedDeparture)
+        : null;
+      // Keep the original undated verification sync for unregistered PMS rooms.
+      // Managed rooms and stays with an agreed end require explicit checkout.
+      if (!end) {
+        const [legacy] = await tx.$queryRaw<
+          unknown[]
+        >`select room from booking_room_status where room=${room.id} and occupied and legacy_id is null
+         and not exists(select from booking_stay_windows w join room_stays s on s.id=w.stay where s."roomId"=${room.id} and s."checkedOutAt" is null)`;
+        if (legacy) {
+          await this.unresolved(tx, room.id);
+          await tx.roomStay.updateMany({
+            where: { roomId: room.id, checkedOutAt: null },
+            data: { checkedOutAt: now },
+          });
+        }
+      }
+      await guardDiary(tx, room.propertyId, room.id, start, end);
+      const registered = await tx.roomStay.create({
         data: {
           roomId: room.id,
           guestNameDigest: this.encryption.blindIndex('room-charge-guest-name', input.guestName),
           folioRef: input.folioRef,
           source: 'local_ledger',
-          checkedInAt: input.checkedInAt ? new Date(input.checkedInAt) : now,
+          checkedInAt: start,
         },
       });
-    });
-    await this.audit.log({
-      actorId: user.id,
-      actorType: 'staff',
-      propertyId: room.propertyId,
-      action: 'room_stay.synced',
-      targetType: 'room_stay',
-      targetId: stay.id,
-      after: { roomId: room.id, folioRef: input.folioRef, source: stay.source },
+      if (end) await saveWindow(tx, registered.id, end);
+      await tx.auditLog.create({
+        data: {
+          actorId: user.id,
+          actorType: 'staff',
+          propertyId: room.propertyId,
+          action: 'room_stay.synced',
+          targetType: 'room_stay',
+          targetId: registered.id,
+          after: {
+            roomId: room.id,
+            folioRef: registered.folioRef,
+            source: registered.source,
+            expectedDeparture: end?.toISOString() ?? null,
+          },
+        },
+      });
+      return registered;
     });
     return this.publicStay(stay);
   }
@@ -109,10 +124,12 @@ export class RoomChargeService {
     const result = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM rooms WHERE id=${room.id} FOR UPDATE`;
       await this.unresolved(tx, room.id);
-      return tx.roomStay.updateMany({
+      const changed = await tx.roomStay.updateMany({
         where: { roomId, checkedOutAt: null },
         data: { checkedOutAt: now },
       });
+      if (changed.count) await requireInspection(tx, room.id);
+      return changed;
     });
     await this.audit.log({
       actorId: user.id,

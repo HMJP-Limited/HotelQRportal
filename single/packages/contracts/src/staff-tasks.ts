@@ -26,6 +26,10 @@ export const STAFF_TASKS = {
     '/settings/booking-room-management/rooms',
     'Approve activation and retirement',
   ],
+  'booking.departure': [
+    '/settings/booking-room-management/availability',
+    'Set or revise the expected departure of a local folio',
+  ],
   'booking.block': [
     '/settings/booking-room-management/availability',
     'Manage dated maintenance restrictions',

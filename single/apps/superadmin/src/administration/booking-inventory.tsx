@@ -26,6 +26,11 @@ type Room = {
   from: string | null;
   until: string | null;
   buffer: number;
+  checkin: string;
+  checkout: string;
+  turnover: number;
+  expected: string | null;
+  overdue: boolean;
   horizon: number;
 };
 type Register = {
@@ -81,7 +86,7 @@ function status(r: Room) {
   if (!r.rate) return 'Needs rate';
   if (!r.active) return 'Awaiting approval';
   if (r.maintenance || r.restricted) return 'Blocked';
-  if (r.occupied && (!r.departure || r.departure < r.today)) return 'Quarantined';
+  if (r.occupied && (!r.departure || r.overdue || r.departure < r.today)) return 'Quarantined';
   if (r.until && r.until <= r.today) return 'Sale ended';
   if (r.from && r.from > r.today) return 'Scheduled';
   return 'Active';
@@ -100,7 +105,10 @@ export function BookingInventory({ property, page }: { property: string; page: s
   const [start, begin] = useState(''),
     [end, finish] = useState(''),
     [buffer, gap] = useState('0'),
-    [horizon, range] = useState('365');
+    [horizon, range] = useState('365'),
+    [checkin, arrivalTime] = useState(''),
+    [checkout, departureTime] = useState(''),
+    [turnover, turn] = useState('');
   useEffect(() => {
     let live = true;
     ownerApi<Register>(path)
@@ -358,7 +366,7 @@ export function BookingInventory({ property, page }: { property: string; page: s
                       'Occupancy',
                       'Cleaning',
                       'Maintenance',
-                      'Sale dates · horizon · buffer',
+                      'Sale dates · horizon · buffer · arrival → departure · turnover',
                     ].map((t) => (
                       <th key={t}>{t}</th>
                     ))}
@@ -389,7 +397,9 @@ export function BookingInventory({ property, page }: { property: string; page: s
                         {status(r)}
                         {r.promised && ' · Reserved'}
                       </td>
-                      <td>{r.occupied ? 'Due ' + (r.departure || 'unknown') : 'Vacant'}</td>
+                      <td>
+                        {r.occupied ? 'Due ' + (r.expected || r.departure || 'unknown') : 'Vacant'}
+                      </td>
                       <td>{r.cleaning}</td>
                       <td>
                         {r.maintenance
@@ -402,7 +412,14 @@ export function BookingInventory({ property, page }: { property: string; page: s
                       </td>
                       <td>
                         {r.legacy &&
-                          [r.from || 'Open', r.until || 'Open', r.horizon, r.buffer].join(' · ')}
+                          [
+                            r.from || 'Open',
+                            r.until || 'Open',
+                            r.horizon,
+                            r.buffer,
+                            r.checkin + ' → ' + r.checkout,
+                            r.turnover + ' min',
+                          ].join(' · ')}
                       </td>
                     </tr>
                   ))}
@@ -469,9 +486,42 @@ export function BookingInventory({ property, page }: { property: string; page: s
                           onChange={(e) => gap(e.target.value)}
                         />
                       </label>
+                      <label>
+                        Local arrival time
+                        <input
+                          type="time"
+                          value={checkin}
+                          onChange={(e) => arrivalTime(e.target.value)}
+                        />
+                      </label>
+                      <label>
+                        Local departure time
+                        <input
+                          type="time"
+                          value={checkout}
+                          onChange={(e) => departureTime(e.target.value)}
+                        />
+                      </label>
+                      <label>
+                        Additional turnover minutes
+                        <input
+                          type="number"
+                          min={0}
+                          max={1440}
+                          value={turnover}
+                          onChange={(e) => turn(e.target.value)}
+                        />
+                      </label>
+                      <p>
+                        Leave time fields blank to preserve existing times. Turnover minutes are
+                        added to turnaround nights. Changes require reactivation.
+                      </p>
                       <button
                         onClick={() =>
                           submit('window', {
+                            checkin: checkin || undefined,
+                            checkout: checkout || undefined,
+                            turnover: turnover === '' ? undefined : Number(turnover),
                             from: start || null,
                             until: end || null,
                             buffer: Number(buffer),

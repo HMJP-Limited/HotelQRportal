@@ -61,6 +61,9 @@ export const inventoryInput = z.discriminatedUnion('action', [
   z.strictObject({ action: z.enum(['verify', 'activate', 'retire']), selection, reason }),
   z.strictObject({
     action: z.literal('window'),
+    checkin: z.iso.time({ precision: -1 }).optional(),
+    checkout: z.iso.time({ precision: -1 }).optional(),
+    turnover: z.number().int().min(0).max(1440).optional(),
     selection,
     from: z.iso.date().nullable(),
     until: z.iso.date().nullable(),
@@ -81,6 +84,11 @@ type Input = z.infer<typeof inventoryInput>;
 type Room = {
   from: string | null;
   until: string | null;
+  checkin: string;
+  checkout: string;
+  turnover: number;
+  expected: string | null;
+  overdue: boolean;
   horizon: number;
   buffer: number;
   id: string;
@@ -150,7 +158,9 @@ async function rights(tx: Tx, p: string, user: StaffUserData) {
 
 async function rooms(tx: Tx, p: string) {
   return tx.$queryRaw<Room[]>`
- select v.sale_from::text as "from",v.sale_until::text as "until",v.horizon,v.buffer_days as buffer,v.room as id,v.number,v.floor,v.wing,v.section,v.legacy_id as legacy,v.category,v.capacity,v.version,
+ select to_char(v.arrival_time,'HH24:MI') as checkin,to_char(v.departure_time,'HH24:MI') as checkout,v.turnover_minutes as turnover,
+ to_char(v.expected_at at time zone p."timeZone",'YYYY-MM-DD HH24:MI') as expected,coalesce(v.expected_at<=statement_timestamp(),false) as overdue,
+ v.sale_from::text as "from",v.sale_until::text as "until",v.horizon,v.buffer_days as buffer,v.room as id,v.number,v.floor,v.wing,v.section,v.legacy_id as legacy,v.category,v.capacity,v.version,
  v.verified_by is not null as verified,coalesce(v.approved,false) as active,coalesce(v.retired,false) as retired,
  v.occupied,v.departure::text,v.cleaning,v.work_version as "workVersion",v.inspected::text,
  coalesce(v.maintenance,false) as maintenance,v.today::text,
@@ -163,7 +173,7 @@ async function rooms(tx: Tx, p: string) {
  exists(select 1 from hotel_bookings b where b.property_id=v.property_id and b.room=v.room and b.departure>v.today
    and (b.state='Confirmed' or (b.state='Held' and b.expires>statement_timestamp()))
    and not exists(select 1 from room_stays s where s.id=b.id and s."roomId"=b.room and s."checkedOutAt" is not null)) as promised
- from booking_room_status v left join hotel_controls t on t.property_id=v.property_id and t.kind='RoomType' and t.code=v.room
+ from booking_room_status v join properties p on p.id=v.property_id left join hotel_controls t on t.property_id=v.property_id and t.kind='RoomType' and t.code=v.room
  where v.property_id=${p} order by v.number`;
 }
 async function categories(tx: Tx, p: string) {
@@ -391,6 +401,9 @@ export async function inventoryAction(tx: Tx, p: string, user: StaffUserData, in
       );
       await tx.$executeRaw`update booking_inventory set approved_by=null,verified_by=null,retired=true where room=${r.id}`;
     } else if (input.action === 'window') {
+      const checkin = input.checkin ?? r.checkin,
+        checkout = input.checkout ?? r.checkout;
+      requireThat(checkout <= checkin, 'Departure time must be no later than arrival time.');
       requireThat(
         !r.promised &&
           !r.occupied &&
@@ -400,7 +413,7 @@ export async function inventoryAction(tx: Tx, p: string, user: StaffUserData, in
               input.until !== input.from)),
         'Check sale dates and resolve stays or bookings first.',
       );
-      await tx.$executeRaw`update booking_inventory set sale_from=${input.from}::date,sale_until=${input.until}::date,horizon=${input.horizon},buffer_days=${input.buffer},approved_by=null where room=${r.id}`;
+      await tx.$executeRaw`update booking_inventory set sale_from=${input.from}::date,sale_until=${input.until}::date,horizon=${input.horizon},buffer_days=${input.buffer},arrival_time=${checkin}::time,departure_time=${checkout}::time,turnover_minutes=${input.turnover ?? r.turnover},approved_by=null where room=${r.id}`;
     } else if (input.action === 'block') {
       requireThat(
         input.starts >= r.today && (!input.ends || input.ends > input.starts),
@@ -410,7 +423,10 @@ export async function inventoryAction(tx: Tx, p: string, user: StaffUserData, in
         !r.occupied ||
           (r.departure &&
             r.departure >= r.today &&
-            input.starts >= r.departure &&
+            !r.overdue &&
+            (r.expected
+              ? r.expected <= input.starts + ' 00:00'
+              : r.departure + ' ' + r.checkout <= input.starts + ' 00:00') &&
             input.starts > r.today),
         'Resolve active occupancy before blocking.',
       );
@@ -418,7 +434,7 @@ export async function inventoryAction(tx: Tx, p: string, user: StaffUserData, in
         unknown[]
       >`select 1 from hotel_bookings b where b.room=${r.id} and b.property_id=${p}
        and (b.state='Confirmed' or (b.state='Held' and b.expires>statement_timestamp()))
-       and b.departure>${input.starts}::date and (${input.ends}::date is null or b.arrival<${input.ends}::date)
+       and b.departure+${r.checkout}::time>${input.starts}::date and (${input.ends}::date is null or b.arrival<${input.ends}::date)
        and not exists(select 1 from room_stays s where s.id=b.id and s."checkedOutAt" is not null) limit 1`;
       requireThat(!conflict, 'This repair would displace a reservation.');
       await tx.$executeRaw`insert into booking_restrictions(id,property_id,room,starts,ends,reason,work_version)

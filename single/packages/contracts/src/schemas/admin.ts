@@ -718,6 +718,7 @@ export type GenerateQrBatchResponse = z.infer<typeof GenerateQrBatchResponseSche
 
 /** Front-desk/PMS occupancy sync; the API stores only a keyed name digest. */
 export const SyncRoomStaySchema = z.object({
+  expectedDeparture: z.iso.datetime({ local: true, offset: true }).optional(),
   roomId: z.string().uuid(),
   guestName: z.string().trim().min(2).max(200),
   folioRef: z.string().trim().min(1).max(128),

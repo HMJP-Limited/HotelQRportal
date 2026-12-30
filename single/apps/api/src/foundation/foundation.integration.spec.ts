@@ -1,3 +1,9 @@
+import { ConfigService } from '@nestjs/config';
+import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
+import { AuditService } from '../audit/audit.service.js';
+import { RoomChargeService } from '../pms/room-charge.service.js';
+import { FolioController } from '../pms/folio.controller.js';
+import { timedRooms } from './availability.js';
 import { pricingInput, pricingAction, pricingSnapshot } from '../admin/booking-pricing.js';
 import { AdminLocationService } from '../admin/admin.services.js';
 import { inventoryAction, inventoryInput, inventorySnapshot } from '../admin/booking-inventory.js';
@@ -2469,4 +2475,197 @@ it('pricing serialises competing publications and prevents deposits above the fr
   await post(desk, 'Confirm', { booking });
   await expect(payment(booking, 'Receipt', '80000.01')).rejects.toThrow();
   expect((await readBooking(booking)).deposit).toBe('0');
+});
+
+async function diaryFixture() {
+  const f = await reservationFixture();
+  const { p, room, admin, owner, worker, today, post } = f;
+  const folios = new FolioController(db);
+  const service = new RoomChargeService(
+    db,
+    new PhoneEncryptionService(new ConfigService()),
+    new AuditService(db),
+  );
+  const check = async (id: string) => {
+    await post(admin, 'Assign', { room: id, worker: worker.id, version: '0' });
+    await post(worker, 'Clean', { room: id, version: '1' });
+    await post(admin, 'Inspect', { room: id, version: '2', outcome: 'Released' });
+  };
+  const at = (n: number, time: string) => dayOffset(today, n) + 'T' + time;
+  const instant = (n: number, time: string) => new Date(at(n, time) + ':00+01:00');
+  const slot = (n: number, start: string, end: string) =>
+    timedRooms(db, p, room, instant(n, start), instant(n, end), 'interval');
+  const configure = (action: string, version: number, extra: object = {}) =>
+    db.$transaction((tx) =>
+      inventoryAction(
+        tx,
+        p,
+        owner,
+        inventoryInput.parse({
+          action,
+          selection: [{ id: room, version }],
+          reason: 'Diary check',
+          ...extra,
+        }),
+      ),
+    );
+  await configure('window', 1, {
+    from: null,
+    until: null,
+    horizon: 365,
+    buffer: 0,
+    checkin: '14:00',
+    checkout: '12:00',
+    turnover: 60,
+  });
+  await check(room);
+  await configure('activate', 2);
+  const walk = (end?: string, user = owner) =>
+    service.syncStay(
+      { roomId: room, guestName: 'Test guest', folioRef: uuid(), expectedDeparture: end },
+      user,
+    );
+  const revise = (id: string, end: string, revision = 1, user = owner) =>
+    folios.update(id, user, {
+      action: 'departure',
+      revision,
+      expectedDeparture: end,
+      reason: 'Guest requested change',
+    });
+  return { ...f, check, slot, walk, revise, configure, at, instant, service, folios };
+}
+
+it('shared diary applies hotel time and turnover to walk-ins, later overnight sales and actual checkout', async () => {
+  const { walk, at, slot, search, hold, confirm, room, owner, folios, instant, service, p } =
+    await diaryFixture();
+  const stay = await walk(at(1, '14:00'));
+  const [r] = await folios.rooms(owner);
+  expect(r.stays[0].window?.expectedDeparture).toEqual(instant(1, '14:00'));
+  expect(await slot(1, '14:30', '16:00')).toHaveLength(0);
+  expect(await slot(1, '15:00', '16:00')).toHaveLength(1);
+  expect(await search(1, 2)).toHaveLength(0);
+  expect(await search(2, 3)).toHaveLength(1);
+  const b = await hold(2, 3);
+  await confirm(b);
+  await expect(walk(at(1, '13:00'))).rejects.toMatchObject({ status: 409 });
+  await service.checkout(room, owner);
+  expect(
+    (await db.roomStay.findUniqueOrThrow({ where: { id: stay.id } })).checkedOutAt,
+  ).toBeTruthy();
+  const state = await db.$transaction((tx) => inventorySnapshot(tx, p, owner));
+  expect(state.rooms[0].cleaning).toBe('Rework');
+  await expect(walk(at(1, '10:00'))).rejects.toMatchObject({ status: 409 });
+});
+it('shared diary protects later arrivals, rejects stale extensions and preserves original end on failure', async () => {
+  const { walk, hold, at, revise, desk, owner, folios, instant } = await diaryFixture();
+  await hold(2, 3);
+  await expect(walk(at(2, '13:01'))).rejects.toMatchObject({ status: 409 });
+  await expect(walk(at(1, '10:00'), desk)).rejects.toMatchObject({ status: 403 });
+  const stay = await walk(at(1, '10:00'));
+  await expect(revise(stay.id, at(2, '14:30'))).rejects.toMatchObject({ status: 409 });
+  expect((await folios.rooms(owner))[0].stays[0].window?.expectedDeparture).toEqual(
+    instant(1, '10:00'),
+  );
+  await revise(stay.id, at(2, '13:00'));
+  await expect(revise(stay.id, at(1, '12:00'))).rejects.toMatchObject({ status: 409 });
+  expect((await folios.rooms(owner))[0].stays[0].window?.revision).toBe(2);
+});
+it('shared diary checks dated maintenance and quarantines unknown and overdue occupancy', async () => {
+  const { walk, configure, slot, at, today, search, revise } = await diaryFixture();
+  const stay = await walk();
+  expect(await search(7, 8)).toHaveLength(0);
+  await revise(stay.id, at(1, '10:00'), 0);
+  await configure('block', 3, { starts: dayOffset(today, 2), ends: dayOffset(today, 3) });
+  expect(await slot(2, '10:00', '12:00')).toHaveLength(0);
+  expect(await slot(3, '10:00', '12:00')).toHaveLength(1);
+  await expect(revise(stay.id, at(2, '00:01'))).rejects.toMatchObject({ status: 409 });
+  await db.$executeRaw`update booking_stay_windows set expected_at=now()-interval '1 minute' where stay=${stay.id}`;
+  expect(await search(7, 8)).toHaveLength(0);
+  expect(await slot(7, '10:00', '12:00')).toHaveLength(0);
+});
+it('shared diary moves a local folio once, preserves its window and rejects a conflicting destination', async () => {
+  const { walk, at, p, room, folios, check, owner, admin, post, fields, desk, instant } =
+    await diaryFixture();
+  const destination = (await db.room.create({ data: { propertyId: p, number: '22' } })).id;
+  await post(admin, 'RoomType', { room: destination, type: 'DBL', capacity: '2' });
+  await seedApproved(p, destination);
+  await check(destination);
+  const stay = await walk(at(2, '10:00'));
+  const request = { action: 'move' as const, roomId: destination, requestId: uuid() };
+  await post(desk, 'Hold', { ...fields(2, 3), room: destination });
+  await expect(folios.update(stay.id, owner, request)).rejects.toMatchObject({ status: 409 });
+  expect((await db.roomStay.findUniqueOrThrow({ where: { id: stay.id } })).checkedOutAt).toBeNull();
+  await folios.update(stay.id, owner, {
+    action: 'departure',
+    revision: 1,
+    expectedDeparture: at(1, '10:00'),
+    reason: 'Earlier departure',
+  });
+  const result = await folios.update(stay.id, owner, request);
+  expect(await folios.update(stay.id, owner, request)).toEqual(result);
+  const rooms = await folios.rooms(owner);
+  expect(rooms.find((r) => r.id === room)?.stays).toHaveLength(0);
+  expect(rooms.find((r) => r.id === destination)?.stays[0].window?.expectedDeparture).toEqual(
+    instant(1, '10:00'),
+  );
+});
+it('shared diary allows only one competing walk-in or manual channel claim', async () => {
+  const { walk, at, post, fields, desk, claims, room } = await diaryFixture();
+  const results = await Promise.allSettled([
+    walk(at(2, '17:00')),
+    ...['Website', 'WhatsApp', 'Third party', 'Phone', 'Walk-in'].map((bookingSource) =>
+      post(desk, 'Hold', {
+        ...fields(1, 2),
+        bookingSource,
+        contactRef: 'CONTACT-1',
+        termsRef: 'PLAN-1',
+      }),
+    ),
+  ]);
+  expect(results.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+  expect(
+    (await claims()).length +
+      (await db.roomStay.count({ where: { roomId: room, checkedOutAt: null } })),
+  ).toBe(1);
+});
+
+it('shared diary keeps undated legacy verification but prevents silent replacement of dated stays', async () => {
+  const { owner, room } = await fixture();
+  const service = new RoomChargeService(
+    db,
+    new PhoneEncryptionService(new ConfigService()),
+    new AuditService(db),
+  );
+  const register = () =>
+    service.syncStay({ roomId: room, guestName: 'Legacy guest', folioRef: uuid() }, owner);
+  const first = await register();
+  const next = await register();
+  expect(
+    (await db.roomStay.findUniqueOrThrow({ where: { id: first.id } })).checkedOutAt,
+  ).toBeTruthy();
+  await new FolioController(db).update(next.id, owner, {
+    action: 'departure',
+    revision: 0,
+    expectedDeparture: new Date(Date.now() + 3600000).toISOString(),
+    reason: 'Confirmed date',
+  });
+  await expect(register()).rejects.toMatchObject({ status: 409 });
+  expect(await db.roomStay.count({ where: { roomId: room, checkedOutAt: null } })).toBe(1);
+});
+it('shared diary rejects an exact interval across a live hold but releases expired holds and honours hotel times', async () => {
+  const { slot, hold, expire, at, walk, configure, today } = await diaryFixture();
+  const id = await hold(2, 3);
+  expect(await slot(2, '10:00', '13:00')).toHaveLength(1);
+  expect(await slot(2, '10:00', '13:01')).toHaveLength(0);
+  expect(await slot(3, '12:59', '16:00')).toHaveLength(0);
+  expect(await slot(3, '13:00', '16:00')).toHaveLength(1);
+  await expect(
+    configure('block', 3, { starts: dayOffset(today, 3), ends: null }),
+  ).rejects.toThrow();
+  await expire(id);
+  expect(await slot(2, '10:00', '14:00')).toHaveLength(1);
+  await walk(at(2, '12:00'));
+  await expect(
+    configure('block', 3, { starts: dayOffset(today, 2), ends: null }),
+  ).rejects.toThrow();
 });

@@ -30,9 +30,14 @@ import { inventoryPlan } from './inventory-onboarding.js';
 import { context, permit, input, type Input } from './model.js';
 import { rollout, rolloutAccess, rolloutRequest, type RolloutInput } from './rollout.js';
 import { lock } from './finance.js';
-import { pricedRooms, quotes, quoteQuery } from './availability.js';
+import { timedRooms, pricedRooms, quotes, quoteQuery } from './availability.js';
 import { command, read } from './controls.js';
 
+const intervalQuery = z.strictObject({
+  start: z.iso.datetime({ offset: true }),
+  end: z.iso.datetime({ offset: true }),
+  room: z.string().uuid().optional(),
+});
 const priceQuery = quoteQuery.extend({ room: z.string().uuid(), plan: z.string().min(1).max(20) });
 @Controller('api/v1/staff/hotel-controls')
 @UseGuards(JwtAuthGuard)
@@ -307,6 +312,30 @@ export class FoundationController {
         return rollout(tx, p, user, input.through, input);
       },
       { isolationLevel: 'Serializable', timeout: 20000 },
+    );
+  }
+  @Get(':propertyId/availability/interval')
+  @Header('Cache-Control', 'no-store')
+  interval(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Query(new ZodValidationPipe(intervalQuery)) query: z.infer<typeof intervalQuery>,
+  ) {
+    return this.db.$transaction(
+      async (tx) => {
+        const c = await context(tx, p, actor);
+        permit(c.access.front);
+        const start = new Date(query.start),
+          end = new Date(query.end);
+        if (
+          start.getTime() < Date.now() ||
+          end <= start ||
+          end.getTime() - start.getTime() > 365 * 86400000
+        )
+          throw new BadRequestException('Choose a future interval up to 365 days.');
+        return timedRooms(tx, p, query.room ?? null, start, end, 'interval');
+      },
+      { isolationLevel: 'RepeatableRead' },
     );
   }
   @Get(':propertyId/quotation')
