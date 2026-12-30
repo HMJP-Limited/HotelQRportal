@@ -122,6 +122,7 @@ type Board = {
     bills: {
       number: string;
       origin: string;
+      orderedBy?: string | null;
       split: boolean;
       lines: string[];
       amount: number;
@@ -882,6 +883,7 @@ export function HotelOperations({ property, user }: { property: string; user: st
                     b.number,
                     b.origin,
                     b.split ? 'split' : 'direct',
+                    b.orderedBy,
                     b.parts?.map((p) => p.outlet + ' ' + p.staff),
                   ),
                 )
@@ -892,6 +894,11 @@ export function HotelOperations({ property, user }: { property: string; user: st
                     <summary>
                       {b.split ? 'Split · ' + (b.parts?.length ?? 0) + ' portions' : 'Direct'}
                     </summary>
+                    {b.split && (
+                      <p>
+                        Ordered by {b.orderedBy || 'Unknown'} · {b.origin}
+                      </p>
+                    )}
                     {b.parts?.map((p) => (
                       <p key={p.code}>
                         {p.code} · {p.outlet} · {p.staff || 'Unassigned'} · {money(p.net)} · Due{' '}

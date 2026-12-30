@@ -34,6 +34,7 @@ type Sale = {
   line_ids: string[];
   service_rule: Workflow['service'];
   version: number;
+  orderedBy?: string | null;
   name: string | null;
   outlet: string;
 };
@@ -165,7 +166,8 @@ export async function balances(
   if (!ids.length) return [];
   const sales = await tx.$queryRaw<
     Sale[]
-  >`select s.*,u.name,d."nameI18n"->>'en' as outlet from split_sales s left join users u on u.id=s.staff_id join outlets d on d.id=s.destination where s.order_id=any(${ids}::text[]) order by s.order_id,case s.section when 'food' then 1 when 'drinks' then 2 else 3 end`;
+  >`select s.*,u.name,(select creator.name from order_events ev join users creator on creator.id=ev."actorId"
+      where ev."orderId"=s.order_id and ev.revision=1 and ev."actorType"='staff' and ev."fromStatus" is null) as "orderedBy",d."nameI18n"->>'en' as outlet from split_sales s left join users u on u.id=s.staff_id join outlets d on d.id=s.destination where s.order_id=any(${ids}::text[]) order by s.order_id,case s.section when 'food' then 1 when 'drinks' then 2 else 3 end`;
   if (!sales.length) return [];
   const allocated = await voidAllocations(
     tx,

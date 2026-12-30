@@ -505,6 +505,8 @@ function Results({
         b.destination,
         b.status,
         labels(b),
+        b.orderedBy,
+        b.splitSource,
         staff(b.staff),
         b.parts?.map((p) => p.staff),
         b.lines?.map((i) => i.product),
@@ -844,7 +846,26 @@ function Results({
                 stamp(b.at),
                 b.outlet,
                 b.destination,
-                b.parts?.map((p) => p.staff ?? 'Unassigned').join(' / ') || staff(b.staff),
+                b.split ? (
+                  <div>
+                    <strong>
+                      Ordered by {b.orderedBy || 'Unknown'} · {b.splitSource}
+                    </strong>
+                    {b.parts?.length ? (
+                      b.parts.map((p) => (
+                        <div key={p.code}>
+                          {p.outlet} · {p.staff ? 'Credited to ' + p.staff : 'Awaiting assignment'}
+                        </div>
+                      ))
+                    ) : (
+                      <div>
+                        {b.outlet} · {staff(b.staff)}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  staff(b.staff)
+                ),
                 b.status + ' ' + labels(b),
                 cash(b.amount),
                 cash(b.due),
@@ -869,10 +890,21 @@ function Results({
             {detail.destination} · {detail.method} · {cash(detail.amount)} · VAT {cash(detail.vat)}{' '}
             · Credits {cash(detail.credit)}
           </p>
+          {detail.split && (
+            <p>
+              Ordered by {detail.orderedBy || 'Unknown'} · {detail.splitSource}
+            </p>
+          )}
           {detail.parts && (
             <Table
               columns={['Outlet', 'Credited to', 'Record', 'Sale', 'Due']}
-              rows={detail.parts.map((p) => [p.outlet, p.staff, p.code, cash(p.net), cash(p.due)])}
+              rows={detail.parts.map((p) => [
+                p.outlet,
+                p.staff || 'Awaiting assignment',
+                p.code,
+                cash(p.net),
+                cash(p.due),
+              ])}
             />
           )}
           <Table

@@ -44,7 +44,16 @@ type State = {
   requested: string | null;
   checkedAt: string | null;
   fault: string | null;
-  snapshot: { rows?: FileRow[]; usage?: number };
+  snapshot: {
+    schedule?: {
+      free?: number;
+      volume: number;
+      archive: boolean;
+      history: { day: number; free: number }[];
+    };
+    rows?: FileRow[];
+    usage?: number;
+  };
   history: { actor: string; at: string; action: string; details: Record<string, unknown> }[];
 };
 const size = (n: number) => (n >= 1e9 ? (n / 1e9).toFixed(2) + ' GB' : Math.round(n / 1e6) + ' MB');
@@ -67,6 +76,13 @@ export function ReleaseRetention({ propertyId }: { propertyId: string }) {
   const [tab, choose] = useState('Packages'),
     [filter, filterBy] = useState('All'),
     [search, find] = useState('');
+  const [budgets, setBudgets] = useState<Record<string, string>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('release-budgets') || '{}') || {};
+    } catch {
+      return {};
+    }
+  });
   const [note, notify] = useState('');
   const save = useAccessMutation(
     (v: Record<string, unknown>) => ownerApi(path, { method: 'POST', body: JSON.stringify(v) }),
@@ -87,6 +103,7 @@ export function ReleaseRetention({ propertyId }: { propertyId: string }) {
         <button onClick={() => q.refetch()}>Retry</button>
       </p>
     );
+  const disk = d.snapshot.schedule;
   const rows = d.snapshot.rows ?? [],
     free = rows.filter((f) => !f.reasons.length),
     scheduled = free.filter((f) => f.due);
@@ -188,6 +205,97 @@ export function ReleaseRetention({ propertyId }: { propertyId: string }) {
         })}
       </div>
       <div className="ret-panel">
+        {disk?.free != null && (
+          <details open>
+            <summary>
+              Storage and recovery · {size(disk.free)} free of {size(disk.volume)}
+            </summary>
+            <p>
+              {disk.free < 6.5 * 2 ** 30
+                ? 'Packaging suspended · below 6.5 GiB reserve'
+                : disk.free < 20 * 2 ** 30
+                  ? 'Low space · below 20 GiB'
+                  : 'Capacity OK'}{' '}
+              ·{' '}
+              {disk.archive
+                ? 'Offsite verification required before retirement'
+                : 'Offsite verification disabled'}
+            </p>
+            <table>
+              <thead>
+                <tr>
+                  <th>Edition</th>
+                  <th>Stored</th>
+                  <th>Scheduled recovery</th>
+                  <th>Warning budget (GiB)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {['standard', 'legacy', 'setup'].map((k) => {
+                  const items = rows.filter((r) => r.kind === k);
+                  const b = budgets[k] ?? '10';
+                  return (
+                    <tr key={k}>
+                      <th>{k}</th>
+                      <td>
+                        {total(items, 'bytes')}{' '}
+                        {Number(b) > 0 &&
+                        items.reduce((n, r) => n + r.bytes, 0) > Number(b) * 2 ** 30
+                          ? '· Over budget'
+                          : ''}
+                      </td>
+                      <td>
+                        {total(
+                          scheduled.filter((r) => r.kind === k),
+                          'recoverable',
+                        )}
+                      </td>
+                      <td>
+                        <input
+                          aria-label={k + ' budget'}
+                          type="number"
+                          min="0"
+                          step="0.5"
+                          value={b}
+                          onChange={(e) => {
+                            const v = { ...budgets, [k]: e.target.value };
+                            setBudgets(v);
+                            localStorage.setItem('release-budgets', JSON.stringify(v));
+                          }}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <small>
+              Warnings apply to this browser. Zero disables a warning. Retention rules protect
+              active versions.
+            </small>
+            <details>
+              <summary>Daily free space · last 90 samples</summary>
+              {disk.history
+                .slice()
+                .reverse()
+                .map((r) => (
+                  <div key={r.day}>
+                    {new Date(r.day * 86400000).toISOString().slice(0, 10)}{' '}
+                    <meter min={0} max={disk.volume} value={r.free} /> {size(r.free)}
+                  </div>
+                ))}
+            </details>
+            <details>
+              <summary>Archive setup and recovery</summary>
+              <p>
+                Configure the host archive destination and pinned host key in the storage service.
+                Confirm a verified remote copy before retiring releases. For offline recovery mount
+                an encrypted volume, run vault.py with the edition, file and quota, then restore
+                into a new directory and compare the SHA-256 with the signed release.
+              </p>
+            </details>
+          </details>
+        )}
         <div className="ret-tools ret-recovered">
           <strong>{size(d.recovered)} recovered to date</strong>
           <small>
@@ -296,7 +404,15 @@ export function ReleaseRetention({ propertyId }: { propertyId: string }) {
                       <details>
                         <summary>
                           {h.action === 'cleaned'
-                            ? size(Number(h.details.bytes)) + ' recovered'
+                            ? size(Number(h.details.bytes)) +
+                              ' recovered' +
+                              (h.details.freeAfter != null
+                                ? ' · ' +
+                                  size(Number(h.details.freeBefore)) +
+                                  ' → ' +
+                                  size(Number(h.details.freeAfter)) +
+                                  ' free'
+                                : '')
                             : String(h.details.version ?? 'View details')}
                         </summary>
                         <code>{JSON.stringify(h.details)}</code>

@@ -223,6 +223,7 @@ async function sales(tx: Tx, p: string, start: Date, end: Date) {
         number: b.number,
         at: b.at,
         origin: b.originName ?? b.outlet,
+        orderedBy: b.orderedBy,
         parts: b.parts,
         amount: b.amount,
         due: b.due,

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { Bell } from 'lucide-react';
 import { paymentBand } from './desk-ledger.js';
-import { groupPages, workspaceLabel } from './navigation.js';
+import { groupPages, menuOrder, workspaceLabel } from './navigation.js';
 
 it('groups only the pages supplied for the role', () => {
   const groups = groupPages(
@@ -89,4 +89,25 @@ it('normalises legacy assignments while preserving scope and hotel manager page 
     expect(pages(mapped.role)).not.toContain('/accounts');
   }
   expect(staffAssignment({ role: 'supervisor' }).role).toBe('supervisor');
+});
+
+it('orders authorised director groups consistently with or without executive access', () => {
+  const groups = [
+    'My account',
+    'Reports & analytics',
+    'Shifts & team',
+    'Sales & collections',
+    'God View',
+    'My shift',
+  ];
+  expect(menuOrder([...groups, 'Executive Orders'])).toEqual([
+    'God View',
+    'Sales & collections',
+    'Executive Orders',
+    'Shifts & team',
+    'My shift',
+    'Reports & analytics',
+    'My account',
+  ]);
+  expect(menuOrder(groups)).not.toContain('Executive Orders');
 });

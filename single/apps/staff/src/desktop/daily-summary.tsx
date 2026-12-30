@@ -597,7 +597,12 @@ export function SummaryReport({
                           <td>
                             <strong>{b.number}</strong>
                             {b.dailyNumber && <small>Record ID: {b.dailyNumber}</small>}
-                            {b.split && <small>From {b.splitSource || 'unknown origin'}</small>}
+                            {b.split && (
+                              <small>
+                                From {b.splitSource || 'unknown origin'}
+                                {b.orderedBy && ' · Ordered by ' + b.orderedBy}
+                              </small>
+                            )}
                           </td>
                           <td>{b.destination || b.outlet || '—'}</td>
                           <td>{stamp(b.at, r.zone)}</td>
@@ -684,6 +689,7 @@ export function SummaryReport({
                                 {bill?.split && (
                                   <span data-label="Split">
                                     Split from {bill.splitSource || 'unknown origin'}
+                                    {bill.orderedBy && ' · Ordered by ' + bill.orderedBy}
                                   </span>
                                 )}
                                 {bill?.breakfast && <span data-label="Breakfast">Breakfast</span>}

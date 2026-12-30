@@ -96,6 +96,8 @@ export type Report = {
   till?: { name: string; opening: number; expected: number; counted: number | null };
   bills: {
     breakfast?: boolean;
+    orderedBy?: string | null;
+    orderedById?: string | null;
     splitSource?: string;
     splitSourceId?: string;
     counted?: boolean;
@@ -148,6 +150,7 @@ function billLabels(b: Report['bills'][number]) {
   return [
     billState(b),
     b.split ? 'Split from ' + (b.splitSource || 'unknown origin') : '',
+    b.split && b.orderedBy ? 'Ordered by ' + b.orderedBy : '',
     b.breakfast ? 'Breakfast' : '',
   ]
     .filter(Boolean)

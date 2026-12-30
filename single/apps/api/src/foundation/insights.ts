@@ -39,13 +39,40 @@ export function insights(
       const lines = runs.filter((r) => r.fields.period === period).flatMap((r) => r.lines ?? []);
       const enough = new Set(lines.map((l) => l.employee)).size >= 5;
       const cost = lines.reduce((s, x) => s + amount(x.details.employerCost), 0);
-      const revenue = rows.find((x) => x.kind === 'CostBase' && x.fields.period === period)?.fields
-        .value;
+      const opening = new Set(
+        jobs
+          .filter(
+            (j) =>
+              j.start < period + '-01' &&
+              (!j.end || j.end >= period + '-01') &&
+              !exits.some((x) => x.employee === j.employee && x.day < period + '-01'),
+          )
+          .map((j) => j.employee),
+      );
+      const retained = [...opening].filter((id) => active.has(id)).length;
+      const plan = rows.find((r) => r.kind === 'LabourPlan' && r.fields.period === period)?.fields;
+      const revenue =
+        plan?.value ??
+        rows.find((x) => x.kind === 'CostBase' && x.fields.period === period)?.fields.value;
       const share =
         enough && revenue && amount(revenue) > 0 ? (100 * cost) / amount(revenue) : undefined;
       return {
         period,
         active: String(active.size),
+        opening: String(opening.size),
+        retention: opening.size >= 5 ? ((100 * retained) / opening.size).toFixed(1) + '%' : '—',
+        openingCohortLoss:
+          opening.size >= 5
+            ? ((100 * (opening.size - retained)) / opening.size).toFixed(1) + '%'
+            : '—',
+        overtime: enough
+          ? money(lines.reduce((n, l) => n + amount(l.details.overtime || '0'), 0))
+          : '—',
+        budgetRemaining: plan && enough ? money(amount(plan.budget) - cost) : '—',
+        costPerOccupiedNight:
+          plan && enough && Number(plan.units) > 0
+            ? money(Math.round(cost / Number(plan.units)))
+            : '—',
         contractsStarted: String(
           jobs.filter((j) => j.start.startsWith(period) && j.start <= end).length,
         ),
@@ -62,6 +89,32 @@ export function insights(
                 : 'Within target',
       };
     });
+    if (rows.some((x) => x.kind === 'Balance')) {
+      const balances = new Map<string, number>();
+      for (const r of rows.filter((x) => ['Balance', 'Leave'].includes(x.kind))) {
+        const key = r.fields.employee + '|' + r.fields.leaveType;
+        balances.set(
+          key,
+          (balances.get(key) || 0) + (r.kind === 'Leave' ? -1 : 1) * Number(r.fields.units),
+        );
+      }
+      add(
+        'Leave liability · approved working days including future bookings',
+        [...new Set(rows.filter((x) => x.kind === 'Balance').map((x) => x.fields.leaveType))].map(
+          (type) => {
+            const population = [...balances].filter(([key]) => key.endsWith('|' + type));
+            return {
+              type,
+              people: String(population.length),
+              daysOutstanding:
+                population.length < 5
+                  ? '—'
+                  : String(population.reduce((n, [, days]) => n + Math.max(0, days), 0)),
+            };
+          },
+        ),
+      );
+    }
     add('Rolling year · reconciled costs for groups of five or more', trend);
     const recent = trend.slice(1, 4);
     if (recent.every((x) => x.employerCost !== '—'))

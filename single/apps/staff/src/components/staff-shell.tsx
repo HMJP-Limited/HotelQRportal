@@ -276,7 +276,13 @@ function StaffWorkspace({
       group: 'Shifts & team',
       icon: ClipboardCheck,
     });
-  items.push({to:'/guides',label:'Guide library',description:'Illustrated guides for your role',group:'Shifts & team',icon:ClipboardCheck});
+  items.push({
+    to: '/guides',
+    label: 'Guide library',
+    description: 'Illustrated guides for your role',
+    group: 'Shifts & team',
+    icon: ClipboardCheck,
+  });
   const sidebarPreference = `hotelqr.staff.sidebar-collapsed.${user.id}`;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {
@@ -933,12 +939,12 @@ function StaffWorkspace({
           if ((event.target as HTMLElement).closest('a')) setDrawerOpen(false);
         }}
       >
-        <ExecutiveLinks menu={executiveMenu} />
         {!!pinned.length && <NavGroup title="Pinned" items={pinned} />}
         {[
           'Operations',
           'Orders & payments',
           'Split Orders',
+          'Executive Orders',
           'Transaction Centre',
           'Outlet stock',
           'Credentials',
@@ -955,13 +961,17 @@ function StaffWorkspace({
           'Product Catalogue',
           'Store & Inventory',
           'Management',
-        ].map((title) => (
-          <NavGroup
-            key={title}
-            title={title}
-            items={items.filter((i) => sidebarGroup(i) === title)}
-          />
-        ))}
+        ].map((title) =>
+          title === 'Executive Orders' ? (
+            <ExecutiveLinks key={title} menu={executiveMenu} />
+          ) : (
+            <NavGroup
+              key={title}
+              title={title}
+              items={items.filter((i) => sidebarGroup(i) === title)}
+            />
+          ),
+        )}
       </nav>
       <div className="staff-sidebar__footer">
         {!pos && (

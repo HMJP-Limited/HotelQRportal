@@ -55,6 +55,7 @@ export type Sale = {
   outlet: string;
   destination: string;
   source: string;
+  orderedBy?: string | null;
   sourceName: string;
   currency: string;
   remaining: number;
@@ -182,6 +183,7 @@ export function SalesPanel({
           s.location,
           s.code,
           s.outlet,
+          s.orderedBy,
           s.sourceName,
           s.name,
           s.section,
@@ -461,7 +463,8 @@ export function SalesPanel({
                     </strong>{' '}
                     <b>{s.section}</b>
                     <small>
-                      {s.number} · Record ID {s.code} · From {s.sourceName}
+                      {s.number} · Record ID {s.code} · From {s.sourceName} · Ordered by{' '}
+                      {s.orderedBy || 'Unknown'}
                     </small>
                   </div>
                   <div>

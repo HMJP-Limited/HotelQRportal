@@ -1,6 +1,6 @@
 import { ReasonField } from './reason-field.js';
 import { reportPrintDates } from '../../../apps/api/src/reports/print-dates.js';
-import { Fragment, useState, useEffect, useRef, type ReactNode } from 'react';
+import { useState, useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookUser, Eye, Printer, X } from 'lucide-react';
@@ -931,6 +931,14 @@ function ExecutiveOrderTable({
   print: (entry: Entry) => void;
 }) {
   const [open, setOpen] = useState<string>();
+  const panel = useRef<HTMLDialogElement>(null);
+  const selected = rows.find((r) => r.id === open);
+  useEffect(() => {
+    const dialog = panel.current;
+    if (!dialog) return;
+    if (selected && !dialog.open) dialog.showModal();
+    if (!selected && dialog.open) dialog.close();
+  }, [selected]);
   return (
     <div className="eo-table eo-orders">
       <table>
@@ -955,58 +963,98 @@ function ExecutiveOrderTable({
           {rows.map((r) => {
             const expanded = open === r.id;
             return (
-              <Fragment key={r.id}>
-                <tr>
-                  <td>
-                    <strong className="desk-id">{ref(r)}</strong>
-                    <small>{stamp(r.created)}</small>
-                    {r.dailyNumber && <small>Record ID: {r.dailyNumber}</small>}
-                  </td>
-                  <td>
-                    {r.name}
-                    <small>{r.purpose}</small>
-                  </td>
-                  <td>
-                    {r.outlet}
-                    <small>{r.destination}</small>
-                  </td>
-                  <td>
-                    <span className="eo-decision" data-state={r.state}>
-                      {r.state}
-                    </span>
-                    {r.reminder && <small>{r.reminder}</small>}
-                  </td>
-                  <td>{money(r.amount)}</td>
-                  <td>
-                    <div className="eo-row-actions">
-                      <button
-                        type="button"
-                        aria-expanded={expanded}
-                        title={'View ' + ref(r)}
-                        onClick={() => setOpen(expanded ? undefined : r.id)}
-                      >
-                        <Eye size={15} aria-hidden />
-                        {expanded ? 'Hide' : 'View'}
-                      </button>
-                      <button type="button" title={'Print ' + ref(r)} onClick={() => print(r)}>
-                        <Printer size={15} aria-hidden />
-                        Print
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-                {expanded && (
-                  <tr>
-                    <td className="eo-details" colSpan={6}>
-                      {details(r)}
-                    </td>
-                  </tr>
-                )}
-              </Fragment>
+              <tr key={r.id} data-selected={expanded}>
+                <td>
+                  <strong className="desk-id">{ref(r)}</strong>
+                  <small>{stamp(r.created)}</small>
+                  {r.dailyNumber && <small>Record ID: {r.dailyNumber}</small>}
+                </td>
+                <td>
+                  {r.name}
+                  <small>{r.purpose}</small>
+                </td>
+                <td>
+                  {r.outlet}
+                  <small>{r.destination}</small>
+                </td>
+                <td>
+                  <span className="eo-decision" data-state={r.state}>
+                    {r.state}
+                  </span>
+                  {r.reminder && <small>{r.reminder}</small>}
+                </td>
+                <td>{money(r.amount)}</td>
+                <td>
+                  <div className="eo-row-actions">
+                    <button
+                      type="button"
+                      aria-haspopup="dialog"
+                      aria-label={'View ' + ref(r)}
+                      title={'View ' + ref(r)}
+                      onClick={() => setOpen(r.id)}
+                    >
+                      <Eye size={15} aria-hidden />
+                      View
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={'Print ' + ref(r)}
+                      title={'Print ' + ref(r)}
+                      onClick={() => print(r)}
+                    >
+                      <Printer size={15} aria-hidden />
+                      Print
+                    </button>
+                  </div>
+                </td>
+              </tr>
             );
           })}
         </tbody>
       </table>
+      <dialog
+        ref={panel}
+        className="eo-side"
+        aria-label="Executive order details"
+        onClose={() => setOpen(undefined)}
+      >
+        {selected && (
+          <>
+            <header>
+              <div>
+                <small>Executive order</small>
+                <strong>{ref(selected)}</strong>
+              </div>
+              <button
+                type="button"
+                aria-label="Close order details"
+                onClick={() => panel.current?.close()}
+              >
+                <X size={18} />
+              </button>
+            </header>
+            <section key={selected.id}>
+              <div className="eo-identity">
+                <div>
+                  <h3>{selected.name}</h3>
+                  {selected.outlet}
+                </div>
+                <span className="eo-decision" data-state={selected.state}>
+                  {selected.state}
+                </span>
+              </div>
+              {selected.dailyNumber && <small>Record ID · {selected.dailyNumber}</small>}
+              <div className="eo-amount">
+                <strong>{money(selected.amount)}</strong>
+                <button type="button" onClick={() => print(selected)}>
+                  <Printer size={16} /> Print order
+                </button>
+              </div>
+              {details(selected)}
+            </section>
+          </>
+        )}
+      </dialog>
     </div>
   );
 }
@@ -1234,9 +1282,9 @@ export function OwnerOrders(p: Props) {
       </>
     );
   const orderTable =
-    workspace && ['overview', 'requests', 'inbox'].includes(view) && d ? (
+    (view === 'all' || (workspace && ['overview', 'requests', 'inbox'].includes(view))) && d ? (
       <ExecutiveOrderTable
-        key={view}
+        key={p.propertyId + view}
         rows={rows}
         stamp={stamp}
         details={details}
@@ -1491,7 +1539,12 @@ export function OwnerOrders(p: Props) {
                       and available decisions.
                     </p>
                   )}
-                  {view === 'all' && <Statistics rows={rows} />}
+                  {view === 'all' && (
+                    <details className="eo-register-stats">
+                      <summary>Order statistics and beneficiary breakdown</summary>
+                      <Statistics rows={rows} />
+                    </details>
+                  )}
                   {view !== 'inbox' && (
                     <>
                       <div className="oo-row">

@@ -1083,7 +1083,9 @@ export function validate(kind: string, v: Data) {
         amount(val) <= 100000000000 &&
           (!(
             (k.endsWith('Rate') &&
-              !['hourlyRate', 'nightRate', 'extraRate', 'holidayRate'].includes(k)) ||
+              !['hourlyRate', 'nightRate', 'weekendRate', 'extraRate', 'holidayRate'].includes(
+                k,
+              )) ||
             k === 'percent'
           ) ||
             Number(val) <= 100),
@@ -1639,6 +1641,7 @@ form(
   'Opt into controlled reconciliation. Paused blocks new reconciliations. Live requires all eight verified stages and current approval.',
 );
 choices.fileSection = [
+  'Complete personnel dossier',
   'Identification',
   'Home address',
   'Mailing address',
@@ -1661,7 +1664,7 @@ form(
   'People',
   'hr',
   'employee fileSection day owner verifiedThrough reference',
-  'Record evidence from a verified source. Use protected references only. Never enter medical or disciplinary details in the reference.',
+  'For dossier certification first verify identification, guarantor, references, emergency contacts and medical fitness through the certificate date. Use protected references only. Never enter medical or disciplinary details in the reference.',
 );
 choices.dutyPreference = ['Day', 'Night', 'Weekend', 'Unavailable'];
 form(
@@ -1716,4 +1719,39 @@ form(
   'admin',
   'trialArea owner milestoneStatus day verifiedThrough reference',
   'Capture the test lead and signed evidence from a test property. Rehearsal records do not enable payments or change permissions.',
+);
+form(
+  'DutyPay',
+  'Weekend and split duty allowance',
+  'QR Admin',
+  'admin',
+  'outlet start weekendRate value minutes reference',
+  'Weekend supplement in NGN per hour on Saturday and Sunday, prorated for breaks. Split duty value is paid once per outlet per arrival day after the minimum unpaid gap in minutes. Both stack with shift premiums. Set either amount to zero to disable it.',
+);
+choices.payAccount = ['Payroll expense', 'Salary', ...Object.keys(creditors)];
+form(
+  'PayMapping',
+  'Payroll chart of accounts',
+  'Payroll',
+  'pay',
+  'payAccount code start reference',
+  'Map payroll expense and payable balances to your external account codes. Effective from the first day of a month. Existing postings are unchanged.',
+);
+choices.recommendation = ['Advance', 'Hold', 'Decline'];
+choices.eligibility = ['Eligible', 'Not eligible', 'Review required'];
+form(
+  'InterviewRating',
+  'Interview assessment',
+  'People',
+  'hr',
+  'candidateCode day owner percent recommendation reference',
+  'Score the shortlisted applicant out of 100. Record a protected assessment reference. Approval does not automatically offer a position.',
+);
+form(
+  'ReturnReview',
+  'Rehire eligibility',
+  'People',
+  'hr',
+  'employee day eligibility owner verifiedThrough reference',
+  'Review a separated employee against clearance and settlement. Never reactivate the previous login automatically.',
 );

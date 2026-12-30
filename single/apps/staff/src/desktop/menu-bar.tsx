@@ -66,9 +66,7 @@ export function DesktopMenuBar({
   const ops = ['Operations', 'Breakfast'];
   const finance = ['Accounting', 'Finance & reports'];
   const groups: DesktopMenuGroup[] = workspaceGroups
-    ? [...workspaceGroups.slice(0, 1), executive, ...workspaceGroups.slice(1)].filter(
-        (g) => g.entries.length,
-      )
+    ? workspaceGroups.filter((g) => g.entries.length)
     : [
         {
           label: 'File',
@@ -98,12 +96,12 @@ export function DesktopMenuBar({
             ),
           ],
         },
-        executive,
         {
           label: 'Split Orders',
           icon: ClipboardList,
           entries: items.filter((i) => sidebarGroup(i) === 'Split Orders'),
         },
+        executive,
         {
           label: 'Operations',
           icon: Store,

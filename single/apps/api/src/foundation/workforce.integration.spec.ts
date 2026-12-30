@@ -427,6 +427,7 @@ it('separates employee records, approvals, previews, provider totals and self-se
     ['publishing', 3],
     [handbook, 13],
     ['staff-self-service', 3],
+    ['operations-247', 9],
     ['operations-235', 16],
     ['operations-223', 9],
     ['operations-212', 9],

@@ -295,6 +295,7 @@ it('routes mixed bills atomically and matches one payment with separate simulate
             due: 35000,
             split: true,
             splitSource: 'Restaurant',
+            orderedBy: 'cashier',
             splitSourceId: source,
             breakfast: false,
           },
@@ -330,6 +331,7 @@ it('routes mixed bills atomically and matches one payment with separate simulate
     const billParts = () => balances(db, [id]);
     const drinkPart = (await billParts())[1]!;
     expect(drinkPart.staff_id).toBeNull();
+    expect(drinkPart.orderedBy).toBe('cashier');
     expect((await ledger(db, propertyId, cook)).rows).toEqual([]);
     await expect(
       db.$transaction((tx) => assign(tx, propertyId, cashier, drinkPart.id, { version: 1 })),
@@ -368,6 +370,8 @@ it('routes mixed bills atomically and matches one payment with separate simulate
           ],
         },
         staff_id: other.id,
+        orderedBy: 'cashier',
+        name: 'waiter',
         canRequest: true,
         operator: site,
         collectors: [site],

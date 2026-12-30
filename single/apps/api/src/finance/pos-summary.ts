@@ -210,8 +210,16 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
   const ids = orders.map((o) => o.id);
   const flags = ids.length
     ? await tx.$queryRaw<
-        { id: string; source: string; split: boolean; breakfast: boolean }[]
+        {
+          id: string;
+          source: string;
+          orderedBy: string | null;
+          split: boolean;
+          breakfast: boolean;
+        }[]
       >`select o.id,origin."nameI18n"->>'en' as source,
+    (select creator.name from order_events ev join users creator on creator.id=ev."actorId"
+      where ev."orderId"=o.id and ev.revision=1 and ev."actorType"='staff' and ev."fromStatus" is null) as "orderedBy",
     exists(select 1 from breakfast_actions a where a."propertyId"=o."propertyId" and a."orderId"=o.id) as breakfast,
     exists(select 1 from prep_tickets t where t.order_id=o.id and t.destination<>o."outletId" and t.stage<>'cancelled') as split
     from active_orders o join outlets origin on origin.id=o."outletId" and origin."propertyId"=o."propertyId" where o."propertyId"=${propertyId} and o.id=any(${ids}::text[])`
@@ -352,6 +360,8 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       ...((share || tags.get(o.id)?.split) && {
         splitSource: tags.get(o.id)?.source,
         splitSourceId: o.outletId,
+        orderedBy: tags.get(o.id)?.orderedBy,
+        ...(w.oversight && { orderedById: o.events[0]?.actorId }),
       }),
       ...(w.oversight && {
         counted: !cancelled,

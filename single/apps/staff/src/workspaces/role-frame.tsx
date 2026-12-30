@@ -44,7 +44,7 @@ import { DesktopMenuBar, type DesktopMenuGroup } from '../desktop/menu-bar.js';
 import { usePosHeaderLayout } from '../desktop/window-header.js';
 import { DeskStyle, useDeskPolicy } from '../lib/desk-style.js';
 import { pos } from '../desktop/bridge.js';
-import { groupPages, section, workspaceLabel, type Nav } from './navigation.js';
+import { menuOrder, groupPages, section, workspaceLabel, type Nav } from './navigation.js';
 import './role-frame.css';
 
 function read(key: string): string[] {
@@ -144,6 +144,10 @@ export function RoleFrame({
       .includes(query.trim().toLowerCase()),
   );
   const groups = groupPages(nav, finance, director, sections);
+  const orderedGroups = menuOrder([
+    ...groups.keys(),
+    ...(executiveMenu.entries.length ? [executiveMenu.label] : []),
+  ]);
   const navigate = useNavigate();
   const jump = (id: string) => {
     drawer.current?.close();
@@ -235,7 +239,12 @@ export function RoleFrame({
         ],
       },
     ];
-    for (const [name, links] of groups) {
+    for (const name of orderedGroups) {
+      if (name === executiveMenu.label) {
+        menu.push(executiveMenu);
+        continue;
+      }
+      const links = groups.get(name)!;
       menu.push({
         label: name,
         icon: links[0]![2],
@@ -311,13 +320,16 @@ export function RoleFrame({
             {rows(nav.filter(([id]) => pinned.includes(id)))}
           </section>
         )}
-        <ExecutiveLinks menu={executiveMenu} role />
-        {[...groups].map(([name, links]) => (
-          <section key={name}>
-            <h3>{name}</h3>
-            {rows(links)}
-          </section>
-        ))}
+        {orderedGroups.map((name) =>
+          name === executiveMenu.label ? (
+            <ExecutiveLinks key={name} menu={executiveMenu} role />
+          ) : (
+            <section key={name}>
+              <h3>{name}</h3>
+              {rows(groups.get(name)!)}
+            </section>
+          ),
+        )}
       </nav>
       <div className="rf-foot">
         {other && (

@@ -193,8 +193,8 @@ function verifyFile(store, f) {
     fs.closeSync(fd);
   }
 }
-// Enumerate only known staging locations. Never traverse arbitrary trees or download archives.
-function aliases(root, store, files) {
+// Only a matching inode at an exact, generated location counts as an alias.
+function aliases(root, store, files, exportsDir) {
   const map = new Map();
   for (const f of files) {
     const st = trusted(path.join(store, f.sha + '.exe'));
@@ -241,6 +241,30 @@ function aliases(root, store, files) {
   }
   assert(!fs.existsSync(path.join(root, 'HOLD')), 'Host hold');
   visit(root, 0, false);
+  if (exportsDir) {
+    // RC27 was staged inside RC26. Never traverse its prerequisite directory.
+    const rc = path.join(root, '20261218-rc26');
+    if (fs.existsSync(rc)) {
+      trusted(rc, true);
+      visit(path.join(rc, 'print-speed'), 2, fs.existsSync(path.join(rc, 'HOLD')));
+    }
+    trusted(exportsDir, true);
+    for (const { f, paths } of map.values()) {
+      if (f.kind === 'repair') continue;
+      const label = /^HotelQR-POS-(RC[0-9.]+|v[0-9.]+)-[a-zA-Z0-9-]+\.exe$/.exec(f.title);
+      if (!label) continue;
+      const dir = path.join(exportsDir, 'HotelQR-' + label[1]);
+      if (!fs.existsSync(dir)) continue;
+      trusted(dir, true);
+      const file = path.join(dir, f.title);
+      if (!fs.existsSync(file)) continue;
+      const link = fs.lstatSync(file);
+      if (!link.isFile() || map.get(link.dev + ':' + link.ino)?.f !== f) continue;
+      if (fs.existsSync(path.join(dir, 'HOLD')) || fs.existsSync(path.join(exportsDir, 'HOLD')))
+        f.held = true;
+      else paths.push(file);
+    }
+  }
   const result = new Map();
   for (const { f, paths } of map.values()) {
     f.recoverable = f.links === paths.length + 1 ? f.bytes : 0;
@@ -364,18 +388,39 @@ function schedule(state, now, usage) {
   }
   return { reason, last };
 }
-function run({ db = postgres, store = STORE, root = ROOT, now = Date.now(), property, usage }) {
+function capacity(last, disk, now) {
+  const free = disk.bavail * disk.bsize;
+  const day = Math.floor(now / 86400000);
+  const history = (last.history || []).filter((r) => r.day < day).slice(-89);
+  return { free, volume: disk.blocks * disk.bsize, history: [...history, { day, free }] };
+}
+function run({
+  db = postgres,
+  store = STORE,
+  root = ROOT,
+  now = Date.now(),
+  property,
+  usage,
+  archive,
+}) {
+  const exportsDir = archive?.exportsDir;
   const state = db(inventory);
   assert(state && state.property === property, 'Operator property unavailable');
   checkPolicy(state.settings);
   const { reason, last } = schedule(state, now, usage);
+  Object.assign(last, capacity(last, fs.statfsSync(store), now));
+  last.archive = !!archive;
   const pending = reason === 'preview' ? [] : state.archived.filter((f) => !f.done);
   const force = reason && reason !== 'preview';
   const files = readFiles(store, state);
-  const locations = aliases(root, store, files);
+  const locations = aliases(root, store, files, exportsDir);
   const { rows, next, due } = plan(state, files, now, force);
   const retiring = new Set([...pending, ...due].map((f) => f.sha));
   const remove = files.filter((f) => retiring.has(f.sha));
+  if (archive && reason !== 'preview') {
+    // Already unlinked packages can still be awaiting the final DB acknowledgement.
+    archive.prepare(rows, state.releases, new Set(remove.map((f) => f.sha)), now);
+  }
   const stamps = new Map();
   if (force || pending.length) {
     for (const f of files) {
@@ -435,7 +480,7 @@ function run({ db = postgres, store = STORE, root = ROOT, now = Date.now(), prop
   assert.deepEqual(fresh.releases, state.releases);
   assert.deepEqual(fresh.devices, state.devices);
   const allowed = new Set(fresh.archived.filter((x) => !x.done).map((x) => x.sha));
-  const final = aliases(root, store, files);
+  const final = aliases(root, store, files, exportsDir);
   assert(!isBusy(store, remove));
   const results = [];
   for (const f of remove) {
@@ -447,24 +492,44 @@ function run({ db = postgres, store = STORE, root = ROOT, now = Date.now(), prop
   db(`BEGIN;UPDATE pos_release_archive a SET cleaned_at=now(),freed=coalesce(
    (SELECT (j->>'freed')::bigint FROM jsonb_array_elements(${encode(results)}) j WHERE j->>'sha'=a.sha),0)
    WHERE a.sha IN (SELECT jsonb_array_elements_text(${encode([...retiring])}));
-   ${log('cleaned', { files: retiring.size, bytes: total })} COMMIT`);
+   ${log('cleaned', { files: retiring.size, bytes: total, freeBefore: last.free, freeAfter: capacity(last, fs.statfsSync(store), now).free })} COMMIT`);
   return snapshot;
 }
-module.exports = { run, plan, readFiles, verifyFile, purge, aliases, schedule, inventory };
+module.exports = {
+  capacity,
+  run,
+  plan,
+  readFiles,
+  verifyFile,
+  purge,
+  aliases,
+  schedule,
+  inventory,
+};
 if (require.main === module) {
   try {
     const disk = fs.statfsSync(STORE),
       used = disk.blocks - disk.bfree;
     const snapshot = run({
+      archive:
+        process.argv.includes('--archive') ||
+        fs.existsSync('/var/lib/hotelqr-pos-archive/request.json')
+          ? {
+              exportsDir: '/run/hotelqr-release-exports',
+              prepare: require('./pos-archive.cjs').prepare,
+            }
+          : undefined,
       property: fs.readFileSync('/etc/hotelqr-resources/property', 'utf8').trim(),
       usage: (100 * used) / (used + disk.bavail),
     });
     console.log(JSON.stringify({ reason: snapshot.reason, files: snapshot.rows.length }));
   } catch (e) {
     const problem =
-      e instanceof assert.AssertionError
-        ? 'Release validation or fleet consistency check failed. Review the maintenance journal.'
-        : 'Inventory unavailable. Check package storage and database connectivity.';
+      e.code === 'ARCHIVE_PENDING'
+        ? 'Waiting for verified Storage Box backups. Check the POS archive service.'
+        : e instanceof assert.AssertionError
+          ? 'Release validation or fleet consistency check failed. Review the maintenance journal.'
+          : 'Inventory unavailable. Check package storage and database connectivity.';
     console.error(
       problem,
       e.code,

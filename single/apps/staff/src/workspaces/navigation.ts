@@ -72,6 +72,44 @@ export const section = (id: string, finance: boolean, director = false) =>
     ? 'God View'
     : ((id === 'setup' && finance ? 'Administration' : groups[id]) ??
       (finance ? 'Ledger & reports' : 'Stock operations'));
+// Keep the same order on the sidebar and desktop, even when grants load asynchronously.
+const sequence = [
+  'God View',
+  'Workspace',
+  'Operations',
+  'Orders & payments',
+  'Orders & adjustments',
+  'Split Orders',
+  'Sales & collections',
+  'Transaction Centre',
+  'Executive Orders',
+  'Breakfast',
+  'Stock operations',
+  'Outlet stock',
+  'Procurement',
+  'Catalogue',
+  'Expenditure',
+  'Shifts & team',
+  'Team & service',
+  'My shift',
+  'Accounting',
+  'Finance & reports',
+  'Ledger & reports',
+  'Reports & analytics',
+  'Tax & Compliance',
+  'Promotion & Discount',
+  'Management',
+  'Go-live controls',
+  'Administration',
+  'Credentials',
+  'Support & AI',
+  'My account',
+];
+export function menuOrder(names: string[]) {
+  const rank = (name: string) =>
+    sequence.includes(name) ? sequence.indexOf(name) : sequence.indexOf('Management');
+  return [...names].sort((a, b) => rank(a) - rank(b));
+}
 export function groupPages(
   nav: Nav[],
   finance: boolean,
@@ -83,7 +121,7 @@ export function groupPages(
     const key = sections?.get(item[0]) ?? section(item[0], finance, director);
     result.set(key, [...(result.get(key) ?? []), item]);
   }
-  return result;
+  return new Map(menuOrder([...result.keys()]).map((name) => [name, result.get(name)!]));
 }
 
 // The label is presentation only. Access remains scoped by the authorised page list.

@@ -1,3 +1,4 @@
+import {Lab} from './rehearsal';
 import { WorkforceChecks } from './workforce-checks';
 import {ReceiptImport} from './receipt-import';
 import { Kiosk } from './kiosk';
@@ -611,6 +612,7 @@ export function People({
       wait(false);
     }
   }
+  const tour=['Employee','FileReview','InterviewRating','DutyPay','ClockModel','PayMapping','ReturnReview','Acceptance'].map(k=>(state?.forms??[]).find(f=>f.kind===k)).filter((f):f is Form=>!!f)
   const records = state?.records ?? [],
     forms = state?.forms ?? [];
   const pending = records.filter((r) => r.canReview);
@@ -719,6 +721,12 @@ export function People({
             ))}
           </nav>
           {(area==='Overview'||area==='QR Admin') && state.controls && <WorkforceChecks checks={state.controls} open={(a,title)=>{choose(a);editForm('');search('');view('');notify(''); requestAnimationFrame(()=>document.getElementById('check-'+title)?.focus());}}/>}
+          {!!tour.length&&(area==='Overview'||area==='QR Admin')&&<details className="pp-batch"><summary>Guided practice · {tour.length} available tasks</summary>
+          <p>Open a task to inspect the fields. Use the simulators for practice. Submitting a form creates a real request.</p>
+          {tour.map(f=><p key={f.kind}><button type="button" onClick={()=>{choose(f.area); editForm(f.kind);setSubject('');requestAnimationFrame(()=>document.querySelector('.pp-fields')?.scrollIntoView({block:'center'}))}}>{f.title}</button> {f.description}</p>)}
+          </details>}
+          {area==='QR Admin'&&state.sheets?.filter(s=>s.title==='Acceptance and recovery').map(s=>{const checks=state.sheets?.filter(x=>x===s||x.rows.some(r=>r.progress&&r.step)).flatMap(x=>x.rows.map(r=>({control:r.test||r.step,owner:r.owner,status:r.next,expires:r.expires||r.renew})))??[]
+          return <div key={s.title} className="pp-preview"><strong>{checks.filter(x=>x.status==='Complete').length} of {checks.length} readiness checks complete</strong> <button type="button" onClick={()=>sheetDownload('Workforce readiness',checks,'xlsx')}>Download readiness report</button></div>})}
           {(area === 'Overview' || area === 'QR Admin') && !!state.setup?.length && (
             <details open={!state.setup.some((s) => s.status === 'Complete')}>
               <summary>
@@ -820,6 +828,7 @@ export function People({
                 }}
               />
             ))}
+          {area==='QR Admin' && forms.filter(f=>f.kind==='ClockModel').map(f=><Lab key={f.kind} models={f.fields.find(x=>x.key==='terminalModel')?.options??[]} run={fields=>api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),kind:'ClockLab',fields,reason:'Device simulation'})}) as Promise<{results:Fields[]}>}/>)}
           {area === 'Roster' && forms.some((f) => f.kind === 'Staffing') && (
             <Planner
               call={(kind, fields) =>
@@ -850,6 +859,7 @@ export function People({
               }}
             />
           )}
+          {((area==='QR Admin' && forms.some(f=>f.kind==='ClockModel'))||(area==='Payroll' && forms.some(f=>f.kind==='Run'))) && <Lab run={fields=>api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),kind:'PayrollLab',fields,reason:'Payroll rehearsal'})}) as Promise<{results:Fields[]}>}/>}
           {area === 'Payroll' && forms.some((f) => f.kind === 'Run') && (
             <Estimate
               staff={

@@ -29,6 +29,59 @@ const event = z
   })
   .strict();
 export function verifyPunch(input: unknown) {
+  return authenticate(input, Date.now());
+}
+export function simulateClock(
+  model: (typeof devices)[number],
+  at: string,
+  direction: string,
+  drift: number,
+) {
+  const now = Date.UTC(2026, 4, 3),
+    timestamp = now - drift,
+    device = 'SIM',
+    hotel = 'QA',
+    eventId = direction,
+    number = 'S1',
+    outlet = 'Test',
+    breakMinutes = 0,
+    key = 'synthetic-only-not-a-device-credential';
+  const signature = createHmac('sha256', key)
+    .update(
+      JSON.stringify([
+        'punch-v1',
+        hotel,
+        device,
+        timestamp,
+        eventId,
+        model,
+        number,
+        at,
+        direction,
+        breakMinutes,
+        outlet,
+      ]),
+    )
+    .digest('hex');
+  return authenticate(
+    {
+      hotel,
+      device,
+      timestamp,
+      eventId,
+      model,
+      number,
+      at,
+      direction,
+      breakMinutes,
+      outlet,
+      signature,
+    },
+    now,
+    key,
+  );
+}
+function authenticate(input: unknown, now: number, testKey?: string) {
   const parsed = event.safeParse(input);
   permit(parsed.success);
   const {
@@ -44,8 +97,8 @@ export function verifyPunch(input: unknown) {
     outlet,
     signature,
   } = parsed.data;
-  const key = JSON.parse(process.env.LADYLYNX_CLOCKS || '{}')?.[hotel]?.[device];
-  permit(typeof key === 'string' && key.length >= 32 && Math.abs(Date.now() - timestamp) <= 300000);
+  const key = testKey ?? JSON.parse(process.env.LADYLYNX_CLOCKS || '{}')?.[hotel]?.[device];
+  permit(typeof key === 'string' && key.length >= 32 && Math.abs(now - timestamp) <= 300000);
   const payload = [eventId, model, number, at, direction, breakMinutes, outlet];
   const signed = createHmac('sha256', key)
     .update(JSON.stringify(['punch-v1', hotel, device, timestamp, ...payload]))
