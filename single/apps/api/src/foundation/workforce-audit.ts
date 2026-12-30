@@ -72,3 +72,39 @@ export function rates(rows: Entry[], day: string, policy: Data): Data[] {
       };
     });
 }
+export function verifyLines(rows: Row[]): Data[] {
+  const last = new Map<string, { period: string; net: number }>();
+  return rows
+    .filter((r) => r.kind === 'Run')
+    .sort((a, b) => a.fields.period.localeCompare(b.fields.period))
+    .flatMap((r) =>
+      (r.lines ?? []).map((l) => {
+        const v = l.details;
+        const keys = ['employeePension', 'nhf', 'health', 'paye', 'recovery'];
+        const prior = last.get(l.employee),
+          period = r.fields.period;
+        const net = amount(v.net),
+          gross = amount(v.gross);
+        const expected = gross - keys.reduce((n, k) => n + amount(v[k] || '0'), 0);
+        last.set(l.employee, { period, net });
+        return {
+          period,
+          number: l.number,
+          net: money(net),
+          calculated: money(expected),
+          previous: prior?.period ?? '—',
+          change: prior ? money(net - prior.net) : '—',
+          next:
+            prior?.period === period
+              ? 'Duplicate employee'
+              : keys.some((k) => !v[k]) || !v.deductions
+                ? 'Incomplete register'
+                : expected !== net || amount(v.deductions) !== gross - net
+                  ? 'Investigate deductions'
+                  : prior && net !== prior.net
+                    ? 'Verify change'
+                    : 'Balanced',
+        };
+      }),
+    );
+}

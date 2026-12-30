@@ -26,3 +26,21 @@ it('uses current override and flags minimum', () => {
     )[0],
   ).toMatchObject({ monthly: '10.00', next: 'Below minimum' });
 });
+
+it('detects incorrect net even if register totals offset', () => {
+  const details = {
+    employeePension: '1',
+    paye: '0',
+    nhf: '0',
+    health: '0',
+    recovery: '0',
+    gross: '20',
+    net: '20',
+    deductions: '0',
+  };
+  expect(
+    audit.verifyLines([
+      { ...row('Run', { period: '2026-01' }), lines: [{ employee: 'a', number: '1', details }] },
+    ])[0].next,
+  ).toBe('Investigate deductions');
+});

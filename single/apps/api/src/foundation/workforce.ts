@@ -1,3 +1,4 @@
+import { verifyLines } from './workforce-audit.js';
 import { rates } from './workforce-audit.js';
 import { linkExceptions } from './workforce-audit.js';
 import {
@@ -1373,6 +1374,12 @@ export async function workforce(
         area: 'Payroll',
         title: 'Current pay · contract and salary controls',
         rows: rates(rows, hotel.today, policy),
+      });
+    if ((pay || review) && policy?.preview === 'Enabled')
+      sheets.push({
+        area: 'Payroll',
+        title: 'Rehearsal · net pay and prior register',
+        rows: verifyLines(rows),
       });
     if (hr && enabled('Personnel files'))
       sheets.push({
