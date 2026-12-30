@@ -1170,6 +1170,29 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (desk && review)
+      sheets.push({
+        area: 'Settlement',
+        title: 'Payroll readiness · approved evidence by run',
+        rows: reconciled.map((r) => {
+          const hasEvidence = (kind: string) =>
+            rows.some((t) => t.kind === kind && t.fields.run === r.id);
+          const positionNow = position(r, rows);
+          return {
+            period: r.fields.period,
+            register: r.fields.reference,
+            parallel: hasEvidence('ParallelCheck') ? 'Recorded' : 'Pending',
+            rehearsal: hasEvidence('Rehearsal') ? 'Simulated' : 'Pending',
+            statement: hasEvidence('Statement') ? 'Matched' : 'Check evidence',
+            balance: positionNow.outstanding,
+            close: hasEvidence('PayrollClose')
+              ? 'Closed'
+              : positionNow.ready
+                ? 'Ready for review'
+                : 'Resolve exceptions',
+          };
+        }),
+      });
     if (pay || review)
       sheets.push({
         area: 'Compliance',

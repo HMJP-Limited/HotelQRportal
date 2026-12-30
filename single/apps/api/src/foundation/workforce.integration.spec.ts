@@ -387,6 +387,7 @@ it('separates employee records, approvals, previews, provider totals and self-se
     ['publishing', 3],
     [handbook, 13],
     ['staff-self-service', 3],
+    ['operations-202', 9],
     ['operations-192', 14],
     ['operations-182', 13],
     ['operations-172', 16],
@@ -602,8 +603,7 @@ it('separates employee records, approvals, previews, provider totals and self-se
     otherDeductions: '500',
     reference: 'pay123',
   };
-  await submit(pay, reviewer, 'CyclePay', cyclePay);
-  await expect(create(pay, 'CyclePay', { ...cyclePay, reference: 'overlap' })).rejects.toThrow();
+  await expect(create(pay, 'CyclePay', cyclePay)).rejects.toThrow('open pay month');
   const receipt192 = {
     employee,
     period,
@@ -628,6 +628,9 @@ it('separates employee records, approvals, previews, provider totals and self-se
     cycleId: cycle192,
     reference: 'April pay',
   });
+  await expect(
+    create(pay, 'CyclePay', { ...cyclePay, cycleId: cycle192, reference: 'overlap' }),
+  ).rejects.toThrow('Overlapping employee pay cycles');
   const credit192 = {
     ...receipt192,
     period: '2026-04',
