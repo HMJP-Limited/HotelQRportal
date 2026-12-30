@@ -35,7 +35,7 @@ echo '};}' >>Payload.cs
 x86_64-w64-mingw32-windres --preprocessor=cat -O res -i setup.rc -o setup.res
 refs=()
 for ref in mscorlib System System.Core System.Security;do refs+=("-r:$NET35_REFS/$ref.dll"); done
-name=HotelQR-POS-RC48.258-Legacy-AutoSetup-Windows7-SP1-x64.exe
+name=HotelQR-POS-RC48.259-Legacy-AutoSetup-Windows7-SP1-x64.exe
 "${MCS:-mcs}" -noconfig -nostdlib "${refs[@]}" -platform:x64 -optimize+ -warnaserror -win32res:setup.res -out:"$name" "${resources[@]}" Setup.cs Payload.cs Plan.cs
 bash "$base/../../sign.sh" "$name"
 cp "$name" "$out/"

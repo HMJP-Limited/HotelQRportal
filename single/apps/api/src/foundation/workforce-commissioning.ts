@@ -290,3 +290,36 @@ export function packets(rows: Entry[], today: string): Data[] {
     })
     .sort((a, b) => a.deadline.localeCompare(b.deadline));
 }
+import { outcomes } from './treasury-rehearsal.js';
+import { journalControl } from './workforce-readiness.js';
+export function assurance(rows: Row[], runs: Row[]): Data[] {
+  return runs.map((run) => {
+    const period = run.fields.period,
+      lines = run.lines ?? [];
+    const ledger = rows.find((x) => x.kind === 'LedgerCheck' && x.fields.period === period)?.fields;
+    const linked = rows.filter((x) => x.fields.run === run.id);
+    const missing = outcomes.filter(
+      (o) => !linked.some((x) => x.kind === 'Rehearsal' && x.fields.scenario === o),
+    );
+    const difference = (key: string) =>
+      ledger
+        ? money(lines.reduce((s, l) => s + amount(l.details[key]), 0) - amount(ledger[key]))
+        : 'No register';
+    const batches = linked.filter((x) => x.kind === 'Disburse');
+    return {
+      period,
+      expenseDifference: difference('employerCost'),
+      netDifference: difference('net'),
+      mapping: journalControl(rows, [run]).every((x) => x.check === 'Balanced')
+        ? 'Balanced'
+        : 'Review',
+      duplicates: !lines.length
+        ? 'Missing lines'
+        : new Set(lines.map((l) => l.employee)).size !== lines.length || batches.length > 1
+          ? 'Investigate repeated instruction'
+          : 'No repeated staff or live batch',
+      missingDrills: missing.join(' · ') || '—',
+      independentClose: linked.find((x) => x.kind === 'PayrollClose')?.fields.reference || 'Open',
+    };
+  });
+}

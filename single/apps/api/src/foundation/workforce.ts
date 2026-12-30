@@ -1,3 +1,4 @@
+import { assurance } from './workforce-commissioning.js';
 import { packets } from './workforce-commissioning.js';
 import { rewards } from './workforce-commissioning.js';
 import { variances } from './workforce-commissioning.js';
@@ -1263,6 +1264,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (desk && review)
+      sheets.push({
+        area: 'Settlement',
+        title: 'Independent financial assurance',
+        rows: assurance(rows, reconciled),
+      });
     if (pay || review)
       sheets.push({
         area: 'Compliance',
