@@ -291,3 +291,30 @@ export function migrationBatch(all: Row[], staff: { id: string; name: string }[]
       };
     });
 }
+export function renewals(rows: Entry[], day: string): Data[] {
+  const terms = rows.filter((x) => x.kind === 'Contract').map((x) => x.fields);
+  return terms
+    .filter((f) => f.end && f.end >= day && f.end <= dayOffset(day, 60))
+    .sort((a, b) => a.end.localeCompare(b.end))
+    .map((f) => {
+      const starts = terms
+        .filter((t) => t !== f && t.employee === f.employee && t.start >= f.start)
+        .map((t) => t.start)
+        .sort();
+      const from = dayOffset(f.end, 1);
+      return {
+        number: rows.find((e) => e.id === f.employee)?.fields.number ?? '—',
+        grade: f.grade,
+        end: f.end,
+        required: from,
+        successor: starts[0] || '—',
+        next: !starts.length
+          ? 'Request renewal or exit'
+          : starts[0] < from
+            ? 'Review overlap'
+            : starts[0] > from
+              ? 'Review coverage gap'
+              : 'Continuous',
+      };
+    });
+}

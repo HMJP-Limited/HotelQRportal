@@ -1,3 +1,4 @@
+import { renewals } from './workforce-audit.js';
 import { migrationBatch } from './workforce-audit.js';
 import { readiness as operationalReadiness } from './workforce-audit.js';
 import { recoveryDrill } from './workforce-audit.js';
@@ -1423,6 +1424,12 @@ export async function workforce(
         area: 'People',
         title: 'Migration worklist · match existing staff before import',
         rows: migrationBatch(all, staff),
+      });
+    if (hr && enabled('Personnel files'))
+      sheets.push({
+        area: 'People',
+        title: 'Contract renewals · next 60 days and continuity',
+        rows: renewals(rows, hotel.today),
       });
     if (hr && enabled('Personnel files'))
       sheets.push({

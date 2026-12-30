@@ -117,3 +117,13 @@ it('stages missing accounts without silently matching reversed names', () => {
       .map((x) => x.number),
   ).toEqual(['', '']);
 });
+
+it('checks employment continuity across year end', () => {
+  const f = { employee: 'x', start: '2026-01-01', end: '2026-12-31', grade: 'B' };
+  expect(
+    audit.renewals(
+      [row('Contract', f), row('Contract', { ...f, start: '2027-01-02', end: '' })],
+      '2026-12-01',
+    )[0].next,
+  ).toBe('Review coverage gap');
+});
