@@ -78,6 +78,8 @@ export const STAFF_TASKS = {
     'Reconcile exclusive allocations',
   ],
   'reception.guests': ['/reception', 'See and search masked guest references'],
+  'pilot.enable': ['/management/hotel-controls','Manage property lodging writer cutover and recovery'],
+  'pilot.export': ['/management/hotel-controls','Export restricted lodging cutover references and deltas'],
   'workspace.configure': [
     '/settings/booking-room-management/workspace',
     'Configure reception layout',

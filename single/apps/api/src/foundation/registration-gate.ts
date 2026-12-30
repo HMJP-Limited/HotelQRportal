@@ -40,6 +40,7 @@ export const drawerPairs = (s: string) =>
     .filter((x) => x.trim())
     .map((x) => x.split('|').map((y) => y.trim()));
 export const defaults = {
+  continuity: { writer: 'existing', fallbackOwner: '', reconciliation: '' },
   reports: {
     enabled: false,
     approvedOnly: true,
@@ -140,6 +141,14 @@ export const defaults = {
 };
 const nairaLimit = z.number().int().min(0).max(21474836);
 export const policies = {
+  continuity: z.strictObject({
+    writer: z.enum(['existing', 'paused', 'reception', 'fallback']),
+    fallbackOwner: z.uuid(),
+    reconciliation: z
+      .string()
+      .trim()
+      .regex(/^[a-z0-9][a-z0-9._/-]{2,63}$/i),
+  }),
   reports: z.strictObject({
     enabled: z.boolean(),
     approvedOnly: z.boolean(),

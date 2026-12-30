@@ -20,6 +20,7 @@ const labels: Record<string, string> = {
   template:'Approved register template reference',
   allowNotice:'Allow a written notice period with a reference',
   includeVisitors:'Include registered visitors in drafts',
+  reconciliation:'Reconciliation or pause evidence reference',
   cutoff: 'Lagos cutoff time (24-hour HH:mm)',
   autoStart: 'Open the audit for preparation at cutoff',
   separateGrants: 'Require separate preparation and approval grants for finance staff',
@@ -105,6 +106,7 @@ type Profile = {
   services: string[];
 };
 type Policy = {
+  pilot?:{mode:string;changes:number;issues:number;canExport:boolean;canChange:boolean};
   staff?: { name: string; id: string }[];
   revision: number;
   value: Record<string, string | boolean | number | string[] | Profile[]>;
@@ -182,6 +184,24 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
       {page==='night-audit-exceptions' && <p>Unresolved items block closure by default. Only a documented pending bank transfer within the limit may be carried for one close. The requester owns follow-up. Approval never credits funds. Overdue claims block the next close. A different reviewer must sign the night.</p>}
       {page==='reports' && <p>Confirm definitions before enabling. Occupancy counts distinct room nights. ADR and RevPAR use posted lodging revenue. Assign report.view and report.export separately. Hotel View access remains restricted to authorised owners.</p>}
       {page==='register-reports' && <p>Prepare masked drafts only. Grant report.prepare separately. Written notices require a reference and an explicit time window. No identity documents or attachments are included. Use the existing controlled register disclosure process for any release.</p>}
+      {page==='continuity'&&data.pilot&&<section>
+        <h3>Current writer · {data.pilot.mode}</h3>
+        <p>{data.pilot.changes} recorded changes · {data.pilot.issues} items to review</p>
+        <p>Existing keeps the current workflow. Pause lodging writes before switching. Export the change register while paused, reconcile the totals and record management approval. Reception blocks legacy stay changes. Fallback blocks reception booking and stay changes. Neither option restores data or activates rooms.</p>
+        {data.pilot.canExport&&data.pilot.mode==='paused'&&<button type="button" disabled={busy} onClick={async()=>{
+          wait(true)
+          try {
+            const record=await ownerApi<unknown>('/api/v1/admin/reception-continuity/'+property+'/export',{method:'POST',body:JSON.stringify({revision:data.revision})})
+            const link=document.createElement('a')
+            link.download='hotelqr-continuity-'+data.revision+'.json'
+            link.href=URL.createObjectURL(new Blob([JSON.stringify(record)],{type:'application/json'}))
+            link.click()
+            setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+            say('Restricted file prepared. Reconcile before switching writers.')
+          }catch(error){say(error instanceof Error?error.message:'Export failed')}
+          finally{wait(false)}
+        }}>Download reconciliation and changes</button>}
+      </section>}
       {page === 'night-audit' && (
         <p>
           Use Hotel controls → Reservations → Reconcile reception night. Select the open lodging
@@ -301,6 +321,15 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
           </button>
         )}
         {Object.entries(data.value).map(([k, v]) =>
+          k==='writer'?<label key={k}>Lodging writer<select value={String(v)} disabled={!data.pilot?.canChange} onChange={e=>change(k,e.target.value)}>
+            <option value="existing" disabled>Existing workflow</option>
+            <option value="paused">Pause lodging changes</option>
+            <option value="reception">Reception only</option>
+            <option value="fallback">Legacy fallback only</option>
+          </select></label>:k==='fallbackOwner'?<label key={k}>Fallback owner<select required value={String(v)} onChange={e=>change(k,e.target.value)}>
+            <option value="">Select authorised staff</option>
+            {data.staff?.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}
+          </select></label>:
           k === 'profiles' ? (
             <div key={k}>
               {profiles.map((row, i) => {

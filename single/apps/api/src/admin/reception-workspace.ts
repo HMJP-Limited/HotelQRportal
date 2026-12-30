@@ -1,3 +1,4 @@
+import { exportContinuity } from '../foundation/pilot-continuity.js';
 import { checkoutDocuments, checkoutInput } from './checkout-documents.js';
 import { CollectionsService } from '../payment/collections.service.js';
 import type { Verified } from '../payment/collection-gateway.js';
@@ -364,6 +365,25 @@ export class ReceptionWorkspaceController {
       permit((await access(tx, user)).get(p)?.configure);
       return registerConfig(await context(tx, p, user), page, input);
     });
+  }
+  @Post('admin/reception-continuity/:propertyId/export')
+  @Header('Cache-Control', 'private, no-store')
+  pilotExport(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(z.strictObject({ revision: z.number().int().positive() })))
+    x: { revision: number },
+    @Headers('x-step-up-token') step?: string,
+  ) {
+    this.verifyRegister(step, user.id);
+    return this.db.$transaction(
+      async (tx) => {
+        await lock(tx, p);
+        permit((await access(tx, user)).get(p)?.configure);
+        return exportContinuity(await context(tx, p, user), x.revision);
+      },
+      { timeout: 30000 },
+    );
   }
   private verifyRegister(step: string | undefined, id: string) {
     if (!this.auth.verifyStepUp(step, id))

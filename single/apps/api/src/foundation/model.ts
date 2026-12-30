@@ -72,7 +72,7 @@ export async function context(tx: Tx, p: string, user: StaffUserData) {
     finance = admin || has('accountant');
   const repairs = await tx.$queryRaw<{ assignment: string; task: string }[]>`
   select g.assignment_id assignment,t.task from staff_effective_grants g join role_assignments a on a.id=g.assignment_id and a."userId"=g.user_id and a.role=g.role and a."propertyId"=g.property_id
-  cross join lateral unnest(g.tasks) t(task) where g.property_id=${p} and g.outlet_id is null and a."outletId" is null and (t.task like 'repair.%' or t.task like 'drawer.%' or t.task like 'night.%' or t.task like 'report.%') and coalesce(a.scope,'')<>'unassigned'`;
+  cross join lateral unnest(g.tasks) t(task) where g.property_id=${p} and g.outlet_id is null and a."outletId" is null and (t.task like 'repair.%' or t.task like 'drawer.%' or t.task like 'night.%' or t.task like 'report.%' or t.task like 'pilot.%') and coalesce(a.scope,'')<>'unassigned'`;
   const canRepair = (key: string) =>
     owner ||
     repairs.some(

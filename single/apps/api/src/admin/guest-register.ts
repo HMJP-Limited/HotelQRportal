@@ -1,3 +1,4 @@
+import { continuity, switchWriter } from '../foundation/pilot-continuity.js';
 import { configureCalendar } from '../foundation/lodging-date.js';
 import { supplyRows } from '../foundation/registration-gate.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -112,6 +113,7 @@ export async function registerConfig(c: Ctx, page: GuestPage, x?: z.infer<typeof
     return {
       revision,
       value: rule(c, page),
+      ...(page === 'continuity' ? await continuity(c) : {}),
       ...(page === 'debtors'
         ? { staff: c.staff.filter((s) => !s.outlet).map((s) => ({ id: s.id, name: s.name })) }
         : {}),
@@ -125,6 +127,7 @@ export async function registerConfig(c: Ctx, page: GuestPage, x?: z.infer<typeof
   current(x.revision === revision);
   const result = policies[page].safeParse(x.value);
   requireThat(result.success, 'Check the approved rules, required values and effective date.');
+  if (page === 'continuity') await switchWriter(c, result.data, revision);
   if (page === 'night-audit-exceptions') {
     const [open] = await c.tx.$queryRaw<
       unknown[]

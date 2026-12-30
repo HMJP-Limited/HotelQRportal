@@ -2,6 +2,7 @@ export const guestPages = {
   'business-date':'Lodging business date',
   'night-audit':'Night audit controls',
   'night-audit-exceptions':'Night audit exceptions',
+  'continuity':'Pilot and continuity',
   'reports':'Management reports',
   'register-reports':'Register reports',
   shifts:'Reception shifts and floats',
