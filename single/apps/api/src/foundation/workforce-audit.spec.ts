@@ -174,3 +174,6 @@ it('requires independent evidence for closed filings', () =>
       '2026-10-02',
     )[0].next,
   ).toBe('Escalate overdue'));
+
+it('escalates a missed status poll without authorising replacement', () =>
+  expect(audit.dispatchScenarios()[1].action).toContain('Overdue'));

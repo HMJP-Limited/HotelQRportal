@@ -1,3 +1,5 @@
+import { dispatchScenarios } from './workforce-audit.js';
+import { dispatchPriority } from './workforce-audit.js';
 import { filingVersions } from './workforce-audit.js';
 import { journalPreview } from './workforce-audit.js';
 import { trialDelta } from './workforce-audit.js';
@@ -1459,6 +1461,12 @@ export async function workforce(
         title: 'Filing versions · rejections and evidence coverage',
         rows: filingVersions(rows, hotel.today),
       });
+    if (desk && review)
+      sheets.push({
+        area: 'Settlement',
+        title: 'Dispatch escalation rehearsal · no money sent',
+        rows: dispatchScenarios(),
+      });
     if (hr && enabled('Personnel files'))
       sheets.push({
         area: 'People',
@@ -1917,6 +1925,7 @@ export async function workforce(
                 checks,
                 monitor,
                 nextUTC: due,
+                escalation: dispatchPriority(status, monitor, Number(checks), due, new Date()),
                 action: recoveryAction(status, monitor, Number(checks)),
               })),
           },

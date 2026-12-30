@@ -433,3 +433,29 @@ export function filingVersions(rows: Entry[], today: string): Data[] {
       };
     });
 }
+export function dispatchPriority(
+  status: string,
+  monitor: string,
+  checks: number,
+  due: string,
+  now: Date,
+) {
+  if (monitor !== 'normal' || status === 'attention' || checks >= 3)
+    return 'Immediate independent review';
+  const t = Date.parse((due || '').replace(' ', 'T') + ':00Z');
+  if (!Number.isFinite(t)) return 'Check scheduling';
+  return t < now.getTime() - 900000 ? 'Overdue · check original reference' : 'Monitor';
+}
+export function dispatchScenarios(): Data[] {
+  return ['queued', 'checking', 'attention'].map((status) => ({
+    status,
+    action: dispatchPriority(
+      status,
+      'normal',
+      1,
+      '2026-01-01 00:00',
+      new Date('2026-01-01T00:20Z'),
+    ),
+    next: recoveryAction(status, 'normal', 1),
+  }));
+}
