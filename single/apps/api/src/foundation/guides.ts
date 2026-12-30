@@ -1,3 +1,4 @@
+import {specialist} from './operations324.js'
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import type { Data } from './model.js';
 import { readFile } from 'node:fs/promises';
@@ -301,11 +302,8 @@ export async function guides(
     const grants = records.map(
       (r) => JSON.parse(crypto.decrypt(r.sealed)).fields as Record<string, string>,
     );
-    settlement = ['review', 'treasury'].some(
-      (d) =>
-        grants.find((g) => g.duty === d && hotel.some((m) => m.assignment === g.assignment))
-          ?.action === 'Grant',
-    );
+    const [localDay]=await tx.$queryRaw<{today:string}[]>`select (now() at time zone "timeZone")::date::text today from properties where id=${p}`
+    settlement=['review','treasury'].some(d=>specialist(grants.map(fields=>({id:'',kind:'Grant',fields})),hotel.map(m=>m.assignment),d,localDay.today))
   }
   const admin = hotel.some((x) =>
     ['group_admin', 'property_admin', 'hotel_manager'].includes(x.role),

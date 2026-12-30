@@ -79,3 +79,20 @@ export function settlementCutoff(queue:{gateway:string;batch:string;day:string;s
  return {batch:lines[0].batch,gateway:lines[0].gateway,lastActivity:lines[0].day,count:String(lines.length),confirmed:String(cleared.length),rejected:String(rejected),submitted:cost(total),settled:cost(settled),exceptionValue:cost(total-settled),action:blocked?'Escalate · query provider before retry':rejected?'Review final rejection and successor':cleared.length===lines.length?'Match statement':'Hold close · awaiting confirmation'}
  })
 }
+export function specialist(rows:Entry[],assignments:string[],duty:string,today:string){
+ return assignments.some(id=>{
+ const f=rows.find(x=>x.kind==='Grant'&&x.fields.assignment===id&&x.fields.duty===duty)?.fields
+ return f?.action==='Grant'&&(!f.accessUntil||f.accessUntil>=today)
+ })
+}
+export function accessReview(rows:Entry[],staff:{name:string;assignment:string}[],today:string):Data[]{
+ const seen=new Set<string>()
+ return rows.filter(x=>['Grant','SecurityCase'].includes(x.kind)).flatMap(x=>{
+ const f=x.fields,key=x.kind==='Grant'?f.assignment+'|'+f.duty:f.reference
+ if(seen.has(key))return []
+ seen.add(key)
+ if(x.kind==='SecurityCase')return [{owner:f.owner,scope:f.securitySeverity+' · '+f.reference,due:f.deadline,status:f.milestoneStatus==='Completed'?'Closed':f.deadline<today?'Escalate':f.milestoneStatus}]
+ if(f.action!=='Grant')return []
+ return [{owner:staff.find(s=>s.assignment===f.assignment)?.name||'Review missing assignment',scope:f.duty,due:f.accessUntil||'Unbounded',status:!f.accessUntil?'Recertify':f.accessUntil<today?'Expired':Date.parse(f.accessUntil)-Date.parse(today)<=30*86400000?'Renew or revoke':'Current'}]
+ })
+}

@@ -34,3 +34,9 @@ it('keeps a balanced suspense ledger visible for classification',()=>{
  const result=closingChecks([{account:'Suspense',opening:'-1',closing:'-2',debit:'0',credit:'1'},{account:'Cash',opening:'1',closing:'2',debit:'1',credit:'0'}],new Map([['Cash','Asset']]))
  expect(result.map(x=>x.difference)).toEqual(['0.00','0.00','-2'])
 })
+it('expires duties on the next local date without reviving earlier grants',()=>{
+ const g={kind:'Grant',id:'g',fields:{assignment:'1',duty:'review',action:'Grant',accessUntil:day}}
+ expect(ops.specialist([g],['1'],'review',day)).toBe(true)
+ expect(ops.specialist([g,{...g,fields:{...g.fields,accessUntil:''}}],['1'],'review','2027-01-02')).toBe(false)
+ expect(ops.specialist([g],['2'],'review',day)).toBe(false)
+})

@@ -299,13 +299,7 @@ export async function workforce(
     comment: reason ? crypto.decrypt(reason) : undefined,
   }));
   const rows = all.filter((x) => x.decision === 'Approved');
-  const grant = (d: string) =>
-    rows.find(
-      (x) =>
-        x.kind === 'Grant' &&
-        x.fields.duty === d &&
-        mine.some((a) => !a.outlet && a.assignment === x.fields.assignment),
-    )?.fields.action === 'Grant';
+  const grant=(d:string)=>ops.specialist(rows,mine.filter(m=>!m.outlet).map(m=>m.assignment),d,hotel.today)
   const review = grant('review') && !pay,
     treasury = grant('treasury') && !pay && !review;
   const profileKey = (gateway: string) =>
@@ -1308,6 +1302,7 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (admin) sheets.push({area:'QR Admin',title:'Specialist access expiry and incident review',rows:ops.accessReview(rows,staff,hotel.today)});
     if ((pay||review)&&!!latest) sheets.push({area:'Payroll',title:'Pre-payment exceptions · latest reconciled period',rows:ops.variance(rows.filter(x=>x.kind!=="Run"||reconciled.includes(x)),latest!)});
     if (hr && enabled('Roster planner')) sheets.push({area:'Roster',title:'Occupancy coverage, leave conflicts and relief needed',rows:ops.coverage(rows)});
     if (hr && enabled('Personnel files')) sheets.push({area:'People',title:'Recruitment, personnel and exit actions',rows:ops.cases(rows,hotel.today)});
@@ -3990,9 +3985,18 @@ export async function workforce(
   if (v.login || v.supervisor)
     for (const id of [v.login, v.supervisor].filter(Boolean))
       permit(staff.some((x) => x.id === id));
+  if(k==='SecurityCase') {
+    requireThat(v.deadline>=v.day&&v.outcomeNote.trim()&&v.owner.trim(),'Record a valid response and deadline')
+    const previous=rows.find(x=>x.kind==='SecurityCase'&&x.fields.reference===v.reference)
+    requireThat(!previous||previous.fields.day<=v.day,'Check the incident timeline')
+  }
   if (k === 'Grant') {
     const a = staff.find((x) => x.assignment === v.assignment && !x.outlet);
     permit(a && a.id !== who && a.id !== (target?.author ?? who));
+    if(v.action==='Grant'){
+      requireThat(!v.accessUntil||v.accessUntil>=hotel.today,'Choose a current expiry')
+      requireThat(!ops.specialist(rows,staff.filter(m=>m.id===a.id).map(m=>m.assignment),v.duty==='review'?'treasury':'review',hotel.today),'Revoke the incompatible specialist duty first')
+    }
     if (v.action === 'Grant') permit(!staff.some((x) => x.id === a.id && x.duty === 'Payroll'));
   }
   if (k === 'Employee') {

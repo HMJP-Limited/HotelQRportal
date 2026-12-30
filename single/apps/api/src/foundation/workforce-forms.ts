@@ -356,7 +356,7 @@ form(
   'Specialist access',
   'QR Admin',
   'admin',
-  'assignment duty action reference',
+  'assignment duty action accessUntil reference',
   'Assign separate payroll review or treasury duties to a hotel-wide account. HR and payroll preparers use Hotel Controls duties.',
 );
 form(
@@ -1040,7 +1040,7 @@ const defaults: Data = {
   rent: '0',
 };
 export function descriptor(k: string) {
-  const type = ['day', 'start', 'end', 'verifiedThrough', 'deadline'].includes(k)
+  const type = ['day', 'start', 'end', 'verifiedThrough', 'deadline','accessUntil'].includes(k)
     ? 'date'
     : ['arrival', 'departure'].includes(k)
       ? 'datetime-local'
@@ -1058,7 +1058,7 @@ export function descriptor(k: string) {
     type,
     options: choices[k],
     initial: defaults[k],
-    optional: k === 'login' || k === 'payPeriod',
+    optional: k === 'accessUntil'|| k === 'login' || k === 'payPeriod',
   };
 }
 export function validate(kind: string, v: Data) {
@@ -1067,7 +1067,7 @@ export function validate(kind: string, v: Data) {
   for (const k of form.keys) {
     const { type, options, optional } = descriptor(k),
       val = v[k];
-    if (k === 'payPeriod' && (val === undefined || val === '')) continue;
+    if (['accessUntil','payPeriod'].includes(k) && (val === undefined || val === '')) continue;
     requireThat(
       typeof val === 'string' &&
         (optional || !!val) &&
@@ -1786,3 +1786,5 @@ form('CoveragePlan','Occupancy and relief planning','Roster','hr','outlet depart
 form('ReleaseRule','Independent payroll thresholds','QR Admin','admin','budget percent ruleState reference','Set a batch net limit and maximum percentage change in individual net pay or deductions as a share of gross. When enabled, flagged reconciled runs need a signed exception review before dispatch.');
 choices.ruleState=['Enabled','Disabled'];
 form('VarianceSignoff','Certify pre-payment exceptions','Payroll','pay','run outcomeNote reference','Explain grade changes, arrears, deductions and outliers against the prior register. Supply the signed worksheet reference. A separate reviewer must approve before payment.');
+choices.securitySeverity=['Low','Moderate','High','Critical']
+form('SecurityCase','Access incident and recertification','QR Admin','admin','securitySeverity day owner deadline milestoneStatus outcomeNote reference','Use a protected incident or access-review reference. Record containment, access changes and independent recheck. Do not include passwords, account numbers or bank data.')
