@@ -16,7 +16,7 @@ import {
   Check,
   CalendarDays,
 } from 'lucide-react';
-import { api } from '../lib/api.js';
+import { api, ApiError } from '../lib/api.js';
 import { currentUser } from '../lib/auth.js';
 import { localInput } from '../desktop/shift-duty.js';
 import { pos } from '../desktop/bridge.js';
@@ -177,6 +177,7 @@ function Panel({
 }
 
 type Candidate = {
+  previousEnd?: string;
   assignment: string;
   outlet: string;
   staff: string;
@@ -245,7 +246,7 @@ function CorrectShift({
     lock(true);
     fail('');
     try {
-      const result = await api<{ preview?: Review; saved?: boolean }>(
+      const request = (confirm:boolean) => api<{ preview?: Review; saved?: boolean }>(
         path + '/corrections/review',
         {
           method: 'POST',
@@ -256,10 +257,16 @@ function CorrectShift({
             startsAt: start,
             endsAt: end,
             reason,
-            ...(preview && { confirm: { review: preview.review, acknowledge: true } }),
+            ...(confirm && preview && { confirm: { review: preview.review, acknowledge: true } }),
           }),
         },
       );
+      const result = await request(!!preview).catch(async e=>{
+        if(!preview || !(e instanceof ApiError) || e.status!==409) throw e;
+        const refreshed=await request(false);
+        fail('The impact changed. Check the refreshed figures before confirming again.');
+        return refreshed;
+      });
       if (result.saved)
         saved(
           start.slice(0, 10),
@@ -267,6 +274,10 @@ function CorrectShift({
         );
       else review(result.preview);
     } catch (e) {
+      if (e instanceof ApiError && e.status===403 && preview) {
+        fail(e.message.startsWith('Request failed') ? 'Verification did not complete. Retry with a fresh code or check your shift privileges.' : e.message);
+        return;
+      }
       review(undefined);
       fail(e instanceof Error ? e.message : 'Refresh and try again.');
     } finally {
@@ -310,6 +321,15 @@ function CorrectShift({
               </select>
             </label>
           )}
+          {choice?.previousEnd && (() => {
+            const previous=localInput(new Date(choice.previousEnd),d.zone);
+            return <div className="ss-impact">
+            <strong>Last recorded end · {stamp(choice.previousEnd,d.zone)}</strong>
+            <button type="button" onClick={()=>from(previous)}>Start at previous end</button>
+            {start && start>previous && <p>There is a gap before this shift. Confirm the time off.</p>}
+            {start && start<previous && <p>Check for overlapping shifts before saving.</p>}
+            </div>;
+          })()}
           <label>
             Shift start
             <input

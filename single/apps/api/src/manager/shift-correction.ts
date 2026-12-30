@@ -93,6 +93,12 @@ export async function candidates(tx: Tx, p: string, a: Actor) {
     },
     orderBy: { name: 'asc' },
   });
+  const prior = await tx.staffShift.groupBy({
+    by: ['userId'],
+    where: { propertyId:p,userId:{in:staff.map(u=>u.id)},status:'scheduled',endsAt:{lte:new Date()},OR:[{outletId:{in:sites.map(s=>s.id)}},...(a.roles.some(r=>r.propertyId===p && !r.outletId && ['group_admin','hotel_manager','manager','accountant','director','property_admin'].includes(r.role))?[{outletId:null}]:[])] },
+    _max:{endsAt:true}
+  });
+  const ended=new Map(prior.map(x=>[x.userId,x._max.endsAt]));
   return staff.flatMap((u) => {
     if (
       u.roleAssignments.some(
@@ -115,6 +121,7 @@ export async function candidates(tx: Tx, p: string, a: Actor) {
         : sites
             .filter((o) => !r.outletId || o.id === r.outletId)
             .map((o) => ({
+              previousEnd: ended.get(u.id),
               assignment: r.id,
               userId: u.id,
               staff: u.name,

@@ -132,6 +132,9 @@ async function apiResponse(path: string, init: RequestInit = {}): Promise<Respon
         clearSession();
         window.location.assign('/login');
       }
+      if (!verified.ok) {
+        throw new ApiError(403, 'Verification did not complete. Retry with a fresh code or sign in again.');
+      }
       if (verified.ok) {
         const proof = (await verified.json()) as { stepUpToken: string };
         const headers = new Headers(init.headers);
