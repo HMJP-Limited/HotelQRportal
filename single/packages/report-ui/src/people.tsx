@@ -77,7 +77,7 @@ type State = {
   }[];
   supplements?: Fields[];
   reminders?: { date: string; department: string; number: string; task: string }[];
-  clock?: Fields;
+  clock?: Fields; kiosk?: string;
   canReadScan?: boolean;
   canExport?: boolean;
   audit?: Fields[];
@@ -943,7 +943,7 @@ export function People({
           )}
           {(area === 'Overview' || area === 'Self service') && state.clock && (
             <section className="pp-clock">
- {state.clock.kiosk&&<Kiosk employee={state.clock.kiosk} send={async(id,fields)=>{await api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id,fields,kind:'KioskEvent',reason:'Review signed offline punch'})})}}/>}
+ {state.kiosk&&<Kiosk employee={state.kiosk} send={async(id,fields)=>{await api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id,fields,kind:'KioskEvent',reason:'Review signed offline punch'})})}}/>}
               <h2>{state.clock.arrival ? 'On shift · ' + state.clock.outlet : 'My attendance'}</h2>
               {state.clock.arrival ? (
                 <>

@@ -85,6 +85,7 @@ const gates: Data = {
   Succession: 'training',
   Signature: 'recruitment',
   Benefit: 'benefits',
+  WelfareAward:'benefits',StaffAppraisal:'training',
   Overtime: 'timekeeping',
 };
 function preview(rows: RecordRow[], period: string) {
@@ -1227,6 +1228,7 @@ export async function workforce(
         ['Milestone'],
         ['milestone', 'day', 'goal', 'percent', 'verifiedThrough'],
       );
+      expose('My welfare entitlements',['WelfareAward'],['welfareType','start','end','units','reference']);expose('My appraisals',['StaffAppraisal'],['period','appraisalResult','goal','deadline']);expose('My verified bank record',['Bank'],['bank','lastFour','verifiedThrough']);expose('My documents and renewals',['Document'],['documentType','verifiedThrough']);if(policy?.statements==='Enabled')sheets.push({area:'Self service',title:'My approved period calculations · not proof of payment',rows:own.filter(x=>x.kind==='CyclePay').flatMap(x=>(x.lines??[]).map(l=>l.details))});
       expose('My benefits', ['Benefit'], ['benefit', 'provider', 'start', 'end']);
       expose(
         'My equipment and accommodation',
@@ -1777,10 +1779,11 @@ export async function workforce(
               }))
           : [],
       audit: auditLog?.map((x) => ({ ...x, actor: name(x.actor) })),
+      kiosk:clockAllowed&&enabled('Station')?me?.id:undefined,
       personal: rights.self ? personal() : [],
       clock:
         clockAllowed || current
-          ? { kiosk: clockAllowed&&enabled('Station')?me?.id:undefined, arrival: current?.arrival, outlet: current?.outlet, reference: current?.reference }
+          ? { arrival: current?.arrival, outlet: current?.outlet, reference: current?.reference }
           : undefined,
       documents:
         me && rights.self && tools?.documents === 'Enabled' && enabled('My workspace')
@@ -2584,6 +2587,7 @@ export async function workforce(
  requireThat(v.reference===(target?.id??input.id),'Invalid reference')
  checkProof(station.fields,v,person.id)
  }
+  if(k==='StaffAppraisal')unique('employee','period');if(k==='WelfareAward'){unique('reference');requireThat(+v.units>0,'Enter positive benefit units')}
   if(k==='StaffLetter'||k==='CandidateStage'||k==='BadgeStyle')unique('reference')
  if(k==='BadgeStyle')requireThat(v.heading.length<=28,'Use a short card heading')
  if(k==='CandidateStage'){

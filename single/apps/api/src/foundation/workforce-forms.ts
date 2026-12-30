@@ -1349,3 +1349,8 @@ form('KioskEvent','Kiosk evidence','Attendance','self','stationKey captured dire
 choices.payBasis=['Approved hours','Worked days','Fixed period']
 form('CyclePay','Calculate period pay','Payroll','pay','employee cycleId payBasis hourlyRate amount otherDeductions reference','Use the unit rate or fixed period pay. Amount adds approved arrears or separation earnings. Enter reviewed aggregate deductions. Reconcile to the monthly register before settlement. No automatic transfer.')
 form('SalesBonus','POS commission calculation','Payroll','pay','employee period budget percent reference','Threshold in Budget. Calculates commission above threshold for completed, settled direct orders delivered in this month. Excludes split and executive orders. Approve before monthly calculation.')
+choices.welfareType=['Uniform','Staff meal','Medical benefit','Accommodation','Transport','Training sponsorship','Hardship assistance']
+choices.appraisalResult=['Exceeds expectations','Meets expectations','Development required']
+form('WelfareAward','Welfare entitlements','People','hr','employee welfareType start end units reference','Describe entitlements with a private reference. Keep medical details out of the register.')
+form('StaffAppraisal','Performance review','People','hr','employee period appraisalResult goal deadline reference','Record the agreed outcome and next goal. Approved reviews are shared with the employee.')
+choices.requestType.push('Welfare application','Housing issue','Uniform replacement','Promotion review','Pension discrepancy','Payslip correction')
