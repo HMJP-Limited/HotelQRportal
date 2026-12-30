@@ -111,7 +111,16 @@ export async function personnelPDF(e: Entry, rows: Entry[], card: boolean, photo
       'Review by ' + profile.verifiedThrough,
     ])
       line(val.slice(0, 30), 11);
-  } else
+  } else {
+    const cert = rows.find(
+      (r) => r.kind === 'FileReview' && r.fields.fileSection === 'Complete personnel dossier',
+    )?.fields;
+    line(
+      cert
+        ? 'Last approved file review ' + cert.day + '    Review by ' + cert.verifiedThrough
+        : 'Complete file review outstanding',
+    );
+    line('HR use only   /   Approved records   /   Medical details excluded');
     for (const item of [e, ...rows]) {
       line(item.kind, 14);
       for (const [k, v] of Object.entries(item.fields))
@@ -119,6 +128,22 @@ export async function personnelPDF(e: Entry, rows: Entry[], card: boolean, photo
           for (const part of (k + '  ' + v).match(/.{1,78}/g) ?? []) line(part);
       y -= 8;
     }
+    if (y < 125) {
+      page = pdf.addPage([595, 842]);
+      y = 805;
+    }
+    line('Independent verification', 13);
+    line('I checked the records listed here against the original supporting documents.');
+    line('Exceptions and follow-up ______________________________________________');
+    line('Verifier ___________________   Signature _______________   Date __________');
+    for (const [i, sheet] of pdf.getPages().entries())
+      sheet.drawText('Confidential   /   ' + (i + 1) + ' of ' + pdf.getPageCount(), {
+        font,
+        size: 9,
+        x: 22,
+        y: 16,
+      });
+  }
   return Buffer.from(await pdf.save()).toString('base64');
 }
 export async function cardSheet(

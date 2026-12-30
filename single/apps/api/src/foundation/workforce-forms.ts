@@ -1639,6 +1639,7 @@ form(
   'Opt into controlled reconciliation. Paused blocks new reconciliations. Live requires all eight verified stages and current approval.',
 );
 choices.fileSection = [
+  'Complete personnel dossier',
   'Identification',
   'Home address',
   'Mailing address',
@@ -1661,7 +1662,7 @@ form(
   'People',
   'hr',
   'employee fileSection day owner verifiedThrough reference',
-  'Record evidence from a verified source. Use protected references only. Never enter medical or disciplinary details in the reference.',
+  'For dossier certification first verify identification, guarantor, references, emergency contacts and medical fitness through the certificate date. Use protected references only. Never enter medical or disciplinary details in the reference.',
 );
 choices.dutyPreference = ['Day', 'Night', 'Weekend', 'Unavailable'];
 form(

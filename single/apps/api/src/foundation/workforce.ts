@@ -524,6 +524,7 @@ export async function workforce(
           'LifeEvent',
           'Revalidation',
           'QualificationRecord',
+          'FileReview',
           'ProbationReview',
           'Contract',
           'Assignment',
@@ -546,7 +547,9 @@ export async function workforce(
     return {
       content: await personnelPDF(
         employee,
-        [...history, ...rows.filter((x) => x.kind === 'BadgeStyle')],
+        input.kind === 'StaffCard'
+          ? [...history, ...rows.filter((x) => x.kind === 'BadgeStyle')]
+          : history,
         input.kind === 'StaffCard',
         image ? crypto.decrypt(image.sealed) : undefined,
       ),
@@ -1141,7 +1144,7 @@ export async function workforce(
                 (s) =>
                   !all.some(
                     (x) =>
-                      x.kind === 'Employee' && x.decision !== 'Rejected' && x.fields.login === s.id,
+                      x.kind === 'Employee' && x.decision !== 'Declined' && x.fields.login === s.id,
                   ),
               )
               .map((x) => [x.id, x.name]),
@@ -3177,6 +3180,27 @@ export async function workforce(
   if (k === 'DutyPreference') {
     unique('reference');
     requireThat(v.end >= v.start, 'Check preference dates');
+  }
+  if (k === 'FileReview' && v.fileSection === 'Complete personnel dossier') {
+    const missing = [
+      'Identification',
+      'Guarantor checks',
+      'Reference checks',
+      'Emergency contacts',
+      'Medical fitness',
+    ].filter((section) => {
+      const e = rows.find(
+        (r) =>
+          r.kind === 'FileReview' &&
+          r.fields.employee === v.employee &&
+          r.fields.fileSection === section,
+      );
+      return !e || e.fields.verifiedThrough < v.verifiedThrough || e.fields.day > v.day;
+    });
+    requireThat(
+      !missing.length && v.verifiedThrough >= hotel.today,
+      'Complete current reviews before certification · ' + missing.join(', '),
+    );
   }
   if (k === 'FileReview') {
     unique('employee', 'fileSection', 'day', 'reference');
