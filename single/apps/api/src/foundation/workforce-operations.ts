@@ -158,3 +158,31 @@ export function departmentBudget(rows: Entry[], runs: Run[]): Data[] {
     };
   });
 }
+export function filingActions(rows: Entry[], today: string): Data[] {
+  return rows
+    .filter((r) => r.kind === 'Calendar')
+    .map(({ id, fields: f }) => {
+      const stage = of(rows, 'FilingStage').find((s) => s.calendar === id)?.filingStep ?? 'Due';
+      const receipt = of(rows, 'PortalReceipt').find((s) => s.calendar === id);
+      const rejected = stage === 'Rejected' || receipt?.response === 'Rejected';
+      return {
+        scheme: f.scheme,
+        authority: f.authority,
+        owner: f.owner,
+        deadline: f.deadline,
+        stage,
+        response: receipt?.response ?? '—',
+        reference: receipt?.reference ?? '—',
+        next: rejected
+          ? 'Resolve rejection'
+          : stage === 'Closed'
+            ? 'Complete'
+            : today > f.deadline
+              ? 'Escalate overdue'
+              : dayOffset(today, 7) >= f.deadline
+                ? 'Due within seven days'
+                : 'Scheduled',
+      };
+    })
+    .sort((a, b) => a.deadline.localeCompare(b.deadline));
+}

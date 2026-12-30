@@ -1,3 +1,4 @@
+import { filingActions } from './workforce-operations.js';
 import { departmentBudget } from './workforce-operations.js';
 import { teamProductivity } from './workforce-operations.js';
 import { myChanges } from './workforce-operations.js';
@@ -1194,6 +1195,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (pay || review)
+      sheets.push({
+        area: 'Compliance',
+        title: 'Filing escalation and evidence queue',
+        rows: filingActions(rows, hotel.today),
+      });
     if ((pay || review) && enabled('Executive intelligence') && policy?.preview === 'Enabled')
       sheets.push({
         area: 'Payroll',
@@ -3016,6 +3023,7 @@ export async function workforce(
       'Unknown employee',
     );
   if (k === 'Incident') unique('reference');
+
   if (k === 'CostCentre') {
     unique('period', 'department');
     requireThat(

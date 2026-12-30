@@ -102,3 +102,14 @@ it('does not assume a missing payroll is zero', () => {
     ])[0].remaining,
   ).toBe('-2.00');
 });
+import { filingActions } from './workforce-operations.js';
+it('keeps rejection visible regardless of calendar date', () => {
+  const a = [row('Calendar', { deadline: '2026-10-01' })];
+  expect(filingActions(a, '2026-10-02')[0].next).toContain('overdue');
+  expect(
+    filingActions(
+      [...a, row('PortalReceipt', { calendar: 'e', response: 'Rejected' })],
+      '2026-09-01',
+    )[0].next,
+  ).toBe('Resolve rejection');
+});
