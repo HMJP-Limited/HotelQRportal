@@ -1,0 +1,137 @@
+import { useState, useEffect } from 'react';
+import { guestPages, extras, guestLabels, type GuestPage } from '@hotelqr/contracts';
+import { ownerApi } from '../api.js';
+import './booking-inventory.css';
+const labels: Record<string, string> = {
+  active: 'Activate registration checks at check-in',
+  effective: 'Effective date',
+  jurisdiction: 'Applicable jurisdiction',
+  form: 'Approved register form and revision',
+  idTypes: 'Approved ID types',
+  enabled: 'Enable this feature',
+  max: 'Maximum concurrent visitors per stay',
+  overnight: 'Allow authorised overnight conversion',
+  days: 'Retention in days',
+  purpose: 'Approved purpose and lawful basis',
+  strict: 'Require accepted scans for each occupant before check-in',
+  independent: 'Require a different reviewer',
+  copies: 'Allow approved disclosures',
+  recipients: 'Approved recipients',
+};
+type Policy = {
+  revision: number;
+  value: Record<string, string | boolean | number | string[]>;
+  history: { actorId: string; reason: string; createdAt: string }[];
+};
+export function GuestPolicies({ property, page }: { property: string; page: GuestPage }) {
+  const [data, set] = useState<Policy>(),
+    [reason, note] = useState(''),
+    [busy, wait] = useState(false),
+    [message, say] = useState('');
+  const path = '/api/v1/admin/reception-register/' + property + '/' + page;
+  useEffect(() => {
+    let live = true;
+    ownerApi<Policy>(path)
+      .then((r) => {
+        if (live) set(r);
+      })
+      .catch((e) => {
+        if (live) say(String(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, [path]);
+  if (!data) return <p>{message || 'Loading rules…'}</p>;
+  const change = (k: string, v: Policy['value'][string]) =>
+    set({ ...data, value: { ...data.value, [k]: v } });
+  return (
+    <section className="booking-register">
+      <h2>{guestPages[page]}</h2>
+      <p>
+        Revision {data.revision} · Confirm local requirements and management approval before
+        publishing.
+      </p>
+      {page === 'registration' && (
+        <p>
+          Configure privacy first. Name, address, occupation and ID check are mandatory. Passport
+          and nationality are required for immigration particulars. Assisted entry requires a
+          responsible person. Publishing a revision requires rechecking pending arrivals.
+        </p>
+      )}
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          wait(true);
+          try {
+            const value = { ...data.value };
+            for (const k of ['idTypes', 'recipients'])
+              if (typeof value[k] === 'string')
+                value[k] = value[k]
+                  .split(',')
+                  .map((v) => v.trim())
+                  .filter(Boolean);
+            await ownerApi(path, {
+              method: 'POST',
+              body: JSON.stringify({ revision: data.revision, value, reason }),
+            });
+            set(await ownerApi<Policy>(path));
+            note('');
+            say('Approved rules published.');
+          } catch (error) {
+            say(String(error));
+          } finally {
+            wait(false);
+          }
+        }}
+      >
+        {Object.entries(data.value).map(([k, v]) =>
+          k === 'required' && Array.isArray(v) ? (
+            <fieldset key={k}>
+              <legend>Additional required fields</legend>
+              {extras.map((key) => (
+                <label key={key}>
+                  <input
+                    type="checkbox"
+                    checked={v.includes(key)}
+                    onChange={(e) =>
+                      change(k, e.target.checked ? [...v, key] : v.filter((i) => i !== key))
+                    }
+                  />
+                  {guestLabels[key]}
+                </label>
+              ))}
+            </fieldset>
+          ) : (
+            <label key={k}>
+              {labels[k]}
+              {['idTypes', 'recipients'].includes(k) ? ' · separate with commas' : ''}
+              {typeof v === 'boolean' ? (
+                <input type="checkbox" checked={v} onChange={(e) => change(k, e.target.checked)} />
+              ) : (
+                <input
+                  type={typeof v === 'number' ? 'number' : k === 'effective' ? 'date' : 'text'}
+                  value={Array.isArray(v) ? v.join(', ') : v}
+                  onChange={(e) =>
+                    change(k, typeof v === 'number' ? Number(e.target.value) : e.target.value)
+                  }
+                />
+              )}
+            </label>
+          ),
+        )}
+        <label>
+          Management approval reference · start with a letter, no spaces
+          <input required value={reason} onChange={(e) => note(e.target.value)} />
+        </label>
+        <button disabled={busy}>Publish approved rules</button>
+      </form>
+      <p role="status">{message}</p>
+      {data.history.map((h, i) => (
+        <p key={i}>
+          {h.createdAt} · {h.actorId} · {h.reason}
+        </p>
+      ))}
+    </section>
+  );
+}

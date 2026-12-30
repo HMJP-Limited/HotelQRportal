@@ -250,3 +250,77 @@ test('isolates permission records and replays a protected enquiry after a lost a
   expect(attempts[0]).toEqual(attempts[1]);
   await expect(desk.getByText(/Enquiry recorded/)).toBeVisible();
 });
+test('keeps the guest register scoped, masked and permission aware', async ({ page }) => {
+  await fixture(page, 'front_desk');
+  const booking = '22222222-2222-4222-8222-222222222222';
+  await page.route('**/staff/reception/workspace*', (r) =>
+    r.fulfill({
+      json: {
+        layout: '08',
+        property: propertyId,
+        operator: 'Tester',
+        operatorId: 'fixture-owner',
+        properties: [{ id: propertyId, name: 'Ternopil Dew Hotel' }],
+        now: '2026-12-30T12:00:00Z',
+        today: '2026-12-30',
+        manage: true,
+        bookings: [],
+        selected: {
+          id: booking,
+          number: '102',
+          reference: 'CASE-1',
+          state: 'Confirmed',
+          arrival: '2026-12-30',
+          departure: '2026-12-31',
+        },
+      },
+    }),
+  );
+  const rows: object[] = [];
+  await page.route('**/staff/reception/register/*', (r) => {
+    const x = r.request().postDataJSON();
+    expect(x.booking).toBe(booking);
+    if (x.op === 'add') {
+      expect(x.verified).toBe(true);
+      expect(x.fields.name).toBe('Example Person');
+      rows.push({ id: 'A', role: 'Lead', label: 'E•••', version: 1, papers: [] });
+      return r.fulfill({ json: { id: 'A' } });
+    }
+    return r.fulfill({
+      json: {
+        active: true,
+        rights: ['view', 'write'],
+        count: rows.length,
+        expected: 1,
+        rows,
+        idTypes: ['Demo ID'],
+        required: ['signature'],
+      },
+    });
+  });
+  await page.goto('/reception');
+  const desk = page.getByRole('region', { name: 'Guest register' });
+  const click = (name: string) => desk.getByRole('button', { name, exact: true }).click();
+  await click('Open guest register');
+  await click('Register occupant');
+  for (const [label, v] of Object.entries({
+    'Full name': 'Example Person',
+    'Last address': 'Test Street',
+    Occupation: 'Tester',
+    'ID type': 'Demo ID',
+    Evidence: 'QA-1',
+    'Signed declaration': 'SIG-1',
+  }))
+    await desk.getByLabel(label).fill(v);
+  await desk.getByText(/I checked the ID/).click();
+  if (process.env.RECEPTION_SHOTS)
+    await desk.screenshot({
+      path: process.env.RECEPTION_SHOTS + '/register-' + test.info().project.name + '.png',
+    });
+  await click('Save occupant');
+  await desk.getByText(/Lead · E•••/).click();
+  await expect(desk.getByText('Inspect register details')).toHaveCount(0);
+  await expect(desk.getByText(/Example Person/)).toHaveCount(0);
+  await click('Close register');
+  await expect(desk.getByText(/E•••/)).toHaveCount(0);
+});

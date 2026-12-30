@@ -1,3 +1,5 @@
+import { register, registerAction, registerConfig, configAction } from './guest-register.js';
+import type { GuestPage } from '@hotelqr/contracts';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import { deskEvent, policyInput, policy, exchange } from './reception-continuity.js';
 import { compareOffers, compareQuery, roomBoard } from './reception-board.js';
@@ -301,6 +303,75 @@ export class ReceptionWorkspaceController {
     private encryption: PhoneEncryptionService,
   ) {}
 
+  @Get('admin/reception-register/:propertyId/:page')
+  @Header('Cache-Control', 'private, no-store')
+  registrationPolicy(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Param('page') page: GuestPage,
+  ) {
+    return this.db.$transaction(async (tx) => {
+      permit((await access(tx, user)).get(p)?.configure);
+      return registerConfig(await context(tx, p, user), page);
+    });
+  }
+  @Post('admin/reception-register/:propertyId/:page')
+  @Header('Cache-Control', 'private, no-store')
+  registerPolicy(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Param('page') page: GuestPage,
+    @Body(new ZodValidationPipe(configAction)) input: z.infer<typeof configAction>,
+    @Headers('x-step-up-token') step?: string,
+  ) {
+    this.verifyRegister(step, user.id);
+    return this.db.$transaction(async (tx) => {
+      await lock(tx, p);
+      permit((await access(tx, user)).get(p)?.configure);
+      return registerConfig(await context(tx, p, user), page, input);
+    });
+  }
+  private verifyRegister(step: string | undefined, id: string) {
+    if (!this.auth.verifyStepUp(step, id))
+      throw new ForbiddenException({
+        error: {
+          code: 'STEP_UP_REQUIRED',
+          message: 'Verify your identity to access protected registration controls.',
+        },
+      });
+  }
+  @Post('staff/reception/register/:propertyId')
+  @Header('Cache-Control', 'private, no-store')
+  guestAction(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(registerAction)) input: z.infer<typeof registerAction>,
+    @Headers('x-step-up-token') step?: string,
+  ) {
+    if (
+      [
+        'inspect',
+        'export',
+        'read',
+        'release',
+        'erase',
+        'hold',
+        'correct',
+        'resolve',
+        'overnight',
+      ].includes(input.op)
+    )
+      this.verifyRegister(step, user.id);
+    return this.db.$transaction(
+      async (tx) => {
+        await lock(tx, p);
+        const r = (await access(tx, user)).get(p);
+        permit(r?.manage && (await setting(tx, p)).layout);
+        return register(await context(tx, p, user), r, this.encryption, input);
+      },
+      { timeout: 20000 },
+    );
+  }
   @Get('admin/reception-policy/:propertyId/:page')
   @Header('Cache-Control', 'private, no-store')
   readPolicy(

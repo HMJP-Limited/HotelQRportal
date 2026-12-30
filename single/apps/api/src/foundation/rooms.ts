@@ -1,3 +1,4 @@
+import {registerArrival} from './registration-gate.js'
 import { availableRooms, lockRooms } from './availability.js';
 import {
   bookings,
@@ -88,6 +89,7 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
         !booking.price?.managed || booking.partySize === +v.guests,
         'Amend the booking to price the actual guest count before arrival.',
       );
+      await registerArrival(c,booking.id,booking.room,+v.guests,v.guest);
       const accommodation = booking.total;
       requireThat(
         accommodation <= 2147483647 && v.registration.trim().length >= 3,

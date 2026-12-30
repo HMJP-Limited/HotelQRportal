@@ -1,3 +1,5 @@
+import { GuestPolicies } from './administration/guest-policies.js'
+import { guestPages,type GuestPage } from '@hotelqr/contracts'
 import { ReceptionPolicy } from './administration/reception-policy.js'
 import { ReceptionCalendar } from './administration/reception-calendar.js';
 import { ReceptionTiming } from './administration/reception-timing.js';
@@ -1188,6 +1190,7 @@ function HotelCommandCenter({
               />
             ) : null}
             {section.startsWith('settings/booking-room-management/') && propertyId && (
+              section.startsWith('settings/booking-room-management/') && Object.hasOwn(guestPages,section.split('/')[2]) ? <GuestPolicies key={propertyId+section} property={propertyId} page={section.split('/')[2] as GuestPage}/> :
               section.endsWith('/messages')||section.endsWith('/offline') ? <ReceptionPolicy key={propertyId+section} property={propertyId} page={section.endsWith('/messages')?'messages':'offline'}/> :
               section.endsWith('/calendar') ? (
                 <ReceptionCalendar key={propertyId} property={propertyId} />

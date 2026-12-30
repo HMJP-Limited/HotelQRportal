@@ -1,3 +1,8 @@
+import {useGuestRegister,type RegisterProps} from '../../staff/src/lib/use-guest-register'
+import * as Picker from 'expo-image-picker'
+import { File,Paths } from 'expo-file-system'
+import * as Sharing from 'expo-sharing'
+import {Image} from 'react-native'
 import * as vault from 'expo-secure-store'
 import {useDeskContinuity,type Outbox} from '../../staff/src/lib/use-desk-continuity'
 import { BookingPreview } from './BookingPreview';
@@ -48,6 +53,7 @@ export function ReceptionDeskScreen({
     [selected, pick] = useState(''),
     [term, edit] = useState(''),
     [search, find] = useState('');
+  const selecting=React.useRef(false)
   const [now, tick] = useState(Date.now),
     [refresh, bump] = useState(0),
     [active, focus] = useState(AppState.currentState === 'active');
@@ -62,6 +68,7 @@ export function ReceptionDeskScreen({
   useEffect(() => {
     const clock = setInterval(() => tick(Date.now()), 1000);
     const sub = AppState.addEventListener('change', (state) => {
+      if(selecting.current)return
       focus(state === 'active');
       set(undefined);
     });
@@ -167,6 +174,7 @@ export function ReceptionDeskScreen({
         {retry}
       </View>
       {data.layout && data.manage && continuity}
+      {data.layout && data.manage && b && <GuestRegister key={client.user.id+o.propertyId+b.id} selecting={selecting} booking={b.id} send={body=>client.api("/staff/reception/register/"+o.propertyId,body,"POST")}/>}
       {data.layout && data.manage && quote ? (
         <BookingPreview
           {...quote}
@@ -428,4 +436,25 @@ export function ReceptionDeskScreen({
       )}
     </>
   );
+}
+function GuestRegister({selecting,...props}:Omit<RegisterProps,'deliver'>&{selecting:{current:boolean}}){
+const [error,say]=useState('')
+const controls=useGuestRegister({...props,deliver:async(name,content,mime)=>{
+const file=new File(Paths.cache,randomUUID()+'-'+name)
+try{
+if(mime==='application/json')file.write(content)
+else file.write(content,{encoding:'base64'})
+await Sharing.shareAsync(file.uri,{mimeType:mime})
+}finally{if(file.exists)file.delete()}
+}})
+return <View style={s.card}>{controls.map((c,i)=>c.run?<Button key={i} light title={c.label} onPress={c.run}/>:c.set?<Field key={i} label={c.label} value={c.value} autoCorrect={false} onChangeText={c.set}/>:c.src?.startsWith('data:image')?<Image key={i} style={{height:480,width:'100%'}} resizeMode="contain" source={{uri:c.src}}/>:c.upload?<Button key={i} light title={'Select scans · '+c.label} onPress={async()=>{
+selecting.current=true;say('')
+try{
+const r=await Picker.launchImageLibraryAsync({allowsMultipleSelection:true,selectionLimit:8,base64:true})
+if(!r.canceled){
+if(r.assets.some(a=>!a.base64)||r.assets.reduce((n,a)=>n+(a.base64?.length||0),0)>5600000)throw Error()
+c.upload?.(r.assets.map(a=>a.base64!))
+}
+}catch{say('Choose JPEG or PNG scans totalling up to 4 MiB.')}finally{selecting.current=false}
+}}/>:<Text key={i}>{c.src?'Inspect PDF originals on the protected web desk.':c.label}</Text>)}{error?<Text>{error}</Text>:null}</View>
 }
