@@ -232,6 +232,12 @@ export async function receptionDesk(tx: Tx, user: StaffUserData, input: z.infer<
   const allowed = (k: string) => right.admin || right.tasks.includes('reception.ledger.' + k);
   const cash = allowed('supervise'),
     accounts = right.finance && allowed('verify');
+  if (layout && allowed('view') && right.finance && allowed('underwrite')) {
+    const requests = await tx.$queryRaw<
+      { reference: string }[]
+    >`select distinct b.reference from reception_credit r join hotel_bookings b on b.property_id=r.property_id and b.id=r.booking where r.property_id=${p} and r.state='reserved' and r.requester<>${user.id} and (r.terms->'approvers') ? ${user.id}`;
+    paymentAlerts.push(...requests.map((r) => r.reference + ' · company credit pending'));
+  }
   if (layout && allowed('view') && (cash || accounts)) {
     const minutes = rule(await context(tx, p, user), 'receipts').remindMinutes;
     const alerts = await tx.$queryRaw<{ notice: string }[]>`
@@ -370,9 +376,15 @@ export class ReceptionWorkspaceController {
     @Headers('x-step-up-token') step?: string,
   ) {
     if (
-      ['review', 'approveCash', 'collectCash', 'dismiss', 'verify', 'checkOnline'].includes(
-        input.op,
-      )
+      [
+        'creditReview',
+        'review',
+        'approveCash',
+        'collectCash',
+        'dismiss',
+        'verify',
+        'checkOnline',
+      ].includes(input.op)
     )
       this.verifyRegister(step, user.id);
     let online: Verified | undefined;

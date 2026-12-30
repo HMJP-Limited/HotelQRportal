@@ -110,6 +110,9 @@ export async function registerConfig(c: Ctx, page: GuestPage, x?: z.infer<typeof
     return {
       revision,
       value: rule(c, page),
+      ...(page === 'debtors'
+        ? { staff: c.staff.filter((s) => !s.outlet).map((s) => ({ id: s.id, name: s.name })) }
+        : {}),
       history: await tx.auditLog.findMany({
         where: { propertyId: p, targetType: 'GuestPolicy', targetId: page },
         select: { actorId: true, reason: true, createdAt: true },
@@ -120,6 +123,34 @@ export async function registerConfig(c: Ctx, page: GuestPage, x?: z.infer<typeof
   current(x.revision === revision);
   const result = policies[page].safeParse(x.value);
   requireThat(result.success, 'Check the approved rules, required values and effective date.');
+  if (page === 'debtors') {
+    const next = policies.debtors.parse(result.data);
+    for (const company of next.profiles) {
+      requireThat(
+        company.approvers.every((id) => c.staff.some((s) => s.id === id && !s.outlet)),
+        'Choose current property approvers.',
+      );
+      const [valid] = await tx.$queryRaw<
+        { n: number }[]
+      >`select count(distinct guest_id)::int n from guest_register where property_id=${p} and guest_id=any(${company.travellers}::text[])`;
+      requireThat(
+        valid.n === company.travellers.length,
+        'Use unique registered guest IDs for this hotel.',
+      );
+    }
+    const active = await tx.$queryRaw<
+      { company: string; terms: unknown }[]
+    >`select distinct company,terms from reception_credit where property_id=${p} and state in ('reserved','approved')`;
+    for (const row of active)
+      requireThat(
+        next.enabled &&
+          JSON.stringify(next.profiles.find((t) => t.code === row.company)) ===
+            JSON.stringify(
+              policies.debtors.parse({ enabled: true, profiles: [row.terms] }).profiles[0],
+            ),
+        'Release or invoice outstanding reservations before changing these terms.',
+      );
+  }
   if (page === 'arrival' && policies.arrival.parse(result.data).enabled)
     requireThat(liveRegister(c), 'Activate approved guest registration first.');
   if (page === 'registration') {

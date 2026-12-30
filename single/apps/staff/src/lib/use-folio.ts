@@ -1,5 +1,26 @@
 import { useState } from 'react';
 type Sheet = {
+  company?: number;
+  credit?: {
+    guest?: string;
+    options: {
+      code: string;
+      name: string;
+      services: string[];
+      available: number;
+      overdue: boolean;
+    }[];
+    holds: {
+      id: string;
+      company: string;
+      amount: number;
+      service: string;
+      state: string;
+      exception: boolean;
+      approve: boolean;
+      release: boolean;
+    }[];
+  };
   payments?: {
     methods: string[];
     posted: { reference: string; method: string }[];
@@ -100,7 +121,13 @@ export function useFolio(p: FolioProps) {
         say('');
       },
     },
-    { label: 'Balance ' + money(data.due) + ' · agreed charges ' + money(data.due + data.paid) },
+    {
+      label:
+        'Balance ' +
+        money(data.due) +
+        ' · agreed charges ' +
+        money(data.due + data.paid + (data.company ?? 0)),
+    },
     {
       label:
         'Verified advances ' +
@@ -111,6 +138,60 @@ export function useFolio(p: FolioProps) {
         money(data.settled),
     },
   );
+  if (data.company) out.push({ label: 'Approved company charges · ' + money(data.company) });
+  if (data.credit) {
+    const { guest, options, holds } = data.credit;
+    out.push({
+      label: guest
+        ? 'Registered lead ID · ' + guest
+        : 'Verify the registered lead before requesting credit.',
+    });
+    if (options.length || holds.some((h) => h.approve || h.release))
+      input('authority', 'Company authority or decision reference');
+    if (options.length) input('creditAmount', 'Amount to reserve (' + data.currency + ')');
+    for (const o of options) {
+      out.push({
+        label:
+          o.name +
+          ' · ' +
+          o.code +
+          ' · ' +
+          (o.overdue ? 'Overdue invoices' : money(o.available) + ' available'),
+      });
+      if (!o.overdue)
+        for (const service of o.services)
+          out.push({
+            label: 'Reserve ' + service + ' · ' + o.code,
+            run: () =>
+              void run('reserve', {
+                service,
+                company: o.code,
+                total: values.creditAmount,
+                evidence: values.authority,
+              }),
+          });
+    }
+    for (const h of holds) {
+      out.push({
+        label:
+          h.company +
+          ' · ' +
+          h.service +
+          ' · ' +
+          money(h.amount) +
+          ' · ' +
+          h.state +
+          (h.exception ? ' · Limit exception' : ''),
+      });
+      for (const approve of [true, false])
+        if (approve ? h.approve : h.release)
+          out.push({
+            label: (approve ? 'Approve ' : 'Release ') + h.company + ' · ' + h.id.slice(0, 8),
+            run: () =>
+              void run('creditReview', { reservation: h.id, approve, evidence: values.authority }),
+          });
+    }
+  }
   const pending = data.payments?.pending;
   const names: Record<string, string> = {
     cash: 'cash approval',

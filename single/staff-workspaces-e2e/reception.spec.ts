@@ -491,6 +491,7 @@ test('issues a minimal stay document and requests a controlled duplicate', async
     return r.fulfill({ json: { state: 'Pending' } });
   });
   await page.goto('/reception');
+  let reserved = false;
   let cash = false;
   let split = false;
   await page.route('**/staff/reception/folio/*', (r) => {
@@ -511,6 +512,31 @@ test('issues a minimal stay document and requests a controlled duplicate', async
             { label: 'Room · 2026-12-30', value: 1200000 },
             { label: 'Outlet · 012', value: 800000 },
           ],
+          credit: {
+            guest: 'QA-Guest',
+            options: [
+              {
+                name: 'Acme',
+                code: 'ACME',
+                services: ['lodging'],
+                available: 500000,
+                overdue: false,
+              },
+            ],
+            holds: reserved
+              ? [
+                  {
+                    id: 'credit-1',
+                    company: 'ACME',
+                    amount: 120000,
+                    service: 'lodging',
+                    state: 'reserved',
+                    approve: false,
+                    release: true,
+                  },
+                ]
+              : [],
+          },
           payments: {
             methods: cash ? [] : ['cash', 'pos', 'transfer', 'paystack'],
             posted: [],
@@ -530,6 +556,21 @@ test('issues a minimal stay document and requests a controlled duplicate', async
           bill: split ? { first: 800000, second: 700000, source: 1500000, lines: [1] } : undefined,
         },
       });
+    if (x.op === 'reserve') {
+      expect(x).toMatchObject({
+        service: 'lodging',
+        company: 'ACME',
+        total: '1200',
+        evidence: 'AG-01',
+      });
+      reserved = true;
+      return r.fulfill({ json: { message: 'Credit reserved for independent review.' } });
+    }
+    if (x.op === 'creditReview') {
+      expect(x).toMatchObject({ reservation: 'credit-1', approve: false, evidence: 'VOID-01' });
+      reserved = false;
+      return r.fulfill({ json: { message: 'Credit released.' } });
+    }
     if (x.op === 'claim') {
       expect(x).toMatchObject({ total: '20', method: 'cash', reference: 'RC-01' });
       cash = true;
@@ -550,6 +591,18 @@ test('issues a minimal stay document and requests a controlled duplicate', async
     await ledger.screenshot({
       path: process.env.RECEPTION_SHOTS + '/folio-' + test.info().project.name + '.png',
     });
+  await ledger.getByLabel('Company authority or decision reference').fill('AG-01');
+  await ledger.getByLabel('Amount to reserve (NGN)').fill('1200');
+  await ledger.getByText('Reserve lodging · ACME').click();
+  await expect(ledger.getByText('Credit reserved for independent review.')).toBeVisible();
+  await expect(ledger.getByText(/Approve ACME/)).toHaveCount(0);
+  if (process.env.RECEPTION_SHOTS)
+    await ledger.screenshot({
+      path: process.env.RECEPTION_SHOTS + '/credit-' + test.info().project.name + '.png',
+    });
+  await ledger.getByLabel('Company authority or decision reference').fill('VOID-01');
+  await ledger.getByText(/Release ACME/).click();
+  await expect(ledger.getByText('Credit released.')).toBeVisible();
   await ledger.getByLabel('Unique receipt or payment reference').fill('RC-01');
   await ledger.getByLabel('Amount to apply (NGN)').fill('20');
   await ledger.getByText('Request cash approval').click();

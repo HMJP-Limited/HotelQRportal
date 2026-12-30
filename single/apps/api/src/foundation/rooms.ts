@@ -137,6 +137,10 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
       requireThat(['Confirmed', 'In house'].includes(booking.state), 'Confirm the booking first');
       const n = amount(v.total),
         refund = v.direction === 'Refund';
+      const [credit] = await tx.$queryRaw<
+        { id: string }[]
+      >`select id from reception_credit where property_id=${p} and booking=${booking.id} and state in ('reserved','approved')`;
+      requireThat(!credit, 'Use controlled folio receipts or release company credit first.');
       if (rule(c, 'receipts').enabled)
         requireThat(refund, 'Use the guest folio for controlled payments.');
       const [pending] = await tx.$queryRaw<

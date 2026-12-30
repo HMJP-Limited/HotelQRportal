@@ -2,7 +2,23 @@ import { z } from 'zod';
 import { extras } from '@hotelqr/contracts';
 import { lookup, requireThat, type Ctx } from './model.js';
 const code = z.string().trim().min(1).max(60);
+const profile = z.strictObject({
+  code: z
+    .string()
+    .trim()
+    .regex(/^[A-Z0-9-]{2,20}$/),
+  name: code,
+  agreement: code,
+  ceiling: z.number().int().positive().max(21474836),
+  extraLimit: z.number().int().min(0).max(21474836),
+  term: z.number().int().min(0).max(365),
+  travellers: z.array(z.uuid()).min(1).max(500),
+  approvers: z.array(z.uuid()).min(1).max(50),
+  services: z.array(z.enum(['lodging', 'extras', 'outlets'])).min(1),
+});
 export const defaults = {
+  debtors: { enabled: false, profiles: [] as z.infer<typeof profile>[] },
+  fiscal: { prefix: 'HQ', evidence: '', effective: '', track: true },
   receipts: {
     enabled: false,
     cash: false,
@@ -51,6 +67,22 @@ export const defaults = {
   'authority-requests': { copies: false, recipients: [] as string[] },
 };
 export const policies = {
+  debtors: z
+    .strictObject({ enabled: z.boolean(), profiles: z.array(profile).max(500) })
+    .refine(
+      (v) =>
+        (!v.enabled || v.profiles.length > 0) &&
+        new Set(v.profiles.map((p) => p.code)).size === v.profiles.length,
+    ),
+  fiscal: z.strictObject({
+    prefix: z
+      .string()
+      .trim()
+      .regex(/^[A-Z]{2,8}$/),
+    evidence: code,
+    effective: z.iso.date(),
+    track: z.boolean(),
+  }),
   receipts: z
     .strictObject({
       enabled: z.boolean(),

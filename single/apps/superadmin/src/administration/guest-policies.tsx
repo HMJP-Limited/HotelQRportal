@@ -3,6 +3,9 @@ import { guestPages, extras, guestLabels, type GuestPage } from '@hotelqr/contra
 import { ownerApi } from '../api.js';
 import './booking-inventory.css';
 const labels: Record<string, string> = {
+  prefix: 'Company invoice and credit note prefix (2–8 uppercase letters)',
+  evidence: 'Approved fiscal policy reference',
+  track: 'Require fiscal acknowledgement tracking',
   cash: 'Cash with independent supervisor approval and collection',
   pos: 'External POS including Moniepoint with accounts verification',
   transfer: 'Bank transfers with accounts verification',
@@ -44,9 +47,21 @@ const labels: Record<string, string> = {
   copies: 'Allow approved disclosures',
   recipients: 'Approved recipients',
 };
+type Profile = {
+  code: string;
+  name: string;
+  agreement: string;
+  ceiling: number;
+  extraLimit: number;
+  term: number;
+  travellers: string[];
+  approvers: string[];
+  services: string[];
+};
 type Policy = {
+  staff?: { name: string; id: string }[];
   revision: number;
-  value: Record<string, string | boolean | number | string[]>;
+  value: Record<string, string | boolean | number | string[] | Profile[]>;
   history: { actorId: string; reason: string; createdAt: string }[];
 };
 export function GuestPolicies({ property, page }: { property: string; page: GuestPage }) {
@@ -71,9 +86,24 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
   if (!data) return <p>{message || 'Loading rules…'}</p>;
   const change = (k: string, v: Policy['value'][string]) =>
     set({ ...data, value: { ...data.value, [k]: v } });
+  const profiles = (data.value.profiles ?? []) as Profile[];
   return (
     <section className="booking-register">
       <h2>{guestPages[page]}</h2>
+      {page === 'debtors' && (
+        <p>
+          Use the account code already used by Accounts. Copy registered lead guest IDs from the
+          occupied guest folio. Choose independent finance approvers with company approval rights.
+          Release open credit before changing terms.
+        </p>
+      )}
+      {page === 'fiscal' && (
+        <p>
+          Publish the approved policy before reserving credit. Accepted rate plans determine each
+          night’s tax and fixed service fee. Outlet tax stays on the original bill. Record external
+          acknowledgements and exceptions through Accounts.
+        </p>
+      )}
       {page === 'receipts' && (
         <p>
           Enable only after matching carried balances and resolving old deposits. Choose a method
@@ -146,16 +176,126 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
         }}
       >
         {Object.entries(data.value).map(([k, v]) =>
-          k === 'required' && Array.isArray(v) ? (
+          k === 'profiles' ? (
+            <div key={k}>
+              {profiles.map((row, i) => {
+                const patch = (part: Partial<Profile>) =>
+                  change(
+                    k,
+                    profiles.map((t, j) => (i === j ? { ...t, ...part } : t)),
+                  );
+                const toggle = (field: 'services' | 'approvers', id: string, label: string) => (
+                  <label key={id}>
+                    <input
+                      type="checkbox"
+                      checked={row[field].includes(id)}
+                      onChange={(e) =>
+                        patch({
+                          [field]: e.target.checked
+                            ? [...row[field], id]
+                            : row[field].filter((a) => a !== id),
+                        })
+                      }
+                    />
+                    {label}
+                  </label>
+                );
+                return (
+                  <fieldset key={i}>
+                    <legend>Company {i + 1}</legend>
+                    {(
+                      [
+                        ['code', 'Company code'],
+                        ['name', 'Legal name'],
+                        ['agreement', 'Signed agreement reference'],
+                        ['ceiling', 'Credit limit (₦)'],
+                        ['extraLimit', 'Maximum additional credit by exception (₦)'],
+                        ['term', 'Days to pay'],
+                      ] as const
+                    ).map(([field, title]) => (
+                      <label key={field}>
+                        {title}
+                        <input
+                          required
+                          type={typeof row[field] === 'number' ? 'number' : 'text'}
+                          value={row[field]}
+                          onChange={(e) =>
+                            patch({
+                              [field]:
+                                typeof row[field] === 'number'
+                                  ? Number(e.target.value)
+                                  : e.target.value,
+                            })
+                          }
+                        />
+                      </label>
+                    ))}
+                    <label>
+                      Eligible guest IDs, separated by commas
+                      <textarea
+                        value={row.travellers.join(',')}
+                        onChange={(e) =>
+                          patch({ travellers: e.target.value.split(',').map((a) => a.trim()) })
+                        }
+                      />
+                    </label>
+                    <p>Covered services</p>
+                    {['lodging', 'extras', 'outlets'].map((t) => toggle('services', t, t))}
+                    <p>Authorised approvers</p>
+                    {data.staff
+                      ?.filter((a, i, all) => all.findIndex((b) => a.id === b.id) === i)
+                      .map((t) => toggle('approvers', t.id, t.name + ' · ' + t.id.slice(0, 8)))}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        change(
+                          k,
+                          profiles.filter((_, j) => i !== j),
+                        )
+                      }
+                    >
+                      Remove company
+                    </button>
+                  </fieldset>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() =>
+                  change(k, [
+                    ...profiles,
+                    {
+                      code: '',
+                      name: '',
+                      agreement: '',
+                      ceiling: 0,
+                      extraLimit: 0,
+                      term: 0,
+                      travellers: [],
+                      approvers: [],
+                      services: [],
+                    },
+                  ])
+                }
+              >
+                Add company
+              </button>
+            </div>
+          ) : k === 'required' && Array.isArray(v) ? (
             <fieldset key={k}>
               <legend>Additional required fields</legend>
               {extras.map((key) => (
                 <label key={key}>
                   <input
                     type="checkbox"
-                    checked={v.includes(key)}
+                    checked={(v as string[]).includes(key)}
                     onChange={(e) =>
-                      change(k, e.target.checked ? [...v, key] : v.filter((i) => i !== key))
+                      change(
+                        k,
+                        e.target.checked
+                          ? [...(v as string[]), key]
+                          : (v as string[]).filter((i) => i !== key),
+                      )
                     }
                   />
                   {guestLabels[key]}

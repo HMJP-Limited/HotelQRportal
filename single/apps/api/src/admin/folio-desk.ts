@@ -1,3 +1,9 @@
+import {
+  creditAction,
+  creditPanel,
+  decideCredit,
+  openCredit,
+} from '../foundation/company-credit.js';
 import { tender, paymentPanel, reconcile, type ReceiptResult } from './folio-payments.js';
 import type { Verified } from '../payment/collection-gateway.js';
 import { createHash } from 'node:crypto';
@@ -24,6 +30,7 @@ const ref = z
   .trim()
   .regex(/^[A-Za-z0-9][A-Za-z0-9_./-]{2,59}$/);
 export const folioInput = z.discriminatedUnion('op', [
+  ...creditAction.options,
   ...tender.options,
   z.strictObject({ op: z.literal('list'), booking }),
   z.strictObject({
@@ -94,17 +101,25 @@ export async function folioDesk(
   const a = rule(c, 'advances'),
     f = rule(c, 'folios');
   const settings = rule(c, 'receipts');
+  const credit = creditAction.safeParse(x);
+  const debtors = rule(c, 'debtors');
   const payment = tender.safeParse(x);
   permit(
     can('view') &&
-      (settings.enabled ||
+      (debtors.enabled ||
+        settings.enabled ||
         x.op === 'dismiss' ||
         x.op === 'list' ||
         a.enabled ||
         a.importMatch ||
         f.enabled),
   );
-  if (x.op !== 'list' && !payment.success)
+  if (credit.success)
+    permit(
+      debtors.enabled &&
+        (credit.data.op === 'reserve' ? can('reserve') : can('reserve') || can('underwrite')),
+    );
+  if (x.op !== 'list' && !payment.success && !credit.success)
     permit(
       x.op === 'match'
         ? a.importMatch && r.finance && can('match')
@@ -128,7 +143,8 @@ export async function folioDesk(
     }
   }
   permit(
-    a.enabled ||
+    debtors.enabled ||
+      a.enabled ||
       a.importMatch ||
       f.enabled ||
       settings.enabled ||
@@ -161,6 +177,10 @@ export async function folioDesk(
   for (const order of folio?.charges ?? [])
     lines.push({ label: 'Outlet · ' + order.number, value: order.value });
   const due = folio?.due ?? b.total - paid;
+  const company = folio?.company ?? 0;
+  const reserved = folio?.holds.some((h) => h.state === 'reserved');
+  const rows = debtors.enabled ? await openCredit(tx, p) : [];
+  const creditInfo = await creditPanel(c, b, can, r.finance, rows);
   const split = history.find((h) => h.result.bill);
   const basis = createHash('sha256')
     .update(
@@ -170,6 +190,7 @@ export async function folioDesk(
         b.revision,
         active,
         folio?.base,
+        folio?.holds,
         folio?.blocked,
         paid,
         verified,
@@ -180,7 +201,20 @@ export async function folioDesk(
     )
     .digest('hex');
   const version = createHash('sha256')
-    .update(JSON.stringify([basis, split?.id, c.today, a, f, settings]))
+    .update(
+      JSON.stringify([
+        basis,
+        split?.id,
+        c.today,
+        a,
+        f,
+        settings,
+        c.controls
+          .filter((t) => t.kind === 'GuestPolicy' && ['debtors', 'fiscal'].includes(t.code))
+          .map((t) => [t.code, t.revision])
+          .sort(),
+      ]),
+    )
     .digest('hex');
   const panel = paymentPanel(c, history, can, r.finance, version);
   const proposals = history.flatMap((h) => {
@@ -207,15 +241,22 @@ export async function folioDesk(
   const ready =
     active &&
     f.enabled &&
+    !reserved &&
+    !company &&
     !folio?.blocked &&
     !b.financePending &&
     !unmatched &&
     verified === applied;
   if (x.op === 'list')
     return {
+      company,
+      credit: creditInfo,
       payments: {
         ...panel,
-        methods: b.financePending || unmatched || folio?.blocked || due <= 0 ? [] : panel.methods,
+        methods:
+          reserved || b.financePending || unmatched || folio?.blocked || due <= 0
+            ? []
+            : panel.methods,
         posted: history
           .filter((h) => h.result.receipt)
           .map((h) => ({ method: h.result.method, reference: h.result.receipt })),
@@ -247,7 +288,31 @@ export async function folioDesk(
   current(x.token === version);
   let message: string, bill: Bill | undefined;
   let receipt: ReceiptResult | undefined;
-  if (payment.success) {
+  let change: object | undefined;
+  if (credit.success) {
+    requireThat(
+      folio &&
+        ((!b.financePending && !unmatched && !folio.blocked) ||
+          (credit.data.op === 'creditReview' && !credit.data.approve)),
+      'Resolve open payments and charge exceptions first.',
+    );
+    const decision = await decideCredit(
+      c,
+      b,
+      credit.data,
+      creditInfo,
+      rows,
+      {
+        lodging: folio.base.accommodation,
+        extras: folio.base.other,
+        outlets: folio.charges.reduce((n, l) => n + l.value, 0),
+      },
+      due,
+    );
+    change = decision;
+    message = decision.message;
+  } else if (payment.success) {
+    requireThat(!reserved || payment.data.op === 'dismiss', 'Resolve reserved credit first.');
     requireThat(
       x.op === 'dismiss' || (!unmatched && !folio?.blocked),
       'Resolve unmatched balances or outstanding charges first.',
@@ -300,7 +365,7 @@ export async function folioDesk(
     current(bill.source === due);
     message = 'Split saved. No payment collected.';
   }
-  const result = { message, ...receipt, ...(bill ? { bill, basis } : {}) };
+  const result = { message, ...change, ...receipt, ...(bill ? { bill, basis } : {}) };
   current(
     (await tx.$executeRaw`insert into folio_actions(property_id,booking,id,actor,request,result) values(${p},${b.id},${x.id},${who},${JSON.stringify(x)}::jsonb,${JSON.stringify(result)}::jsonb) on conflict do nothing`) ===
       1,

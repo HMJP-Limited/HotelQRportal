@@ -79,6 +79,8 @@ function revision(c: Ctx, k: string, v: Data) {
             (x) =>
               (x.kind === 'Policy' && x.code === forms[k].area) ||
               (x.kind === 'Mapping' && x.code === v.ledger) ||
+              (k === 'FiscalDecision' && x.kind === 'FiscalStatus' && x.code === v.code) ||
+              (k === 'CreditBill' && x.kind === 'GuestPolicy' && x.code === 'fiscal') ||
               (x.kind === 'Centre' && x.data.code === v.code),
           )
           .map((x) => [x.id, x.revision])

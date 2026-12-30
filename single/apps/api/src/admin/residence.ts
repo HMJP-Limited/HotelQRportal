@@ -109,6 +109,10 @@ export async function residence(c: Ctx, r: Rights, x: Input) {
   } else permit(can('change'));
   const v = x.op === 'review' ? submit.parse(old!.payload) : x;
   const b = (await bookings(c)).find((row) => row.id === v.booking);
+  const [credit] = await c.tx.$queryRaw<
+    { id: string }[]
+  >`select id from reception_credit where property_id=${c.p} and booking=${x.booking} and state in ('reserved','approved')`;
+  requireThat(!credit, 'Release company credit before changing a stay.');
   requireThat(
     b && b.state === 'In house' && !b.financePending,
     'Select a current stay with no pending deposit.',

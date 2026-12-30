@@ -245,6 +245,20 @@ export async function finance(c: Ctx, k: string, v: Data, id: string) {
     ].includes(k)
   )
     return manage(c, k, v, id, await ledgerNames(tx, p));
+  if (k === 'FiscalDecision') {
+    const original = lookup(c, 'FiscalStatus', v.code);
+    requireThat(
+      original && original.data.status !== 'Acknowledged',
+      'Choose a pending or failed company document.',
+    );
+    return save(
+      c,
+      'FiscalStatus',
+      v.code,
+      { ...original.data, status: v.outcomeFiscal, evidence: v.reference },
+      id,
+    );
+  }
   if (k === 'YearEnd') {
     requireThat(v.day.endsWith('-12-31') && v.day < c.today, 'Choose a completed calendar year');
     const closed = await periods(tx, p);

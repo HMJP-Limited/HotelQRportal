@@ -125,6 +125,7 @@ type State = {
       counterparties?: Data[];
       controls?: Data[];
       activity?: Data[];
+      fiscal?: Data[];
       bills: Data[];
       profit: Data[];
       plan: Data[];

@@ -1349,8 +1349,8 @@ it('rejects stale approvals and supports a recorded independent rejection', asyn
 import { folioInput, splitBalance } from './folio-desk.js';
 import { entries, lodging } from '../foundation/folio-ledger.js';
 import { bookings as ledgerBookings } from '../foundation/booking-lifecycle.js';
-async function ledgerFixture() {
-  const f = await admissionFixture();
+async function ledgerFixture(overrides: object = {}) {
+  const f = await admissionFixture(overrides);
   const { p, owner, booking, policy } = f;
   await policy('advances', { enabled: true, importMatch: true });
   await policy('folios', { enabled: true, nightRun: true, byAmount: true, byLine: true });
@@ -1505,8 +1505,8 @@ import { vi } from 'vitest';
 import { reservations } from '../foundation/rooms.js';
 import { enqueue, incident } from '../payment/paystack-inbox.js';
 import type { CollectionsService } from '../payment/collections.service.js';
-async function receiptFixture() {
-  const f = await ledgerFixture();
+async function receiptFixture(overrides: object = {}) {
+  const f = await ledgerFixture(overrides);
   const { p, booking, policy, member, owner, list, call } = f;
   await db.$executeRaw`update hotel_bookings set deposit=0 where id=${booking}`;
   await policy('receipts', {
@@ -1735,4 +1735,231 @@ it('protects in-house extras from checkout bypass and reconciles the final parti
   expect(
     await db.$queryRaw`select count(*)::int n from folio_entries where booking=${booking} and kind='settle'`,
   ).toEqual([{ n: 0 }]);
+});
+
+import { invoices } from '../foundation/management-accounts.js';
+import { component } from '../foundation/company-fiscal.js';
+async function corporate(extraLimit = 0) {
+  const f = await receiptFixture({ creditLimit: 250 });
+  const { booking, p, register, run, admit, preview, supervisor, policy, call, list, owner } = f;
+  await register();
+  const choice = (await preview()).options[0];
+  await run(f.approve(choice), supervisor);
+  await run(admit(choice));
+  const [g] = await db.$queryRaw<
+    { guest_id: string }[]
+  >`select guest_id from guest_register where booking=${booking} and role='Lead'`;
+  const profile = {
+    code: 'ACME',
+    name: 'Acme',
+    agreement: 'AGR-1',
+    ceiling: 200,
+    extraLimit,
+    term: 14,
+    travellers: [g.guest_id],
+    approvers: [supervisor.id],
+    services: ['lodging'],
+  };
+  await policy('fiscal', {
+    prefix: 'TD',
+    effective: '2026-01-01',
+    evidence: 'TAX-01',
+    track: true,
+  });
+  await policy('debtors', { enabled: true, profiles: [profile] });
+  const reserve = async (total: string, service = 'lodging') => {
+    const id = uuid();
+    await call({
+      op: 'reserve',
+      token: (await list()).token,
+      id,
+      company: 'ACME',
+      service,
+      total,
+      evidence: 'TRAVEL-1',
+    });
+    return id;
+  };
+  const review = async (
+    reservation: string,
+    approve = true,
+    user = supervisor,
+    step = 'verified',
+  ) =>
+    call(
+      {
+        op: 'creditReview',
+        id: uuid(),
+        reservation,
+        approve,
+        evidence: 'APP-1',
+        token: (await list()).token,
+      },
+      user,
+      step,
+    );
+  const action = async (
+    kind: string,
+    fields: Record<string, string>,
+    user = owner,
+    id = uuid(),
+  ) => {
+    await db.$transaction(async (tx) => {
+      await lock(tx, p);
+      return command(await context(tx, p, user), {
+        kind,
+        fields,
+        id,
+        reason: 'QA decision evidence',
+      });
+    });
+    return id;
+  };
+  return { ...f, reserve, review, action, profile };
+}
+it('serialises competing claims for the last credit, protects eligibility and requires independent step-up', async () => {
+  const { reserve, review, owner, supervisor, member, legacy, list, open, booking, p } =
+    await corporate();
+  await expect(reserve('10', 'extras')).rejects.toThrow();
+  const both = await Promise.allSettled([reserve('200'), reserve('200')]);
+  expect(both.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+  const id = both.find((x) => x.status === 'fulfilled')!.value;
+  expect((await open(supervisor)).paymentAlerts?.join()).toContain('company credit');
+  await expect(legacy('Departure', { total: '246' })).rejects.toThrow();
+  await expect(review(id, true, owner)).rejects.toThrow();
+  await expect(review(id, true, await member('group_admin'))).rejects.toThrow();
+  await expect(review(id, true, supervisor, 'bad')).rejects.toThrow();
+  await review(id);
+  expect(await list()).toMatchObject({ company: 20000, due: 4600, paid: 0 });
+  await expect(reserve('1')).rejects.toThrow();
+  await review(id, false);
+  expect(await list()).toMatchObject({ company: 0, due: 24600 });
+  await db.$executeRaw`update guest_register set guest_id=${uuid()} where property_id=${p} and booking=${booking}`;
+  await expect(reserve('5')).rejects.toThrow();
+});
+it('caps credit exceptions, bills once at departure, keeps personal extras separate and records fiscal corrections', async () => {
+  const { p, booking, reserve, review, legacy, claim, supervisor, call, list, owner, action } =
+    await corporate(20);
+  await expect(reserve('221')).rejects.toThrow();
+  const id = await reserve('220');
+  expect((await list()).credit?.holds[0].exception).toBe(true);
+  await review(id);
+  await db.roomStay.update({
+    where: { id: booking },
+    data: {
+      stayCharges: { currency: 'NGN', paid: 0, accommodation: 24600, revision: 2, other: 1234 },
+    },
+  });
+  expect(await list()).toMatchObject({ due: 3834, company: 22000 });
+  const q = await claim('transfer', 'EX-01', '38.34');
+  await call(
+    {
+      ...q,
+      op: 'verify',
+      id: uuid(),
+      reference: 'EX-01',
+      currency: 'NGN',
+      merchant: 'TD-01',
+      total: '38.34',
+      evidence: 'BANK-1',
+    },
+    supervisor,
+  );
+  await legacy('Departure', { total: '0' });
+  await expect(legacy('Departure', { total: '0' })).rejects.toThrow();
+  const read = () =>
+    db.$transaction(async (tx) => {
+      const c = await context(tx, p, owner);
+      return invoices(c.controls, c.today);
+    });
+  const bills = await read();
+  expect(bills).toMatchObject([{ party: 'ACME', face: '220.00', outstanding: '220.00' }]);
+  const invoice = bills[0].code;
+  const ticket = await action('CreditBill', { invoice, total: '20', reference: 'NOTE-1' });
+  await expect(action('Approve', { ticket })).rejects.toThrow();
+  await action('Approve', { ticket }, supervisor);
+  expect((await read())[0].outstanding).toBe('200.00');
+  const fiscal = await db.$queryRaw<
+    { number: string; original: string | null }[]
+  >`select number,original from reception_fiscal where property_id=${p} order by created`;
+  expect(fiscal).toHaveLength(2);
+  expect(fiscal[1].original).toBe(invoice);
+  expect(fiscal[1].number).toContain('TD-CN-');
+  for (const outcomeFiscal of ['Exception', 'Acknowledged']) {
+    const task = await action('FiscalDecision', {
+      code: invoice,
+      outcomeFiscal,
+      reference: 'TEST-1',
+    });
+    await action('Approve', { ticket: task }, supervisor);
+  }
+  expect(
+    await db.$queryRaw`select data->>'status' status from hotel_controls where property_id=${p} and kind='FiscalStatus' and code=${invoice}`,
+  ).toEqual([{ status: 'Acknowledged' }]);
+  await expect(
+    db.$executeRaw`delete from reception_fiscal where property_id=${p}`,
+  ).rejects.toThrow();
+});
+it('keeps the last kobo across split inclusive tax and fee allocations', () => {
+  expect(component(3, 50, 100)).toBe(2);
+  expect(component(2147483647, 2147483646, 2147483647)).toBe(2147483646);
+});
+it('serialises the same remaining company limit across distinct occupied folios and restores availability after release', async () => {
+  const { booking, p, owner, review } = await corporate();
+  const next = uuid();
+  const room = await db.room.create({ data: { propertyId: p, number: '111' } });
+  await db.$executeRaw`insert into hotel_bookings(property_id,id,room,reference,arrival,departure,plan,nightly,state)
+ select property_id,${next},${room.id},'RES-111',arrival,departure,plan,nightly,'Confirmed' from hotel_bookings where id=${booking}`;
+  await db.roomStay.create({
+    data: {
+      id: next,
+      roomId: room.id,
+      source: 'desk_pilot',
+      folioRef: 'RES-111',
+      guestNameDigest: 'test',
+      checkedInAt: new Date(),
+      canCharge: true,
+      stayCharges: { currency: 'NGN', paid: 0, revision: 1, accommodation: 24600, other: 0 },
+    },
+  });
+  await db.$executeRaw`insert into guest_register(property_id,id,booking,guest_id,room,role,registration_version,sealed,name_key,charge_digest,creator,arrived,retain_until)
+ select property_id,${uuid()},${next},guest_id,${room.id},role,registration_version,sealed,name_key,charge_digest,creator,arrived,retain_until from guest_register where booking=${booking}`;
+  const action = (b: string, fields: object) =>
+    registerDesk.folioAction(owner, p, folioInput.parse({ booking: b, ...fields }), 'verified');
+  const request = async (b: string) => {
+    const data = await action(b, { op: 'list' });
+    if (!('token' in data)) throw Error('Missing statement');
+    return {
+      op: 'reserve',
+      company: 'ACME',
+      service: 'lodging',
+      id: uuid(),
+      token: data.token,
+      total: '200',
+      evidence: 'AUTH-1',
+    };
+  };
+  const x = await request(booking),
+    y = await request(next);
+  const both = await Promise.allSettled([action(booking, x), action(next, y)]);
+  expect(both.filter((v) => v.status === 'fulfilled')).toHaveLength(1);
+  const first = both[0].status === 'fulfilled';
+  if (first) await review(x.id, false);
+  else {
+    const d = await action(next, { op: 'list' });
+    if (!('token' in d)) throw Error('No statement');
+    await action(next, {
+      op: 'creditReview',
+      evidence: 'CANCEL',
+      approve: false,
+      reservation: y.id,
+      token: d.token,
+      id: uuid(),
+    });
+  }
+  const loser = first ? next : booking;
+  await action(loser, await request(loser));
+  expect(
+    await db.$queryRaw`select amount from reception_credit where property_id=${p} and state='reserved'`,
+  ).toEqual([{ amount: 20000 }]);
 });

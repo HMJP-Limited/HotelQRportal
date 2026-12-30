@@ -1,3 +1,4 @@
+import { openCredit, billCompanies } from './company-credit.js';
 import { allocate, lodging, append } from './folio-ledger.js';
 import { bookings } from './booking-lifecycle.js';
 import { rule } from './registration-gate.js';
@@ -24,6 +25,7 @@ export async function deskFolios(c: Pick<Ctx, 'tx' | 'p' | 'currency'>, id?: str
     },
     include: { room: true },
   });
+  const credit = await openCredit(tx, p);
   const roots = parts.filter((s) => !s.folioGroupId);
   const segments = new Map(parts.map((s) => [s.id, s]));
   const bills = await tx.order.findMany({
@@ -58,6 +60,8 @@ export async function deskFolios(c: Pick<Ctx, 'tx' | 'p' | 'currency'>, id?: str
               dueOnBill({ ...b, pmsPostings: posted }) !== 0);
         return { number: b.number, value, hold };
       });
+    const holds = credit.filter((h) => h.booking === s.id);
+    const company = holds.filter((h) => h.state === 'approved').reduce((n, h) => n + h.amount, 0);
     const total = base.accommodation + base.other + charges.reduce((n, b) => n + b.value, 0);
     return {
       id: s.id,
@@ -68,7 +72,9 @@ export async function deskFolios(c: Pick<Ctx, 'tx' | 'p' | 'currency'>, id?: str
       base,
       charges,
       total,
-      due: total - base.paid,
+      holds,
+      company,
+      due: total - base.paid - company,
       blocked: base.currency !== c.currency || charges.some((b) => b.hold) || !!active.checkedOutAt,
     };
   });
@@ -93,6 +99,15 @@ export async function depart(c: Ctx, v: Data, deposit: number, room: string) {
     b && !b.financePending && b.total === f.base.accommodation,
     'Resolve pending advances and verify the agreed price.',
   );
+  requireThat(
+    f.due >= 0 && !f.holds.some((h) => h.state === 'reserved'),
+    'Complete company credit review before checkout.',
+  );
+  const invoices = await billCompanies(c, b, f.holds, {
+    lodging: f.base.accommodation,
+    extras: f.base.other,
+    outlets: f.charges.reduce((n, x) => n + x.value, 0),
+  });
   await allocate(c, b.id, deposit);
   await lodging(c, b, 'settle');
   if (f.base.other) await append(c, b.id, 'extra', f.base.other, 'extra/' + b.id);
@@ -124,7 +139,14 @@ export async function depart(c: Ctx, v: Data, deposit: number, room: string) {
   await tx.$executeRaw`update hotel_bookings set deposit=0 where property_id=${p} and id=${v.booking}`;
   await tx.$executeRaw`delete from hotel_nights where property_id=${p} and booking=${v.booking} and night>=${c.today}::date`;
   await tx.$executeRaw`update hotel_room_work set state='Rework',version=version+1,updated=now() where property_id=${p} and room=${room}`;
-  return { booking: v.booking, deposit, received: f.due, total: f.total, charges: f.charges };
+  return {
+    invoices,
+    booking: v.booking,
+    deposit,
+    received: f.due,
+    total: f.total,
+    charges: f.charges,
+  };
 }
 export async function night(c: Ctx, day: string) {
   const { tx, p, zone } = c;

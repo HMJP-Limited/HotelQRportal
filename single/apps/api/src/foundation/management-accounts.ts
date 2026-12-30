@@ -9,6 +9,8 @@ import {
   save,
   dayOffset,
 } from './model.js';
+import { rule } from './registration-gate.js';
+import { issueCredit } from './company-fiscal.js';
 import { money } from './pay-engine.js';
 
 type Book = { tx: Tx; p: string; zone: string; controls: Control[] };
@@ -215,6 +217,9 @@ from store_effective24 where property_id=${p} and (created at time zone ${zone})
     comparison,
     cashflow,
     prepayments,
+    fiscal: c.controls
+      .filter((x) => x.kind === 'FiscalStatus')
+      .map((x) => ({ number: x.code, ...x.data })),
     bills,
     plan,
     profit,
@@ -268,6 +273,25 @@ export async function manage(c: Ctx, k: string, v: Data, id: string, names: Acco
     return save(c, k, initial ? v.code : id, { ...v, issued: today }, id);
   }
   if (k === 'TradeBill') {
+    const debtors = rule(c, 'debtors');
+    const t = debtors.profiles.find((r) => r.code === v.party.toUpperCase());
+    if (debtors.enabled && v.side === 'Receivable' && t) {
+      const [held] = await tx.$queryRaw<
+        { n: string }[]
+      >`select coalesce(sum(amount),0)::text n from reception_credit where property_id=${p} and company=${t.code} and state in ('reserved','approved')`;
+      const existing = invoices(c.controls, today).filter(
+        (b) => b.side === 'Receivable' && b.party.toUpperCase() === t.code,
+      );
+      requireThat(
+        !existing.some((b) => b.status === 'Overdue') &&
+          Number(held.n) +
+            amount(v.total) +
+            existing.reduce((n, b) => n + amount(b.outstanding), 0) <=
+            t.ceiling * 100,
+        'This invoice exceeds the available company credit.',
+      );
+    }
+    requireThat(!lookup(c, 'FiscalStatus', v.code), 'Number is reserved for a fiscal document.');
     requireThat(
       !lookup(c, k, v.code) &&
         v.day >= today &&
@@ -313,7 +337,13 @@ export async function manage(c: Ctx, k: string, v: Data, id: string, names: Acco
       payable ? offset! : 'Company receivables',
       amount(v.total),
     );
-    return save(c, k, id, { ...v, applied: today }, id);
+    const note = k === 'CreditBill' ? await issueCredit(c, v, id) : undefined;
+    const saved = await save(c, k, id, { ...v, applied: today, ...(note ? { note } : {}) }, id);
+    return {
+      ...saved,
+      previousOutstanding: bill.outstanding,
+      newOutstanding: money(amount(bill.outstanding) - amount(v.total)),
+    };
   }
   if (k === 'AccrualPlan') {
     requireThat(

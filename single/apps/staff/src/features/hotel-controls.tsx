@@ -141,6 +141,7 @@ function Accounts({
                 ['Month to date cash flow by counter-account', f.management.cashflow ?? []],
                 ['Prepaid expenses', f.management.prepayments ?? []],
                 ['Invoices and scheduled payments', f.management.bills],
+                ['Company invoice and credit note status', f.management.fiscal ?? []],
                 ['Receivables and payables ageing', f.management.aging ?? []],
                 ['Counterparty balances', f.management.counterparties ?? []],
                 ['Trade ledger reconciliation', f.management.controls ?? []],

@@ -102,6 +102,8 @@ export const adminPages = {
   'settings/booking-room-management/arrival': 'Arrival and keys',
   'settings/booking-room-management/advances': 'Booking advances',
   'settings/booking-room-management/receipts': 'Reception payment controls',
+  'settings/booking-room-management/debtors': 'Company credit',
+  'settings/booking-room-management/fiscal': 'Company invoice rules',
   'settings/booking-room-management/folios': 'Folio and room posting',
   'settings/booking-room-management/residence': 'Changes in residence',
   'settings/booking-room-management/stay-cards': 'Registration cards',
@@ -317,6 +319,8 @@ const icons: Record<keyof typeof adminPages, LucideIcon> = {
   'settings/booking-room-management/arrival': Building2,
   'settings/booking-room-management/advances': Building2,
   'settings/booking-room-management/receipts': Building2,
+  'settings/booking-room-management/debtors': Building2,
+  'settings/booking-room-management/fiscal': Building2,
   'settings/booking-room-management/folios': Building2,
   'settings/booking-room-management/residence': Building2,
   'settings/booking-room-management/stay-cards': Building2,
@@ -511,7 +515,7 @@ export const navigationGroups = [
   { id: 'reports', label: 'Reports', icon: FileText },
   { id: 'notifications', label: 'Notification Settings', icon: Bell },
   { id: 'printing', label: 'Print & Document Management', icon: Printer },
-  { id: 'settings/booking-room-management', label:'Booking & Room Management',icon:Building2 },
+  { id: 'settings/booking-room-management', label: 'Booking & Room Management', icon: Building2 },
   { id: 'settings', label: 'Settings', icon: Settings2 },
   { id: 'paystack', label: 'Paystack Collections', icon: CreditCard },
   { id: 'paystack-lab', label: 'Paystack Testing & Compliance', icon: FlaskConical },
@@ -531,7 +535,7 @@ export const navigationGroups = [
           : ['settings/printers', 'settings/receipts'].includes(section)
             ? group.id === 'printing'
             : section.startsWith(`${group.id}/`)) &&
-        !(group.id==="settings" && section.startsWith("settings/booking-room-management/")) &&
+        !(group.id === 'settings' && section.startsWith('settings/booking-room-management/')) &&
         !workspaceItems.some((item) => item.section === section),
     )
     .map(([section, label]) => ({

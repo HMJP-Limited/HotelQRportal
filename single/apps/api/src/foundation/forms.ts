@@ -312,6 +312,15 @@ form(
   true,
 );
 form(
+  'FiscalDecision',
+  'Review company fiscal evidence',
+  'Accounts',
+  'finance',
+  'code outcomeFiscal reference',
+  'Enter the invoice or credit note number and independent acknowledgement or exception reference. This does not transmit to a provider.',
+  true,
+);
+form(
   'CreditBill',
   'Record a credit note',
   'Accounts',
@@ -434,6 +443,7 @@ form(
   'Identify the backup and record integrity, data and recovery checks on an isolated target.',
 );
 const choices: Record<string, string[]> = {
+  outcomeFiscal: ['Exception', 'Acknowledged'],
   bookingSource: ['Walk-in', 'Phone', 'WhatsApp', 'Website', 'Third party', 'Corporate', 'Other'],
   printer: ['Pass', 'Fail', 'Mobile only'],
   interrupted: ['Pass', 'Fail'],

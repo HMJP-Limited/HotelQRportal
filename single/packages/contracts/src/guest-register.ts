@@ -1,4 +1,6 @@
 export const guestPages = {
+  debtors:'Company credit',
+  fiscal:'Company invoice rules',
   receipts:'Reception payment controls',
   advances:'Booking advances',
   folios:'Folio and room posting',

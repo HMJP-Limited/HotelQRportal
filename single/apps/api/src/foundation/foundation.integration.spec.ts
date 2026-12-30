@@ -1392,6 +1392,8 @@ it('runs an inspected registered stay, deposit refund, one room posting, indepen
       account: 'Bank',
       reference: direction,
     });
+    if (direction === 'Refund')
+      await expect(post(finance, 'Approve', { ticket })).rejects.toThrow();
     await post(admin, 'Approve', { ticket });
   }
   const arrivalId = await post(desk, 'Arrival', arrival);
