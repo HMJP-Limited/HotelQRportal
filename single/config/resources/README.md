@@ -119,3 +119,9 @@ the signed release metadata. Restore to a fresh file with python3 vault.py
 The digest must come from trusted release metadata. Compare newBytes with bytes
 to measure reuse. This operation never installs software, changes update targets
 or authorizes deletion. Keep a second independent recovery copy.
+
+### Bounded release staging
+
+Run `python3 compact-assets.py` for a preview. With `--apply` the tool shares storage for matching private web build outputs at least three days old. A held build, mounted path, open file or unmatched digest is excluded. Keep these content-named outputs immutable. Rebuild in a new directory. Count freed blocks only after checking the filesystem.
+
+Use `consolidate-edge.sh BASE_IMAGE PUBLIC_TREE REVISION NEW_IMAGE` with a fixed, tested Caddy image and a staging tree containing staff and superadmin assets. Include prior cached chunks needed by active clients and retain the download mounts. The new image adds one layer to the base even after repeated releases. Verify its asset hashes and production health before retiring the previous image. This limits layer growth. It does not reclaim retained images or replace external backup storage.
