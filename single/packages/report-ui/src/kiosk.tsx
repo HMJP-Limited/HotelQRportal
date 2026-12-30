@@ -1,3 +1,4 @@
+import { capturedTime, syncPunches } from './commission-tools';
 import { useEffect, useRef, useState } from 'react';
 type Fields = Record<string, string>;
 const b64 = (b: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b)));
@@ -47,11 +48,7 @@ export function Kiosk({
   const pending = () =>
     Object.keys(localStorage)
       .filter((k) => k.startsWith(prefix))
-      .sort(
-        (a, b) =>
-          Number(JSON.parse(localStorage.getItem(a)!).captured) -
-          Number(JSON.parse(localStorage.getItem(b)!).captured),
-      );
+      .sort((a, b) => capturedTime(a) - capturedTime(b));
   const [queued, refresh] = useState(
     () => Object.keys(localStorage).filter((k) => k.startsWith(prefix)).length,
   );
@@ -77,10 +74,9 @@ export function Kiosk({
         return;
       }
       if (action === 'sync') {
-        let count = 0;
-        for (const key of pending()) {
+        const { submitted, held } = await syncPunches(pending(), async (key) => {
           const saved = JSON.parse(localStorage.getItem(key)!);
-          if (!saved) continue;
+          if (!saved) throw Error('Missing punch');
           const bytes = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
           const fields = saved.cipher
             ? JSON.parse(
@@ -99,9 +95,14 @@ export function Kiosk({
             : saved;
           await send(fields.reference, fields);
           localStorage.removeItem(key);
-          count++;
-        }
-        set(count + ' submitted for review');
+        });
+        set(
+          submitted +
+            ' submitted for review' +
+            (held
+              ? ' · ' + held + ' retained. Retry online or ask a supervisor to reconcile.'
+              : ''),
+        );
         return;
       }
       const { coords } = await new Promise<GeolocationPosition>((ok, no) =>
@@ -166,7 +167,28 @@ export function Kiosk({
     <details open={standalone || undefined}>
       <summary>Offline attendance</summary>
       <strong>{queued} punches saved on this device</strong>
-      {queued>0&&<section role="status"><p>Keep this device and browser data until submission is confirmed. Open People &amp; Payroll on the same device to sync.</p>{pending().map(key=>{const captured=Number(JSON.parse(localStorage.getItem(key)!).captured);const hours=Math.floor((Date.now()-captured)/3600000);return <p key={key}>{new Date(captured).toLocaleString()} · {hours>=168?'Expired · ask your supervisor to reconcile':hours>=144?'Submit within 24 hours':'Awaiting submission'}</p>})}</section>}
+      {queued > 0 && (
+        <section role="status">
+          <p>
+            Keep this device and browser data until submission is confirmed. Open People &amp;
+            Payroll on the same device to sync.
+          </p>
+          {pending().map((key) => {
+            const captured = capturedTime(key);
+            const hours = Math.floor((Date.now() - captured) / 3600000);
+            return (
+              <p key={key}>
+                {captured ? new Date(captured).toLocaleString() : 'Unreadable record'} ·{' '}
+                {hours >= 168
+                  ? 'Expired · ask your supervisor to reconcile'
+                  : hours >= 144
+                    ? 'Submit within 24 hours'
+                    : 'Awaiting submission'}
+              </p>
+            );
+          })}
+        </section>
+      )}
       <p>
         Use only on an approved device. Capture stores your location and time on this device until
         submitted. Submit within seven days. HR must confirm working hours.
