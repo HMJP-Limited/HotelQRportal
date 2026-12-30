@@ -6,6 +6,7 @@ def run(*args):
     return subprocess.check_output(args,text=True,timeout=600).strip()
 
 def inventory():
+    root="/srv/hotelqr-provisioning"
     sql="""select json_build_object('files',count(*),'bytes',coalesce(sum((v->>'recoverable')::bigint),0))
     from pos_retention,jsonb_array_elements(snapshot->'rows') v where fault is null
     and settings->>'enabled'='true' and queue ? (v->>'version')"""
@@ -15,7 +16,7 @@ def inventory():
     layers=set()
     for iid in refs:
         layers.update(json.loads(run('docker','image','inspect','-f','{{json .RootFS.Layers}}',iid)) or [])
-    return dict(at=int(time.time()),pending=pending,review=len(images-refs),protected=len(refs),layers=len(layers))
+    return dict(at=int(time.time()),available=os.statvfs(root).f_bavail*os.statvfs(root).f_frsize,pending=pending,review=len(images-refs),protected=len(refs),layers=len(layers))
 
 if __name__=='__main__':
     result=inventory()

@@ -125,3 +125,6 @@ or authorizes deletion. Keep a second independent recovery copy.
 Run `python3 compact-assets.py` for a preview. With `--apply` the tool shares storage for matching private web build outputs at least three days old. A held build, mounted path, open file or unmatched digest is excluded. Keep these content-named outputs immutable. Rebuild in a new directory. Count freed blocks only after checking the filesystem.
 
 Use `consolidate-edge.sh BASE_IMAGE PUBLIC_TREE REVISION NEW_IMAGE` with a fixed, tested Caddy image and a staging tree containing staff and superadmin assets. Include prior cached chunks needed by active clients and retain the download mounts. The new image adds one layer to the base even after repeated releases. Verify its asset hashes and production health before retiring the previous image. This limits layer growth. It does not reclaim retained images or replace external backup storage.
+
+### Idle API builds
+Run `python3 archive-builds.py` for the candidate list. With `--apply` the job serialises with deployments, archives idle untracked API build outputs older than two days in each release root and checks the archive against the original files before removal. Restore with `tar -xzf archived-api-build.tar.gz` in an empty recovery directory. Storage monitoring uses a 30 GiB target. A blocked scheduled sweep retries after two minutes.

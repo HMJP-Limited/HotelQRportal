@@ -3,6 +3,8 @@ Description=Verify and remove idle private LadyLynx installer duplicates
 After=docker.service
 [Service]
 Type=oneshot
+Restart=on-failure
+RestartSec=120s
 ExecStart=/usr/bin/python3 -I /usr/local/libexec/hotelqr-release-space.py --apply
 ExecStart=/usr/bin/python3 -I /usr/local/libexec/hotelqr-stage/retire-stage.py --apply
 ExecStart=/usr/bin/python3 -I /usr/local/libexec/hotelqr-stage/retire-extractions.py --apply

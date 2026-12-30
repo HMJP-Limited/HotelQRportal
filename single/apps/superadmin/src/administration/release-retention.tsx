@@ -223,8 +223,8 @@ export function ReleaseRetention({ propertyId }: { propertyId: string }) {
             <p>
               {disk.free < 6.5 * 2 ** 30
                 ? 'Use a separate build volume · storage below 6.5 GiB'
-                : disk.free < 20 * 2 ** 30
-                  ? 'Low space · below 20 GiB'
+                : disk.free < 30 * 2 ** 30
+                  ? 'Low space · below 30 GiB'
                   : 'Capacity OK'}{' '}
               ·{' '}
               {disk.archive
@@ -232,7 +232,7 @@ export function ReleaseRetention({ propertyId }: { propertyId: string }) {
                 : 'Offsite verification disabled'}
             </p>
             <p>
-              Reserve target · 20 GiB · {size(Math.max(0, 20 * 2 ** 30 - disk.free))} additional
+              Reserve target · 30 GiB · {size(Math.max(0, 30 * 2 ** 30 - disk.free))} additional
               space needed
             </p>
             <p>
@@ -250,10 +250,10 @@ export function ReleaseRetention({ propertyId }: { propertyId: string }) {
               <h3>Upcoming storage recovery</h3>
               <p>{next ? 'Next eligibility · '+accessDate(new Date(next.due!).toISOString()) : 'No future retirements scheduled'}</p>
               <table>
-                <thead><tr><th>Eligible by</th><th>Files</th><th>Potential recovery</th><th>Remaining to reach 20 GiB</th></tr></thead>
+                <thead><tr><th>Eligible by</th><th>Files</th><th>Potential recovery</th><th>Remaining to reach 30 GiB</th></tr></thead>
                 <tbody>{[0, 6, 24, 48].map(hours=>{
                   const files=dueBy(hours), bytes=files.reduce((n,f)=>n+f.recoverable,0);
-                  return <tr key={hours}><th>{hours ? hours+' hours':'Now'}</th><td>{files.length}</td><td>{size(bytes)}</td><td>{size(Math.max(0,20*2**30-disk.free!-bytes))}</td></tr>
+                  return <tr key={hours}><th>{hours ? hours+' hours':'Now'}</th><td>{files.length}</td><td>{size(bytes)}</td><td>{size(Math.max(0,30*2**30-disk.free!-bytes))}</td></tr>
                 })}</tbody>
               </table>
               <small>Cumulative estimates assume no new writes. Protection checks run again before removal.</small>
