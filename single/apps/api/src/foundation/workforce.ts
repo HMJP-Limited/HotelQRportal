@@ -6,7 +6,7 @@ import { stationKey, checkProof } from './station-proof.js';
 import { centre, workforceTrends } from './centre.js';
 import { insights } from './insights.js';
 import { operations } from './hospitality.js';
-import { rehearsal } from './treasury-rehearsal.js';
+import { rehearsal, outcomes } from './treasury-rehearsal.js';
 import { changes, estimate } from './payroll-lab.js';
 import { randomInt } from 'node:crypto';
 import QRCode from 'qrcode';
@@ -1402,6 +1402,14 @@ export async function workforce(
       }
     }
 
+    if(desk&&enabled('Treasury rehearsal')){
+ const latest=rows.find(r=>r.kind==='Rehearsal')
+ if(latest)sheets.push({area:'Settlement',title:'Scenario comparison · latest approved simulation only',rows:outcomes.map(scenario=>{
+ const events=dryRun({...latest.fields,scenario})
+ const sum=(key:'debited'|'reserved')=>money(events.reduce((n,x)=>n+amount(x[key]),0))
+ return {gateway:latest.fields.gateway,reference:latest.fields.reference,scenario,debited:sum('debited'),reserved:sum('reserved'),actions:String(events.filter(x=>x.action!=='No action').length),result:events.find(x=>x.result!=='No payment')?.result??'No payment'}
+ })})
+ }
     if (hr && enabled('Hospitality')) sheets.push(...operations(rows, hotel.today));
     if (desk)
       sheets.push({
@@ -1413,6 +1421,7 @@ export async function workforce(
           .flatMap((r) => dryRun(r.fields)),
       });
     if ((pay || review) && tools?.exports === 'Enabled') {
+      sheets.push({area:'Compliance',title:'Statutory evidence audit trail',rows:rows.filter(r=>['Filing','Remittance','Statement','PortalReceipt','FilingStage'].includes(r.kind)).map(r=>({entry:forms[r.kind].title,reference:r.fields.reference??r.id,period:rows.find(t=>t.id===(r.fields.run||r.fields.calendar))?.fields.period??'—',day:r.fields.day??'—',submitted:name(r.author),checked:name(r.reviewer),outcome:r.fields.response??r.fields.stage??'Approved'}))})
       const monthly = reconciled.flatMap((run) =>
         position(run, rows).liabilities.map((l) => ({ period: run.fields.period, ...l })),
       );
