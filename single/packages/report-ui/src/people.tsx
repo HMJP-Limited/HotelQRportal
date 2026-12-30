@@ -713,7 +713,7 @@ export function People({
                   notify('');
                 }}
               >
-                {a}
+                {a==='Self service'?'My Employment':a}
                 {a === 'Reviews' ? ' (' + pending.length + ')' : ''}
               </button>
             ))}
@@ -870,6 +870,13 @@ export function People({
               }
             />
           )}
+          {area==='Self service' && <section className="pp-preview">
+            <h3>My Employment</h3>
+            <p>Review your schedule, documents and requests. For private HR matters enter a case reference only.</p>
+            <nav aria-label="My Employment sections" style={{display:'flex',flexWrap:'wrap',gap:6}}>
+            {state.sheets?.filter(s=>s.area===area&&s.rows.length).map(s=><button key={s.title} onClick={()=>document.getElementById('my-'+s.title)?.focus()}>{s.title} ({s.rows.length})</button>)}
+            </nav>
+          </section>}
           {area === 'Self service' && !!state.documents?.length && (
             <div className="pp-batch">
               <h3>My documents</h3>
@@ -917,7 +924,7 @@ export function People({
             .map((s) => (
               <div key={s.title} tabIndex={-1} id={"check-"+s.title} className="pp-scroll">
                 <table>
-                  <caption>
+                  <caption tabIndex={-1} id={'my-'+s.title}>
                     {s.title}{' '}
                     {state.canExport &&
                       [

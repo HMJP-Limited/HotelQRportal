@@ -172,3 +172,24 @@ export function comparePeriod(rows: Run[]): Data[] {
       };
     });
 }
+export function myAgenda(rows: Entry[], id: string, today: string): Data[] {
+  return rows
+    .filter(
+      (r) =>
+        r.fields.employee === id &&
+        ['Duty', 'Leave', 'Milestone', 'GoalCheck', 'ExitStep', 'Contract', 'Assignment'].includes(
+          r.kind,
+        ),
+    )
+    .map((r) => {
+      const f = r.fields;
+      return {
+        date: f.arrival || f.deadline || f.start || f.day,
+        activity: r.kind,
+        detail: f.outlet || f.leaveType || f.handoverStep || f.milestone || f.goal || '—',
+        until: f.departure || f.end || f.verifiedThrough || f.deadline,
+      };
+    })
+    .filter((r) => r.date && (!r.until || r.until.slice(0, 10) >= today))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}

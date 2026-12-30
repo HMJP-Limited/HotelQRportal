@@ -57,3 +57,10 @@ it('detects missing people even with zero aggregate variance across a year', () 
   expect(r).toHaveLength(12);
   expect(r.every((x) => x.exceptions === '2' && x.netVariance === '0.00')).toBe(true);
 });
+import { myAgenda } from './workforce-launch.js';
+it('prevents private agenda leakage and excludes expired duties', () => {
+  const d = { employee: 'e', arrival: '2026-01-02T08:00', departure: '2026-01-02T17:00' };
+  const a = [row('Duty', d), row('Duty', { ...d, employee: 'b' }), row('Bank', d)];
+  expect(myAgenda(a, 'e', '2026-01-02')).toHaveLength(1);
+  expect(myAgenda(a, 'e', '2026-01-03')).toEqual([]);
+});

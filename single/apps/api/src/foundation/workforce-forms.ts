@@ -1680,3 +1680,11 @@ form(
   'period day reference',
   'Certify the independently checked register after resolving every employee difference. This does not release payments.',
 );
+choices.requestType.push(
+  'Private HR complaint',
+  'Employment verification letter',
+  'Review my pension record',
+  'Tax certificate request',
+  'Incentive dispute',
+  'Separation clearance',
+);

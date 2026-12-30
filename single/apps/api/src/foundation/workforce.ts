@@ -1,3 +1,4 @@
+import { myAgenda } from './workforce-launch.js';
 import { comparePeriod } from './workforce-launch.js';
 import { shiftLoad } from './workforce-launch.js';
 import { personnelHistory } from './workforce-launch.js';
@@ -1211,6 +1212,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (me && rights.self && enabled('My workspace'))
+      sheets.push({
+        area: 'Self service',
+        title: 'My schedule and deadlines',
+        rows: myAgenda(rows, me.id, hotel.today),
+      });
     if ((pay || review) && policy?.preview === 'Enabled')
       sheets.push({
         area: 'Payroll',
@@ -3075,6 +3082,7 @@ export async function workforce(
       'Unknown employee',
     );
   if (k === 'Incident') unique('reference');
+
   if (k === 'ParallelSignoff') {
     unique('reference');
     requireThat(
