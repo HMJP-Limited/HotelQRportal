@@ -181,3 +181,36 @@ export function costs(rows: Entry[], runs: Row[]): Data[] {
     });
   });
 }
+export function pensionChecks(rows: Entry[], runs: Row[]): Data[] {
+  const files = rows.filter((x) => x.kind === 'Declaration');
+  const normalize = (v: string) => v?.toUpperCase().replace(/\s/g, '');
+  return runs.flatMap((r) =>
+    (r.lines ?? []).flatMap((l) => {
+      const period = r.fields.period,
+        year = period.slice(0, 4);
+      const yearFiles = files.filter((f) => f.fields.year === year);
+      const file = yearFiles.find((x) => x.fields.employee === l.employee)?.fields;
+      const total =
+        amount(l.details.employeePension || '0') + amount(l.details.employerPension || '0');
+      if (!total) return [];
+      const pin = normalize(file?.rsa);
+      const duplicate =
+        pin &&
+        yearFiles.some((x) => x.fields.employee !== l.employee && normalize(x.fields.rsa) === pin);
+      return [
+        {
+          period,
+          number: l.number,
+          provider: file?.pfa || '—',
+          contribution: money(total),
+          next:
+            !pin || !file?.pfa
+              ? 'Complete declaration'
+              : duplicate
+                ? 'Resolve duplicate registration'
+                : 'Match remittance evidence',
+        },
+      ];
+    }),
+  );
+}

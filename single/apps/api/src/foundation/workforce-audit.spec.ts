@@ -77,3 +77,19 @@ it('separates unallocated costs from imbalances', () => {
     next: 'Assign department',
   });
 });
+
+it('checks annual registration without exporting private PINs', () => {
+  const rows = ['a', 'b'].map((employee) =>
+    row('Declaration', { year: '2026', pfa: 'Example', employee, rsa: 'PRIVATE' }),
+  );
+  const result = audit.pensionChecks(rows, [
+    {
+      ...row('Run', { period: '2026-12' }),
+      lines: [
+        { employee: 'a', number: '1', details: { employeePension: '2', employerPension: '3' } },
+      ],
+    },
+  ]);
+  expect(result[0]).toMatchObject({ contribution: '5.00', next: 'Resolve duplicate registration' });
+  expect(JSON.stringify(result)).not.toContain('PRIVATE');
+});

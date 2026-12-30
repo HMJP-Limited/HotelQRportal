@@ -1,3 +1,4 @@
+import { pensionChecks } from './workforce-audit.js';
 import { costs } from './workforce-audit.js';
 import { coverage } from './workforce-audit.js';
 import { verifyLines } from './workforce-audit.js';
@@ -1394,6 +1395,12 @@ export async function workforce(
         area: 'Payroll',
         title: 'Department journals · current staff departments',
         rows: costs(rows, reconciled),
+      });
+    if (pay || review)
+      sheets.push({
+        area: 'Compliance',
+        title: 'Pension schedule · registration and contribution checks',
+        rows: pensionChecks(rows, reconciled),
       });
     if (hr && enabled('Personnel files'))
       sheets.push({
