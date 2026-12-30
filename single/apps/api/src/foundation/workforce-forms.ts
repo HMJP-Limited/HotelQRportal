@@ -1707,3 +1707,13 @@ form(
   'period employerCost net reference',
   'From the signed trial balance enter payroll expense including employer obligations and the net salary accrued before payments. Submit a new reference for a correction. No posting is made.',
 );
+import { trials } from './workforce-launch.js';
+choices.trialArea = trials;
+form(
+  'Acceptance',
+  'Record launch rehearsal',
+  'QR Admin',
+  'admin',
+  'trialArea owner milestoneStatus day verifiedThrough reference',
+  'Capture the test lead and signed evidence from a test property. Rehearsal records do not enable payments or change permissions.',
+);

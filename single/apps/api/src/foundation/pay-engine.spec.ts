@@ -285,3 +285,15 @@ it('credits confirmed period net once and leaves the monthly gross unchanged', (
   expect(+base.net - +changed.net).toBe(12000);
   expect(changed.paidPeriods).toBe('12000.00');
 });
+it('rehearses a year of synthetic staff without dispatching or posting', () => {
+  for (let n = 1; n <= 8; n++) {
+    const id = 'sample-' + n;
+    const fixture = inputs.map((e) =>
+      e.fields.employee ? { ...e, fields: { ...e.fields, employee: id } } : e,
+    );
+    for (let month = 1; month <= 12; month++) {
+      const p = payslip(fixture, id, '2026-' + String(month).padStart(2, '0'));
+      expect(Math.round(+p.net * 100) + Math.round(+p.deductions * 100)).toBe(30000000);
+    }
+  }
+});

@@ -290,8 +290,8 @@ export function propose(
     }
   }
   requireThat(
-    result.length > 0 && result.length <= 25,
-    'Check coverage targets, available contracts and breaks. Generate 1–25 duties at a time.',
+    result.length > 0 && result.length <= 310,
+    'Check coverage targets, available contracts and breaks. Generate 1–310 duties at a time.',
   );
   return result;
 }

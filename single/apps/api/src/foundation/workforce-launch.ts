@@ -37,7 +37,7 @@ export function launchSteps(rows: Entry[], today: string): Data[] {
     has('Policy'),
     true,
     has('Grant'),
-    has('ParallelSignoff'),
+    has('ParallelSignoff') && acceptance(rows, today).every((v) => v.next === 'Complete'),
   ];
   const steps = launchTasks.map((step, i) => {
     const f = of(rows, 'LaunchStep').find((v) => v.launchTask === step);
@@ -320,4 +320,30 @@ export function controlExceptions(rows: Controlled[], runs: Controlled[], today:
     }
   }
   return results;
+}
+export const trials = [
+  'HR file review',
+  'Accountant parallel payroll',
+  'Supervisor attendance',
+  'Manager operations',
+  'Director oversight',
+  'QR Admin recovery',
+  'Year-end reconciliation',
+  'Transfer interruption',
+  'Backup restore',
+];
+export function acceptance(rows: Entry[], today: string): Data[] {
+  return trials.map((test) => {
+    const f = of(rows, 'Acceptance').find((v) => v.trialArea === test);
+    return {
+      test,
+      owner: f?.owner ?? 'Unassigned',
+      checked: f?.day ?? '—',
+      expires: f?.verifiedThrough ?? '—',
+      next:
+        f?.milestoneStatus === 'Completed' && f.verifiedThrough >= today
+          ? 'Complete'
+          : 'Needs evidence',
+    };
+  });
 }

@@ -147,6 +147,37 @@ it('separates employee records, approvals, previews, provider totals and self-se
   await submit(a, b, 'Custody', asset);
   await expect(create(a, 'Custody', asset)).rejects.toThrow();
   await submit(a, b, 'Custody', { ...asset, movement: 'Return' });
+  const assessment = {
+    serviceTeam: 'Restaurant',
+    outlet: 'Bar',
+    period: '2026-01',
+    serviceMetric: 'Covers',
+    units: '110',
+    goalUnits: '100',
+    owner: 'HR team',
+    reference,
+  };
+  await expect(create(worker, 'DepartmentResult', assessment)).rejects.toThrow();
+  await expect(
+    create(a, 'DepartmentResult', { ...assessment, serviceMetric: 'Incidents' }),
+  ).rejects.toThrow();
+  await submit(a, b, 'DepartmentResult', assessment);
+  await expect(create(a, 'DepartmentResult', assessment)).rejects.toThrow();
+  const evidence = { day: start, verifiedThrough: '2028-01-01', owner: 'HR team', reference };
+  await submit(a, b, 'FileReview', { ...evidence, employee, fileSection: 'Identification' });
+  await submit(admin, manager, 'Acceptance', {
+    ...evidence,
+    trialArea: 'HR file review',
+    milestoneStatus: 'Completed',
+  });
+  await expect(
+    create(admin, 'LaunchControl', {
+      activation: 'Live',
+      verifiedThrough: '2028-01-01',
+      reference,
+    }),
+  ).rejects.toThrow();
+  expect(JSON.stringify(await call(worker))).not.toContain('HR file review');
   await submit(pay, peer, 'SchemeId', {
     employee,
     fund: 'NHF',
@@ -396,6 +427,7 @@ it('separates employee records, approvals, previews, provider totals and self-se
     ['publishing', 3],
     [handbook, 13],
     ['staff-self-service', 3],
+    ['operations-235', 16],
     ['operations-223', 9],
     ['operations-212', 9],
     ['operations-202', 9],

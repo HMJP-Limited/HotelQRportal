@@ -307,7 +307,12 @@ export function Planner({
             onClick={async () => {
               wait(true);
               try {
-                await post(state.draft);
+                let remaining = state.draft;
+                while (remaining.length) {
+                  await post(remaining.slice(0, 25));
+                  remaining = remaining.slice(25);
+                  set({ ...state, draft: remaining });
+                }
                 set(undefined);
               } catch (err) {
                 fail((err as Error).message);

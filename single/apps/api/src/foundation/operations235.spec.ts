@@ -98,3 +98,53 @@ it('surfaces conflicting approvals and duplicate salary lines without exposing a
   expect(a[0].flags).toContain('conflict');
   expect(JSON.stringify(a)).not.toContain('private');
 });
+import { devices, verifyPunch } from './clock-punch.js';
+import { vi } from 'vitest';
+import { createHmac } from 'node:crypto';
+it.each(devices)('checks signed offline replay, delay and reordering for %s', (model) => {
+  const key = 'sample-'.repeat(6);
+  vi.stubEnv('LADYLYNX_CLOCKS', JSON.stringify({ demo: { door: key } }));
+  try {
+    const sign = (direction: string, at: string, timestamp = Date.now()) => {
+      const payload = [direction, model, 'T001', at, direction, 0, 'Bar'];
+      return {
+        hotel: 'demo',
+        device: 'door',
+        timestamp,
+        eventId: direction,
+        model,
+        number: 'T001',
+        at,
+        direction,
+        breakMinutes: 0,
+        outlet: 'Bar',
+        signature: createHmac('sha256', key)
+          .update(JSON.stringify(['punch-v1', 'demo', 'door', timestamp, ...payload]))
+          .digest('hex'),
+      };
+    };
+    const start = '2026-01-01T08:00',
+      end = '2026-01-01T17:00';
+    const events = [sign('OUT', end), sign('IN', start), sign('OUT', end)].map(verifyPunch);
+    expect(new Set(events.map((x) => x.id)).size).toBe(2);
+    expect(events[0].digest).toBe(events[2].digest);
+    expect(() => verifyPunch(sign('IN', start, Date.now() - 310000))).toThrow();
+    expect(() => verifyPunch({ ...sign('IN', start), at: '' })).toThrow();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+import { acceptance } from './workforce-launch.js';
+it('requires current dated evidence for every role rehearsal', () => {
+  const a = acceptance(
+    [
+      row('Acceptance', {
+        trialArea: 'Backup restore',
+        milestoneStatus: 'Completed',
+        verifiedThrough: '2026-04-30',
+      }),
+    ],
+    '2026-04-30',
+  );
+  expect(a.filter((s) => s.next === 'Complete')).toHaveLength(1);
+});

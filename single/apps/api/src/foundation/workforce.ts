@@ -1,3 +1,4 @@
+import { acceptance } from './workforce-launch.js';
 import { controlExceptions } from './workforce-launch.js';
 import { ledgerBridge } from './workforce-launch.js';
 import { departmentScores, departmentMetrics } from './workforce-launch.js';
@@ -1220,6 +1221,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (admin)
+      sheets.push({
+        area: 'QR Admin',
+        title: 'Acceptance and recovery',
+        rows: acceptance(rows, hotel.today),
+      });
     if (desk && review)
       sheets.push({
         area: 'Settlement',
@@ -3108,6 +3115,13 @@ export async function workforce(
       'Unknown employee',
     );
   if (k === 'Incident') unique('reference');
+  if (k === 'Acceptance') {
+    unique('reference');
+    requireThat(
+      v.day <= hotel.today && v.verifiedThrough >= v.day && v.milestoneStatus !== 'Waived',
+      'Provide current dated rehearsal evidence',
+    );
+  }
 
   if (k === 'LedgerCheck') {
     unique('reference');
