@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { reversalInput, reversalList, reversePaid } from './paid-reversal.js';
+import { completedChoices, reversalInput, reversalList, reversePaid } from './paid-reversal.js';
 import { AllowTask } from '../staff/tasks.js';
 import { itemOffer, itemVoidRequest, voidItems } from './item-void.js';
 import { mayInspectChanges } from '../order/order-change-history.js';
@@ -92,6 +92,15 @@ export class TransactionsController {
   @AllowTask('orders.reverse_request', 'orders.reverse_approve')
   reversals(@Param('propertyId', ParseUUIDPipe) p: string, @CurrentUser() a: StaffUserData) {
     return reversalList(this.db, a, p);
+  }
+  @Get('paid-reversals/:propertyId/:id')
+  @AllowTask('orders.reverse_request')
+  choices(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() a: StaffUserData,
+  ) {
+    return completedChoices(this.db, a, p, id);
   }
   @Post('paid-reversals/:propertyId')
   @AllowTask('orders.reverse_request', 'orders.reverse_approve')

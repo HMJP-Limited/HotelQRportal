@@ -6,7 +6,16 @@ import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { api } from '../lib/api.js';
 import { currentUser } from '../lib/auth.js';
 import './paid-reversals.css';
+type Portion = {
+  sale: string;
+  section: string;
+  outlet: string;
+  amount: number;
+  keep: number;
+  lines: { qty: number; name: string }[];
+};
 type Bill = {
+  portion?: Portion;
   number: string;
   placed: string;
   amount: number;
@@ -35,14 +44,25 @@ function BillDetails({ bill: b, title }: { bill: Bill; title: string }) {
       <strong>
         {title} #{b.number} ·{' '}
         {new Intl.NumberFormat('en-NG', { style: 'currency', currency: b.currency }).format(
-          b.amount / 100,
+          (b.portion?.amount ?? b.amount) / 100,
         )}
       </strong>
       <div>
         <OrderTimes order={{ ...b, placedAt: b.placed }} />{' '}
         {b.method.replace('manual_', '').toUpperCase()} · {b.reference ?? 'No reference'}
       </div>
-      {b.items.map((i) => i.quantity + ' × ' + i.name).join(', ')}
+      {b.portion ? (
+        <div>
+          <b>
+            {b.portion.outlet} · {b.portion.section}
+          </b>{' '}
+          · {b.portion.lines.map((l) => l.qty + ' × ' + l.name).join(', ')}
+          <br />
+          Keep {b.currency} {(b.portion.keep / 100).toFixed(2)} paid
+        </div>
+      ) : (
+        b.items.map((i) => i.quantity + ' × ' + i.name).join(', ')
+      )}
     </div>
   );
 }
@@ -95,7 +115,15 @@ export function PaidReversals({
   const client = useQueryClient();
   const [open, show] = useState(false);
   const ref = useRef<HTMLDialogElement>(null);
-  const [kind, choose] = useState('duplicate');
+  const completed = manual && order?.status === 'completed';
+  const [kind, choose] = useState(completed ? 'entry_error' : 'duplicate');
+  const [sale, selectSale] = useState('');
+  const choices = useQuery({
+    queryKey: ['completed-choices', property, order?.id, user?.id],
+    enabled: !!allowed && completed && open,
+    queryFn: () => api<Portion[]>(path + '/' + order!.id),
+  });
+  const selected = choices.data?.find((x) => x.sale === sale);
   const queue = useQuery({
     queryKey: ['reversals', property, user?.id],
     enabled: !!allowed && !order,
@@ -130,11 +158,14 @@ export function PaidReversals({
         order.financialRevision == null ||
         order.totalMinor <= 0 ||
         order.paymentMethod === 'owner_internal' ||
-        (manual ? order.status !== 'placed' : !owner || order.paymentMethod.startsWith('manual_'))))
+        (manual
+          ? order.status !== 'placed' && !(completed && order.paymentMethod === 'manual_pos')
+          : !owner || order.paymentMethod.startsWith('manual_'))))
   )
     return null;
   const count = queue.data?.filter((r) => r.canDecide).length;
-  const title = order ? 'Void paid order' : 'Paid reversals';
+  const title =
+    completed && manual ? 'Void completed portion' : order ? 'Void paid order' : 'Paid reversals';
   return (
     <>
       <button
@@ -142,6 +173,7 @@ export function PaidReversals({
         type="button"
         onClick={() => {
           key.current = crypto.randomUUID();
+          selectSale('');
           save.reset();
           show(true);
           if (!order) void queue.refetch();
@@ -174,8 +206,8 @@ export function PaidReversals({
             </header>
             {manual && (
               <p>
-                For incorrect manual POS or transfer entries only. Approval voids the entry and
-                releases reserved stock. No money is refunded. Send actual refunds to Finance.
+                Use only for manual payment errors. Completed portions retain inventory history. No
+                refund is issued.
               </p>
             )}
             {save.error && <p role="alert">{save.error.message}</p>}
@@ -218,6 +250,8 @@ export function PaidReversals({
                     amount: order.totalMinor,
                     revision: order.financialRevision,
                     kind,
+                    ...(completed &&
+                      selected && { portion: { sale: selected.sale, amount: selected.amount } }),
                     ...(kind === 'duplicate' && { replacement: f.get('replacement') }),
                     reason: f.get('reason'),
                     evidence: f.get('evidence'),
@@ -226,15 +260,42 @@ export function PaidReversals({
                 }}
               >
                 <strong>
-                  Reverse #{order.number} · {order.currency} {(order.totalMinor / 100).toFixed(2)}
+                  {completed ? 'Original bill' : 'Reverse'} #{order.number} · {order.currency}{' '}
+                  {(order.totalMinor / 100).toFixed(2)}
                 </strong>
-                <label>
-                  Correction type
-                  <select value={kind} onChange={(e) => choose(e.target.value)}>
-                    <option value="duplicate">Duplicate payment entry</option>
-                    <option value="entry_error">Recorded in error</option>
-                  </select>
-                </label>
+                {completed ? (
+                  <>
+                    {choices.error && <p role="alert">{choices.error.message}</p>}
+                    {choices.data?.length === 0 && <p>No eligible completed portions.</p>}
+                    <label>
+                      Portion to void
+                      <select value={sale} required onChange={(e) => selectSale(e.target.value)}>
+                        <option value="">Choose a portion</option>
+                        {choices.data?.map((x) => (
+                          <option key={x.sale} value={x.sale}>
+                            {x.outlet} · {x.section} · {order.currency}{' '}
+                            {(x.amount / 100).toFixed(2)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {selected && (
+                      <p>
+                        {selected.lines.map((l) => l.qty + ' × ' + l.name).join(', ')}
+                        <br />
+                        Keep {order.currency} {(selected.keep / 100).toFixed(2)} paid
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <label>
+                    Correction type
+                    <select value={kind} onChange={(e) => choose(e.target.value)}>
+                      <option value="duplicate">Duplicate payment entry</option>
+                      <option value="entry_error">Recorded in error</option>
+                    </select>
+                  </label>
+                )}
                 {kind === 'duplicate' && (
                   <label>
                     Full order number to keep
@@ -256,10 +317,15 @@ export function PaidReversals({
                   />
                 </label>
                 <label>
-                  <input type="checkbox" name="noFunds" required /> No separate funds were received
-                  or goods supplied for this entry.
+                  <input type="checkbox" name="noFunds" required />{' '}
+                  {completed
+                    ? 'No funds were received for the selected portion.'
+                    : 'No separate funds were received or goods supplied for this entry.'}
                 </label>
-                <button className="ops-button" disabled={save.isPending}>
+                <button
+                  className="ops-button"
+                  disabled={save.isPending || (completed && !selected)}
+                >
                   Submit for approval
                 </button>
               </form>

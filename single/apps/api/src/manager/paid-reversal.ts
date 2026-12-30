@@ -1,3 +1,6 @@
+import { balances } from './settlement.js';
+import { itemOffer } from './item-void.js';
+import { syncFullVoid } from '../support/completed-void.js';
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Prisma, PrismaClient } from '@prisma/client';
@@ -14,6 +17,7 @@ export const reversalInput = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('request'),
     order: z.uuid(),
+    portion: z.strictObject({ sale: z.uuid(), amount: z.int().positive() }).optional(),
     amount: z.int().positive(),
     revision: z.int().nonnegative(),
     kind: z.enum(['duplicate', 'entry_error']),
@@ -39,6 +43,7 @@ async function permissions(tx: Tx, a: StaffUserData, p: string) {
     );
 }
 type Row = {
+  property_id: string;
   id: string;
   order_id: string;
   replacement_id: string | null;
@@ -105,10 +110,13 @@ export async function reversalList(db: PrismaClient, a: StaffUserData, p: string
     state: r.state,
     reason: r.reason,
     evidence: r.evidence,
-    order: withTime(r.snapshot.order),
+    order: { ...withTime(r.snapshot.order), portion: r.snapshot.portion },
     replacement: r.snapshot.replacement && withTime(r.snapshot.replacement),
     canDecide:
-      r.state === 'pending' && r.requester !== a.id && can(r.outlet_id, 'orders.reverse_approve'),
+      (!r.snapshot.portion || can(r.snapshot.portion.destination, 'orders.reverse_approve')) &&
+      r.state === 'pending' &&
+      r.requester !== a.id &&
+      can(r.outlet_id, 'orders.reverse_approve'),
   }));
 }
 const conflict = () =>
@@ -168,7 +176,9 @@ async function bill(tx: Tx, p: string, site: string, id: string, source: boolean
     credit: credit?.version ?? 0,
   };
 }
+type Portion = Awaited<ReturnType<typeof completedPortion>>;
 type Snapshot = {
+  portion?: Portion;
   order: Awaited<ReturnType<typeof bill>>;
   replacement: Awaited<ReturnType<typeof bill>> | null;
 };
@@ -178,6 +188,7 @@ async function snapshot(
   site: string,
   id: string,
   other: string | null,
+  choice?: { sale: string; amount: number },
 ): Promise<Snapshot> {
   const ids = other ? [id, other] : [id];
   const locked = await tx.$queryRaw<
@@ -185,7 +196,13 @@ async function snapshot(
   >`select id from active_orders where id=any(${ids}::text[]) and "propertyId"=${p} and "outletId"=${site} and not "isSynthetic" order by id for update`;
   if (locked.length !== ids.length) throw conflict();
   await tx.$queryRaw`select id from payments where "orderId"=any(${ids}::text[]) order by id for update`;
-  const order = await bill(tx, p, site, id, true);
+  const order = await bill(tx, p, site, id, !choice);
+  if (choice) {
+    if (other) throw conflict();
+    const portion = await completedPortion(tx, p, id, choice.sale);
+    if (portion.amount !== choice.amount) throw conflict();
+    return { order, portion, replacement: null };
+  }
   const replacement = other ? await bill(tx, p, site, other, false) : null;
   if (
     replacement &&
@@ -233,7 +250,10 @@ export async function reversePaid(db: PrismaClient, a: StaffUserData, p: string,
           : null;
         if (b.replacement && (!other || other.id === o.id))
           throw new BadRequestException('Choose a different retained bill at this outlet.');
-        const snap = await snapshot(tx, p, site, o.id, other?.id ?? null);
+        if (b.portion && b.kind !== 'entry_error') throw conflict();
+        const snap = await snapshot(tx, p, site, o.id, other?.id ?? null, b.portion);
+        if (snap.portion && !can(snap.portion.destination, 'orders.reverse_request'))
+          throw new ForbiddenException();
         const id = randomUUID();
         const linked = await tx.$queryRaw<
           unknown[]
@@ -262,37 +282,53 @@ export async function reversePaid(db: PrismaClient, a: StaffUserData, p: string,
       const state = b.action === 'approve' ? 'approved' : 'rejected';
       const id = r.order_id;
       if (b.action === 'approve') {
-        const snap = await snapshot(tx, p, r.outlet_id, id, r.replacement_id);
+        const snap = await snapshot(tx, p, r.outlet_id, id, r.replacement_id, r.snapshot.portion);
+        if (snap.portion) {
+          const requester = await permissions(tx, await reloadActor(tx, r.requester), p);
+          if (
+            !can(snap.portion.destination, 'orders.reverse_approve') ||
+            ![r.outlet_id, snap.portion.destination].every((o) =>
+              requester(o, 'orders.reverse_request'),
+            )
+          )
+            throw new ForbiddenException();
+        }
         const [same] = await tx.$queryRaw<
           unknown[]
         >`select 1 from paid_order_reversals where id=${r.id} and snapshot=${JSON.stringify(snap)}::jsonb`;
         if (!same) throw conflict();
-        await tx.payment.update({ where: { id: snap.order.payment }, data: { status: 'voided' } });
-        const changed = await tx.order.update({
-          where: { id },
-          data: {
-            status: 'voided',
-            cancelReason: r.reason,
-            cancelledAt: new Date(),
-            revision: { increment: 1 },
-            financialRevision: { increment: 1 },
-          },
-        });
-        await tx.orderEvent.create({
-          data: {
-            orderId: id,
-            actorType: 'staff',
-            actorId: a.id,
-            fromStatus: 'placed',
-            toStatus: 'voided',
-            revision: changed.revision,
-            note: b.reason,
-          },
-        });
-        await tx.$executeRaw`update prep_tickets set stage='cancelled',change='CANCEL',revision=revision+1,print_state='pending',printed_by=null,updated=now() where order_id=${id} and stage<>'cancelled'`;
-        await settleOrderStock(tx, id, 'release', a.id);
-        await enqueueOrderNotification(tx, changed);
-        await tx.$executeRaw`update shift_report set detail=jsonb_set(detail-'completion','{correction}',to_jsonb(${r.id}::text)) where property_id=${p} and ((starts<=${changed.placedAt} and ends>${changed.placedAt}) or shift_id in(select shift_id from order_shift_credit where order_id=${id}))`;
+        if (snap.portion) await applyPortion(tx, r, a.id, b.reason, snap.portion);
+        else {
+          await tx.payment.update({
+            where: { id: snap.order.payment },
+            data: { status: 'voided' },
+          });
+          const changed = await tx.order.update({
+            where: { id },
+            data: {
+              status: 'voided',
+              cancelReason: r.reason,
+              cancelledAt: new Date(),
+              revision: { increment: 1 },
+              financialRevision: { increment: 1 },
+            },
+          });
+          await tx.orderEvent.create({
+            data: {
+              orderId: id,
+              actorType: 'staff',
+              actorId: a.id,
+              fromStatus: 'placed',
+              toStatus: 'voided',
+              revision: changed.revision,
+              note: b.reason,
+            },
+          });
+          await tx.$executeRaw`update prep_tickets set stage='cancelled',change='CANCEL',revision=revision+1,print_state='pending',printed_by=null,updated=now() where order_id=${id} and stage<>'cancelled'`;
+          await settleOrderStock(tx, id, 'release', a.id);
+          await enqueueOrderNotification(tx, changed);
+          await tx.$executeRaw`update shift_report set detail=jsonb_set(detail-'completion','{correction}',to_jsonb(${r.id}::text)) where property_id=${p} and ((starts<=${changed.placedAt} and ends>${changed.placedAt}) or shift_id in(select shift_id from order_shift_credit where order_id=${id}))`;
+        }
       }
       await tx.$executeRaw`update paid_order_reversals set state=${state},reviewer=${a.id},decision=${b.reason},decided_at=now() where id=${r.id}`;
       await log(id, state, r.snapshot, {
@@ -303,11 +339,186 @@ export async function reversePaid(db: PrismaClient, a: StaffUserData, p: string,
         requestReason: r.reason,
         replacementId: r.replacement_id,
         paymentId: r.snapshot.order.payment,
-        status: state === 'approved' ? 'voided' : 'captured',
+        status: state === 'approved' && !r.snapshot.portion?.keep ? 'voided' : 'captured',
+        ...(r.snapshot.portion && {
+          portion: r.snapshot.portion,
+          originalAmount: r.snapshot.order.amount,
+        }),
         refundIssued: false,
       });
       return { id: r.id, state };
     },
     { isolationLevel: 'Serializable', timeout: 15000 },
   );
+}
+// This is a financial correction only. Never put served items back into stock.
+async function completedPortion(tx: Tx, p: string, id: string, sale: string) {
+  const { before: o, protectedReason } = await inspect(tx, { id });
+  if (
+    protectedReason ||
+    o.propertyId !== p ||
+    o.status !== 'completed' ||
+    o.diningCheckId ||
+    o.paymentMethod !== 'manual_pos'
+  )
+    throw conflict();
+  const { offer, parts, o: full } = await itemOffer(tx, id, true);
+  const s = parts.find((x) => x.id === sale);
+  if (
+    !s ||
+    !s.active ||
+    s.shared ||
+    s.net <= 0 ||
+    s.net !== s.gross ||
+    s.remaining ||
+    s.total !== o.totalMinor ||
+    full.idempotencyKey?.startsWith('breakfast:') ||
+    full.items.some((i) => i.status !== 'delivered') ||
+    parts.some((x) => x.credit || x.paid !== x.gross || !x.active || x.source !== o.outletId)
+  )
+    throw conflict();
+  const pay = o.payments.find((x) => x.status === 'captured');
+  if (!pay || pay.method !== o.paymentMethod) throw conflict();
+  const sites = [o.outletId, s.destination];
+  const blocked = await tx.$queryRaw<unknown[]>`select 1 where
+ not exists(select from outlets where id=${s.destination} and "propertyId"=${p} and status='active')
+ or exists(select from ps_plans where order_id=${id})
+ or exists(select from paid_order_outlets where order_id=${id})
+ or exists(select from transaction_reviews where "orderId"=${id} and status='pending')
+ or exists(select from audit_logs where "targetId"=${id} and (action='pos.amount.requested' or (action='manual.payment.confirmed' and (after ?| array['batchId','offlineShift','verifiedBy']))))
+ or (select count(*) from audit_logs where "targetId"=${id} and action='manual.payment.confirmed' and after->>'paymentId'=${pay.id})<>1
+ or exists(select from split_receipts where order_id=${id} and (payment_id<>${pay.id} or collector<>${o.outletId} or ${o.totalMinor}::int<>${s.gross}::int))
+ or exists(select from business_days b join payments t on t.id=${pay.id} where b."outletId"=any(${sites}::text[]) and b.status<>'open' and b."openedAt"<=coalesce(t."paidAt",t."createdAt") and b."closedAt">=coalesce(t."paidAt",t."createdAt"))
+ or exists(select from stock_reservations where "orderId"=${id} and status not in ('fulfilled','released'))
+ or exists(select from shift_stock_lines where order_id=${id} and line_id=any(${s.line_ids}::text[]) and deducted<>0)`;
+  if (blocked.length) throw conflict();
+  const lines = offer.lines.filter((l) => l.sale === sale).map((l) => ({ ...l, before: l.qty }));
+  if (
+    !lines.length ||
+    lines.length !== s.line_ids.length ||
+    lines.reduce((v, l) => v + l.amount, 0) !== s.gross
+  )
+    throw conflict();
+  return {
+    sale,
+    section: s.section,
+    destination: s.destination,
+    outlet: s.outlet,
+    amount: s.gross,
+    keep: o.totalMinor - s.gross,
+    lines,
+    siblings: parts
+      .filter((x) => x.id !== sale)
+      .map((x) => ({ id: x.id, net: x.net, paid: x.paid, destination: x.destination }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
+  };
+}
+export async function completedChoices(db: PrismaClient, a: StaffUserData, p: string, id: string) {
+  return db.$transaction(async (tx) => {
+    const can = await permissions(tx, a, p);
+    const o = await tx.order.findFirst({
+      where: { id, propertyId: p, status: 'completed', isSynthetic: false },
+    });
+    if (!o || !can(o.outletId, 'orders.reverse_request')) throw new ForbiddenException();
+    await bill(tx, p, o.outletId, id, false);
+    const choices = [];
+    for (const part of await balances(tx, [id])) {
+      if (!can(part.destination, 'orders.reverse_request')) continue;
+      try {
+        const { sale, section, outlet, amount, keep, lines } = await completedPortion(
+          tx,
+          p,
+          id,
+          part.id,
+        );
+        choices.push({
+          sale,
+          section,
+          outlet,
+          amount,
+          keep,
+          lines: lines.map(({ qty, name }) => ({ qty, name })),
+        });
+      } catch (e) {
+        if (!(e instanceof ConflictException)) throw e;
+      }
+    }
+    return choices;
+  });
+}
+async function applyPortion(tx: Tx, r: Row, actor: string, decision: string, v: Portion) {
+  const id = r.order_id,
+    full = v.keep === 0,
+    now = new Date();
+  const credit = await tx.managerActionRequest.create({
+    data: {
+      orderId: id,
+      propertyId: r.property_id,
+      requestedBy: r.requester,
+      approvedBy: actor,
+      approvalReason: decision,
+      decidedAt: now,
+      executedAt: now,
+      reason: r.reason,
+      action: full ? 'void' : 'partial_void',
+      amountMinor: v.amount,
+      status: 'completed',
+      idempotencyKey: 'split-void:' + v.sale,
+    },
+  });
+  await tx.$executeRaw`insert into order_item_voids(action_id,order_id,recorded_by,lines) values(${credit.id},${id},${actor},${JSON.stringify(v.lines)}::jsonb)`;
+  if (full) await syncFullVoid(tx, r.property_id, id, actor, credit.id);
+  const items = await tx.orderItem.updateMany({
+    where: { id: { in: v.lines.map((l) => l.id) }, orderId: id, status: 'delivered' },
+    data: { status: 'voided', voidReason: r.reason },
+  });
+  if (items.count !== v.lines.length) throw conflict();
+  const change = await tx.payment.updateMany({
+    where: {
+      id: r.snapshot.order.payment,
+      orderId: id,
+      status: 'captured',
+      amountMinor: v.keep + v.amount,
+    },
+    data: full ? { status: 'voided' } : { amountMinor: v.keep },
+  });
+  if (change.count !== 1) throw conflict();
+  await tx.$executeRaw`update prep_tickets set stage='cancelled',change='CANCEL',revision=revision+1,updated=now() where order_id=${id} and section=${v.section} and stage='waiting' and archived_at is null`;
+  const updated = await tx.order.update({
+    where: { id },
+    data: {
+      revision: { increment: 1 },
+      financialRevision: { increment: 1 },
+      ...(full && { status: 'voided', cancelReason: r.reason, cancelledAt: now }),
+    },
+  });
+  await tx.orderEvent.create({
+    data: {
+      orderId: id,
+      actorId: actor,
+      actorType: 'staff',
+      revision: updated.revision,
+      fromStatus: 'completed',
+      toStatus: updated.status,
+      note: r.reason,
+    },
+  });
+  const after = await balances(tx, [id]);
+  if (
+    !after.some((x) => x.id === v.sale && x.voided && !x.net) ||
+    after.some((x) => x.due || x.remaining) ||
+    after.length !== 1 + v.siblings.length ||
+    v.siblings.some(
+      (b) =>
+        !after.some(
+          (x) =>
+            x.id === b.id &&
+            x.net === b.net &&
+            x.paid === b.paid &&
+            x.destination === b.destination,
+        ),
+    )
+  )
+    throw conflict();
+  await tx.$executeRaw`update shift_report set detail=jsonb_set(detail-'completion','{correction}',to_jsonb(${r.id}::text)) where property_id=${r.property_id} and (coalesce(detail->'latest',detail)->'bills' @> jsonb_build_array(jsonb_build_object('number',${updated.number}::text)) or coalesce(detail->'latest',detail)->'receipts' @> jsonb_build_array(jsonb_build_object('number',${updated.number}::text)))`;
 }
