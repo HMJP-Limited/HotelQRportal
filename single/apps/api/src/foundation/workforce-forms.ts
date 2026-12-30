@@ -1461,3 +1461,8 @@ form('ExitEstimate','Final settlement worksheet','Payroll','pay','employee perio
 choices.distribution=['Equal shares','Worked minutes','Distinct days']
 choices.incentive=['Service charge','Cash tips','Electronic tips','Split-order commission','Sales target','Attendance','Night duty','Holiday','Overtime']
 form('TeamPool','Distribute outlet incentives','Payroll','pay','outlet period incentive distribution amount reference','Enter one verified net pool per outlet, category and month. Include only amounts still due. Approved worked shifts determine eligibility. Do not also assign these funds through points, premiums or manual bonuses.')
+choices.milestoneStatus=['Assigned','In progress','Completed','Waived']
+choices.handoverStep=['Notice','Handover','Property returned','Access review','Exit interview','Final settlement review']
+form('ExitStep','Separation checklist','People','hr','employee handoverStep milestoneStatus owner deadline reference','Visible to the employee after review. A checklist entry never revokes access or pays a balance.')
+form('GoalCheck','Appraisal follow-up','People','hr','employee period goal percent deadline reference','Record progress on the approved appraisal. Employees see the latest approved progress and deadline.')
+choices.requestType.push('Hearing reschedule','Decision appeal','Exit clearance query','Exit interview request','Development support')

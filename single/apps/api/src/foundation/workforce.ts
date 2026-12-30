@@ -82,6 +82,7 @@ const gates: Data = {
   Adjustment: 'benefits',
   Pool: 'servicePool',TeamPool:'servicePool',
   HireLink:'recruitment',
+  GoalCheck:'training',
   Points: 'servicePool',
   Schedule: 'benefits',
   Loan: 'benefits',
@@ -284,6 +285,7 @@ export async function workforce(
     StaffLetter: 'Personnel files',
     BadgeStyle: 'Personnel files',
     HireLink: 'Personnel files', LetterDesign:'Personnel files',
+    ExitStep:'Personnel files',
     ContactRecord: 'Personnel files',
     LifeEvent: 'Personnel files',
     Revalidation: 'Personnel files',
@@ -1340,6 +1342,7 @@ export async function workforce(
         ['StaffAppraisal'],
         ['period', 'appraisalResult', 'goal', 'deadline'],
       );
+      expose('My separation checklist',['ExitStep'],['handoverStep','milestoneStatus','owner','deadline','reference']);expose('My goal progress',['GoalCheck'],['period','goal','percent','deadline']);
       expose('My verified bank record', ['Bank'], ['bank', 'lastFour', 'verifiedThrough']);
       expose('My documents and renewals', ['Document'], ['documentType', 'verifiedThrough']);
       if (policy?.statements === 'Enabled')
@@ -2703,6 +2706,7 @@ export async function workforce(
     );
   if(k==='HireLink'){unique('candidateCode');unique('employee');requireThat(rows.some(x=>x.kind==='CandidateStage' && x.fields.candidateCode===v.candidateCode && x.fields.hiringStage==='Hired'),'Complete hiring first')}
   if(k==='LetterDesign'){unique('reference');requireThat(v.heading.length<=42,'Heading exceeds 42 characters')}
+  if(k==='ExitStep'||k==='GoalCheck'){unique('reference');if(k==='GoalCheck')requireThat(rows.some(r=>r.kind==='StaffAppraisal'&&r.fields.employee===v.employee&&r.fields.period===v.period),'Approve appraisal first')}
   if (k === 'StationKey') stationKey(v);
   if (k === 'KioskEvent') {
     const person = employees.find((x) => x.fields.login === (target?.author ?? who));
