@@ -1,6 +1,6 @@
 # HotelQR POS for Windows x64
 
-RC48.263 adds People & Payroll Phase 2, private documents, attendance and payroll review tools.
+RC48.264 includes shift corrections, housekeeping turnover, and order and payment times on staff views and receipts.
 
 RC48.127 adds Supervisor and Stock Keeper dashboards with scoped duty queues and independent correction controls.
 

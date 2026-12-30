@@ -179,15 +179,37 @@ it('syncs only template data for the assigned outlet and respects contact prefer
 });
 
 it('verifies old and new slips in the authorized outlet only and rejects ambiguous matches', async () => {
-  const record = { number: 'TEST' };
+  const id = '00000000-0000-4000-8000-000000000001';
+  const record = { id, number: 'TEST' };
+  const paidAt = new Date('2026-12-30T08:12:00Z');
   const findMany = vi.fn().mockResolvedValue([record]);
+  const findFirstOrThrow = vi.fn().mockResolvedValue({
+    totalMinor: 500,
+    status: 'placed',
+    currency: 'NGN',
+    paymentMethod: 'manual_cash',
+    cashCollections: [{ amountMinor: 500, collectedAt: paidAt }],
+    cashPayouts: [],
+    managerActions: [],
+    pmsPostings: [],
+    payments: [],
+  });
   const controller = new MobilePrintController({
     outlet: { findFirst: async () => ({ propertyId: 'hotel' }) },
-    order: { findMany },
+    order: { findMany, findFirstOrThrow },
   } as never);
-  const id = '00000000-0000-4000-8000-000000000001';
   for (const code of [id, 'HQ0000000000004000', '00000000000000016384']) {
-    expect(await controller.verify(actor('cashier'), 'pool', code)).toEqual(record);
+    expect(await controller.verify(actor('cashier'), 'pool', code)).toEqual({
+      number: 'TEST',
+      paidAt,
+      postedAt: null,
+      clockState: 'Paid',
+    });
+    expect(findFirstOrThrow).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: { id, propertyId: 'hotel', outletId: 'pool', isSynthetic: false },
+      }),
+    );
     expect(findMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
         where: {
@@ -205,4 +227,5 @@ it('verifies old and new slips in the authorized outlet only and rejects ambiguo
   expect(findMany).toHaveBeenCalledTimes(3);
   findMany.mockResolvedValue([record, record]);
   await expect(controller.verify(actor('cashier'), 'pool', 'HQ0000000000004000')).rejects.toThrow();
+  expect(findFirstOrThrow).toHaveBeenCalledTimes(3);
 });

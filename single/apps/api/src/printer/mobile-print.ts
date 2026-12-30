@@ -623,6 +623,7 @@ export class MobilePrintController {
       take: 2,
       where: { id, propertyId, outletId, isSynthetic: false },
       select: {
+        id: true,
         number: true,
         status: true,
         totalMinor: true,
@@ -634,11 +635,12 @@ export class MobilePrintController {
       },
     });
     if (rows.length !== 1) throw new ForbiddenException();
+    const { id: orderId, ...record } = rows[0]!;
     const bill = await this.db.order.findFirstOrThrow({
-      where: { id, propertyId, outletId, isSynthetic: false },
+      where: { id: orderId, propertyId, outletId, isSynthetic: false },
       select: { ...timedBill, status: true, currency: true, paymentMethod: true, totalMinor: true },
     });
-    return { ...rows[0], ...orderClock(bill) };
+    return { ...record, ...orderClock(bill) };
   }
 
   // An original is reserved before transport, even if a phone dies before reporting the outcome.
