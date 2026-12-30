@@ -3195,3 +3195,58 @@ it('repair control: respects optional parts evidence and task revocation, and re
   ).rejects.toThrow();
   expect((await get(worker)).forms.FinishRepair).toBeUndefined();
 });
+it('reports departure to release, failed inspection and overdue work with one supervisor handover per daily exception', async () => {
+  const { p, room, owner, worker, desk, assignment, report, get, post } = await repairFixture();
+  const { registerConfig } = await import('../admin/guest-register.js');
+  const configure = (mappings: string) =>
+    db.$transaction(async (tx) =>
+      registerConfig(await context(tx, p, owner), 'supplies', {
+        value: { mappings },
+        reason: 'HotelQA',
+        revision: 0,
+      }),
+    );
+  await expect(configure('unknown|shared|Linen|Rooms')).rejects.toThrow(/tracked/);
+  await expect(configure('A|shared|Linen|Rooms\nA|shared|Minibar|Bar')).rejects.toThrow();
+  await configure('');
+  const stay = await db.roomStay.create({
+    data: {
+      roomId: room,
+      guestNameDigest: 'private',
+      folioRef: uuid(),
+      checkedInAt: new Date(Date.now() - 3600000),
+    },
+  });
+  await db.roomStay.update({
+    where: { id: stay.id },
+    data: { checkedOutAt: new Date(Date.now() - 1200000) },
+  });
+  let version = (await get(owner)).work.find((x) => x.room === room)!.version;
+  await post(owner, 'Assign', { room, worker: worker.id, version: String(version++) });
+  await post(worker, 'Clean', { room, version: String(version++) });
+  await post(owner, 'Inspect', { room, version: String(version++), outcome: 'Rework' });
+  await post(worker, 'Clean', { room, version: String(version++) });
+  await post(owner, 'Inspect', { room, version: String(version), outcome: 'Released' });
+  await post(owner, 'ReportRepair', report);
+  await db.$executeRaw`update hotel_controls set data=jsonb_set(data,'{eta}','"2000-01-01 00:00"') where property_id=${p} and kind='RepairOrder'`;
+  const view = await get(owner);
+  expect(view.forms.AssignException.hint).toContain('20 min departure to release');
+  expect(view.choices.roomException).toEqual([
+    expect.stringContaining('Failed inspection'),
+    expect.stringContaining('Overdue repair'),
+  ]);
+  expect((await get(desk)).forms.AssignException).toBeUndefined();
+  const fields = {
+    roomException: view.choices.roomException[0],
+    dutyManager: assignment.dutyManager,
+    notifyOutlet: assignment.notifyOutlet,
+  };
+  await expect(post(desk, 'AssignException', fields)).rejects.toThrow();
+  const id = await post(owner, 'AssignException', fields);
+  await post(owner, 'AssignException', fields, id);
+  await expect(post(owner, 'AssignException', fields)).rejects.toThrow();
+  expect((await get(owner)).choices.roomException).toHaveLength(1);
+  expect(
+    await db.$queryRaw`select id from staff_desk_items where property_id=${p} and title='Daily room exception'`,
+  ).toEqual([{ id }]);
+});

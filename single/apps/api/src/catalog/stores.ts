@@ -1,3 +1,4 @@
+import { supplyRows } from '../foundation/registration-gate.js';
 import { planStock, type Demand } from './stock-planning.js';
 import { builtins } from '../foundation/accounts.js';
 import { periodGuard } from '../foundation/finance.js';
@@ -594,9 +595,20 @@ async function context(tx: Tx, p: string, user: StaffUserData, grant: boolean) {
           (!loc || !g.outletId || g.outletId === loc) &&
           g.tasks.some((t) => t === 'correction.' + key),
       ));
+  const roomRight = (key: string, loc?: string | null) =>
+    !blindOnly &&
+    stock &&
+    (admin ||
+      !!user.grants?.some(
+        (g) =>
+          g.propertyId === p &&
+          (!loc || !g.outletId || g.outletId === loc) &&
+          g.tasks.some((t) => t === 'roomstock.' + key),
+      ));
   const forms = Object.keys(requestForms).filter(
     (k) =>
       admin ||
+      (supplyActions.includes(k) && roomRight(k === 'VoidMinibar' ? 'void' : 'issue')) ||
       (k === 'Adjustment' && correction('request')) ||
       (stock &&
         ['Count', 'Transfer', 'Shipment', 'Loss', 'Pour', 'Incident', 'Handover'].includes(k)) ||
@@ -632,6 +644,7 @@ async function context(tx: Tx, p: string, user: StaffUserData, grant: boolean) {
       (procurement && k === 'Order'),
   );
   return {
+    roomRight,
     correction,
     staffId: user.id,
     admin,
@@ -695,6 +708,10 @@ const controls: Record<string, string[]> = {
   Asset: ['source', 'name', 'tag', 'room', 'due', 'note'],
   ServiceAsset: ['source', 'asset', 'room', 'due', 'note'],
   Par: ['item', 'source', 'room', 'target', 'note'],
+  RoomIssue: ['source', 'item', 'qty', 'room', 'note'],
+  RoomReturn: ['source', 'originalStock', 'qty', 'note'],
+  RoomDamage: ['source', 'originalStock', 'qty', 'note'],
+  VoidMinibar: ['source', 'originalStock', 'note'],
   GuestCharge: ['source', 'stay', 'lines', 'total', 'credit', 'note'],
   Minibar: ['source', 'room', 'lines', 'note'],
   Limit: ['source', 'limit', 'note'],
@@ -702,6 +719,7 @@ const controls: Record<string, string[]> = {
 };
 Object.assign(fields, {
   zone: 'Zone or aisle',
+  originalStock: 'Original ST number (for example ST-123)',
   sequence: 'Pick order',
   cadence: 'Repeat',
   task: 'Work type',
@@ -746,6 +764,10 @@ Object.assign(commandNames, {
   Asset: 'Register equipment',
   ServiceAsset: 'Record service and custody',
   Par: 'Set room amenity standard',
+  RoomIssue: 'Issue non-sale supplies to a room',
+  RoomReturn: 'Return unused room supplies',
+  RoomDamage: 'Record damage to issued room supplies',
+  VoidMinibar: 'Void an uncollected minibar charge and restock',
   GuestCharge: 'Post minibar stock and charge room',
   Minibar: 'Record minibar consumption',
   Limit: 'Set location PO limit',
@@ -794,6 +816,8 @@ function controlAccess(c: Context, d: Doc, who: string): string[] | undefined {
   if (d.kind === 'Order' && d.state === 'Part received' && c.admin && !owner)
     return [...(permissions(c, d, who) || []), 'ShortClose'];
   if (!Object.hasOwn(controls, d.kind)) return;
+  if (supplyActions.includes(d.kind) && d.state === 'Requested')
+    return owner ? ['Cancel'] : c.roomRight('review', d.source) ? ['Approve', 'Reject'] : [];
   if (d.kind === 'Roster') {
     if (d.state === 'On shift') return owner ? ['EndRoster'] : c.admin ? ['Cancel'] : [];
     if (d.state === 'Review roster')
@@ -844,11 +868,198 @@ async function stockSnapshot(tx: Tx, p: string, loc: string) {
   check(lines.length, 'No opening balances here');
   return lines;
 }
+const supplyActions = ['RoomIssue', 'RoomReturn', 'RoomDamage', 'VoidMinibar'];
+async function mappings(tx: Tx, p: string) {
+  const [row] = await tx.$queryRaw<
+    { text: string }[]
+  >`select (data->>'json')::jsonb->>'mappings' as text from hotel_controls where property_id=${p} and kind='GuestPolicy' and code='supplies'`;
+  return supplyRows(row?.text || '');
+}
+async function minibarMapping(tx: Tx, p: string, d: Doc) {
+  const rows = await mappings(tx, p);
+  if (!rows.length) {
+    check(!d.data.centre, 'Review changed minibar mappings');
+    return;
+  }
+  const centres = lineList(d)
+    .map((l) => {
+      const match = rows.find((x) => x[0] === l.sku && x[1] === d.source && x[2] === 'Minibar');
+      check(match, 'Choose approved minibar stock only');
+      return match[3];
+    })
+    .join(', ');
+  check(!d.data.centre || d.data.centre === centres, 'Review changed minibar mappings');
+  d.data.centre = centres;
+}
+// Restore the original journal price and the exact batches consumed by this movement.
+async function restoreIssue(
+  tx: Tx,
+  p: string,
+  user: string,
+  loc: string,
+  item: string,
+  key: string,
+  qty: number,
+  prior: number,
+  d: Doc,
+) {
+  const [m] = await tx.$queryRaw<
+    { id: string; price: string }[]
+  >`select m.id,j.unit::text price from stock_movements m join store_journal j on j.movement=m.id where m."propertyId"=${p} and m."eventKey"=${key} and m.kind='department_issue' and j.location=${loc} and j.item=${item} and -m.quantity>=${qty + prior}`;
+  check(m, 'Missing original stock issue');
+  await tx.$queryRaw`select set_config('hotelqr.unit_price',${m.price},true)`;
+  await movement(
+    tx,
+    p,
+    user,
+    item,
+    loc,
+    qty,
+    'department_issue',
+    'restore/' + d.id + '/' + m.id,
+    d.ref + ' · ' + d.data.originalStock,
+  );
+  await tx.$queryRaw`select set_config('hotelqr.unit_price','',true)`;
+  const lots = await tx.$queryRaw<
+    { id: string; n: number }[]
+  >`select l.id,a.quantity n from sku_lot_moves a join sku_lots l on l.id=a.batch where a.movement=${m.id} order by l.expires nulls last,l.created,l.id for update of l`;
+  for (const lot of lots) {
+    const n = Math.min(qty, Math.max(0, lot.n - prior));
+    prior = Math.max(0, prior - lot.n);
+    if (n) await tx.$executeRaw`update sku_lots set remaining=remaining+${n} where id=${lot.id}`;
+    qty -= n;
+  }
+}
+async function supply(tx: Tx, p: string, c: Context, d: Doc, user?: string) {
+  const v = d.data,
+    loc = d.source!,
+    k = d.kind;
+  if (k === 'RoomIssue') {
+    const i = c.products.find((x) => x.id === d.item);
+    const match = (await mappings(tx, p)).find(
+      (x) => x[0] === i?.sku && x[1] === loc && x[2] !== 'Minibar',
+    );
+    check(
+      i?.stockTracked &&
+        match &&
+        (await tx.room.findFirst({ where: { propertyId: p, number: v.room } })),
+      'Choose a hotel room and mapped non-sale stock',
+    );
+    check(
+      !user || (v.centre === match[3] && v.category === match[2] && v.unit === i.stockUnit),
+      'Review changed supply mapping',
+    );
+    v.category = match[2];
+    v.centre = match[3];
+    v.unit = i.stockUnit;
+    if (!user) return;
+    await movement(
+      tx,
+      p,
+      user,
+      i.id,
+      loc,
+      -units(v.qty),
+      'department_issue',
+      'room/' + d.id,
+      d.ref + ' · ' + v.room + ' · ' + v.centre,
+    );
+    const [entry] = await tx.$queryRaw<
+      { price: string }[]
+    >`select j.unit::text price from store_journal j join stock_movements m on m.id=j.movement where m."eventKey"=${'room/' + d.id}`;
+    check(+entry?.price > 0, 'Confirm stock cost before issue');
+    v.unitMinor = entry.price;
+  } else {
+    const voiding = k === 'VoidMinibar';
+    const [orig] = await tx.$queryRaw<
+      Doc[]
+    >`select * from store_documents where property_id=${p} and source=${loc} and kind=${voiding ? 'GuestCharge' : 'RoomIssue'} and state='Closed' and 'ST-'||number=upper(${v.originalStock}) for update`;
+    check(orig, 'Check original approved ST reference and location');
+    const o = orig.data;
+    v.originalStock = v.originalStock.toUpperCase();
+    v.originalId = orig.id;
+    v.room = o.room;
+    v.centre = o.centre || 'Minibar';
+    const [past] = await tx.$queryRaw<
+      { n: number }[]
+    >`select coalesce(sum(coalesce((data->>'qty')::int,1)),0)::int n from store_documents where property_id=${p} and state='Closed' and data->>'originalId'=${orig.id} and kind in ('VoidMinibar','RoomReturn','RoomDamage')`;
+    if (voiding) {
+      check(!past.n && o.stockKey, 'Already reversed or no linked stock movement');
+      await tx.$queryRaw`select id from room_stays where id in (${o.stay},${o.folio}) order by id for update`;
+      const stay = await tx.roomStay.findFirst({
+        where: {
+          id: o.stay,
+          checkedOutAt: null,
+          canCharge: true,
+          source: 'local_ledger',
+          room: { propertyId: p, number: o.room },
+        },
+      });
+      check(stay && (stay.folioGroupId || stay.id) === o.folio, 'Stay changed');
+      const root = await tx.roomStay.findFirstOrThrow({
+        where: { id: o.folio, room: { propertyId: p } },
+      });
+      const old = stayStatement.parse(root.stayCharges),
+        amount = money(o.total);
+      check(
+        old.revision === +o.statementRevision + 1 &&
+          old.other >= amount &&
+          old.currency === c.property.baseCurrency &&
+          old.paid <= old.accommodation + old.other - amount,
+        'Review changed or settled room bill',
+      );
+      v.total = o.total;
+      v.receipt = o.receipt;
+      v.lines = o.lines;
+      if (!user) return;
+      for (const l of lineList(orig))
+        await restoreIssue(tx, p, user, loc, l.item, o.stockKey + l.item, l.qty, 0, d);
+      const after = stayStatement.parse({
+        ...old,
+        other: old.other - amount,
+        revision: old.revision + 1,
+      });
+      await tx.roomStay.update({ where: { id: o.folio }, data: { stayCharges: after } });
+      await tx.auditLog.create({
+        data: {
+          propertyId: p,
+          actorId: user,
+          actorType: 'staff',
+          targetType: 'room_stay',
+          targetId: o.folio,
+          action: 'store.minibar.void',
+          after: { document: d.id, original: orig.id, amount, revision: after.revision },
+        },
+      });
+      return;
+    }
+    check(units(v.qty) + past.n <= +o.qty, 'Exceeds outstanding issued quantity');
+    d.item = orig.item;
+    v.category = o.category;
+    v.unitMinor = o.unitMinor;
+    if (!user) return;
+    // Damage is already out of stock. Only unused returns go back on the shelf.
+    if (k === 'RoomReturn')
+      await restoreIssue(tx, p, user, loc, orig.item!, 'room/' + orig.id, +v.qty, past.n, d);
+  }
+  v.costImpact =
+    c.property.baseCurrency +
+    ' ' +
+    (
+      ((k === 'RoomDamage' ? 0 : k === 'RoomReturn' ? -1 : 1) * +v.qty * +v.unitMinor) /
+      100
+    ).toFixed(2);
+}
+
 async function requestControl(tx: Tx, p: string, c: Context, d: Doc) {
   const v = d.data,
     loc = d.source!,
     k = d.kind;
   d.state = 'Requested';
+  if (supplyActions.includes(k)) {
+    if (!c.roomRight(k === 'VoidMinibar' ? 'void' : 'issue', loc)) throw new ForbiddenException();
+    await supply(tx, p, c, d);
+  }
   if (Object.hasOwn(workflows27, k)) await controls27(tx, p, c, d);
   if (Object.hasOwn(workflows26, k)) await request26(tx, p, c, d);
   if (Object.hasOwn(workflows25, k)) await prepare25(tx, p, c, d);
@@ -988,9 +1199,9 @@ async function requestControl(tx: Tx, p: string, c: Context, d: Doc) {
     }
     v.lineItems = JSON.stringify(lines);
     v.lines = readable(lines, c);
+    if (k === 'Minibar' || k === 'GuestCharge') await minibarMapping(tx, p, d);
   }
 }
-
 async function postControl(tx: Tx, p: string, c: Context, d: Doc, user: string, b: Command) {
   const v = d.data,
     k = d.kind,
@@ -1006,6 +1217,11 @@ async function postControl(tx: Tx, p: string, c: Context, d: Doc, user: string, 
   }
   d.state = 'Closed';
   v.approver = user;
+  if (supplyActions.includes(k)) return supply(tx, p, c, d, user);
+  if ((k === 'Minibar' || k === 'GuestCharge') && a === 'Approve') {
+    await minibarMapping(tx, p, d);
+    v.stockKey = 'stock-doc:' + b.request;
+  }
   if (Object.hasOwn(workflows27, k)) await controls27(tx, p, c, d, b);
   if (a === 'RequestRecount') {
     const bal = await shiftBalance(tx, p, d);
@@ -4270,6 +4486,12 @@ function visible(c: Context, d: Doc) {
   return (
     c.admin ||
     c.accounts ||
+    (supplyActions.includes(d.kind) &&
+      !!d.source &&
+      (!c.scope || c.scope.has(d.source)) &&
+      (c.roomRight('review', d.source) ||
+        (d.author === c.staffId &&
+          c.roomRight(d.kind === 'VoidMinibar' ? 'void' : 'issue', d.source)))) ||
     (c.stock &&
       ['CountZone', 'CaseFile'].includes(d.kind) &&
       d.data.member === c.staffId &&
@@ -5302,6 +5524,9 @@ export async function storeRead(
               'mailActor',
               'mailTarget',
               'statementRevision',
+              'stockKey',
+              'originalId',
+              ...(!costing ? ['unitMinor', 'costImpact'] : []),
               'folio',
               'parts',
               'components',
@@ -7381,7 +7606,7 @@ export async function storeRead(
     }
     const uses = await db.$queryRaw<
       { source: string; item: string; kind: string; ref: string; data: Values; day: string }[]
-    >`select source,item,kind,'ST-'||number ref,data,(updated at time zone ${c.property.timeZone})::date::text as day from store_documents where property_id=${p} and state='Closed' and kind in ('Loss','PurposeIssue','Issue','Urgent','GuestCharge','Refill') and updated>now()-interval '90 days' order by updated desc limit 2000`;
+    >`select source,item,kind,'ST-'||number ref,data,(updated at time zone ${c.property.timeZone})::date::text as day from store_documents where property_id=${p} and state='Closed' and kind in ('Loss','PurposeIssue','Issue','Urgent','GuestCharge','Refill','RoomIssue','RoomReturn','RoomDamage','VoidMinibar') and updated>now()-interval '90 days' order by updated desc limit 2000`;
     for (const h of uses) {
       row(
         h.kind === 'Loss'
@@ -7399,6 +7624,11 @@ export async function storeRead(
           h.data.qty,
           h.data.room,
           h.data.tag,
+          h.data.originalStock,
+          h.data.centre,
+          h.data.costImpact,
+          h.data.receipt,
+
           h.data.note || h.data.reason,
         ]
           .filter(Boolean)

@@ -3,6 +3,7 @@ import { guestPages, extras, guestLabels, type GuestPage } from '@hotelqr/contra
 import { ownerApi } from '../api.js';
 import './booking-inventory.css';
 const labels: Record<string, string> = {
+  mappings: 'Approved stock mappings',
   urgentAll:
     'Mark every repair handover urgent (safety, occupancy and booking conflicts are always urgent)',
   requirePartsReference: 'Require a stock or parts reference on completion',
@@ -142,6 +143,16 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
           Staff must record a pass or fault for every item. A fault returns the room to its assigned
           cleaner. Use the reason to describe the issue without guest details. Safety problems also
           require a maintenance block.
+        </p>
+      )}
+      {page === 'supplies' && (
+        <p>
+          Enter one mapping per line using SKU | stock location key | category | department cost
+          centre. Use shared for central stock or the stock location ID. Categories are Linen,
+          Amenity, Cleaning, Complimentary and Minibar. Use Stores to issue supplies or reference
+          the original ST number for returns, damage or a full minibar void. Publishing mappings
+          restricts minibar sales to listed Minibar stock. An empty list keeps existing minibar
+          rules and disables new room issues.
         </p>
       )}
       {page === 'maintenance' && (
@@ -361,7 +372,9 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
                 ? 'Permit marked copies with identity verification'
                 : labels[k]}
               {['idTypes', 'recipients', 'checklist'].includes(k) ? ' · separate with commas' : ''}
-              {typeof v === 'boolean' ? (
+              {k === 'mappings' ? (
+                <textarea rows={8} value={String(v)} onChange={(e) => change(k, e.target.value)} />
+              ) : typeof v === 'boolean' ? (
                 <input type="checkbox" checked={v} onChange={(e) => change(k, e.target.checked)} />
               ) : (
                 <input

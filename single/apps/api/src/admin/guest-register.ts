@@ -1,3 +1,4 @@
+import { supplyRows } from '../foundation/registration-gate.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import sharp from 'sharp';
@@ -123,6 +124,13 @@ export async function registerConfig(c: Ctx, page: GuestPage, x?: z.infer<typeof
   current(x.revision === revision);
   const result = policies[page].safeParse(x.value);
   requireThat(result.success, 'Check the approved rules, required values and effective date.');
+  if (page === 'supplies') {
+    const rows = supplyRows(policies.supplies.parse(result.data).mappings);
+    const [matches] = await tx.$queryRaw<
+      { n: number }[]
+    >`select count(*)::int n from jsonb_array_elements(${JSON.stringify(rows)}::jsonb) x where exists(select from stock_balances b join menu_items i on i.id=b."menuItemId" where b."propertyId"=${p} and i."propertyId"=${p} and i."stockTracked" and i.sku=x->>0 and b."locationKey"=x->>1)`;
+    requireThat(matches.n === rows.length, 'Check tracked hotel SKUs and stock location keys.');
+  }
   if (page === 'debtors') {
     const next = policies.debtors.parse(result.data);
     for (const company of next.profiles) {

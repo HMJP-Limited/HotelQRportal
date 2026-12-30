@@ -2032,3 +2032,108 @@ it('limits low stock to assigned tracked balances and honours reservations, mini
   await db.$executeRaw`insert into hotel_view_options(property_id,settings) values(${p},'{"alertStock":false}'::jsonb)`;
   expect(await read('property_admin')).toEqual([]);
 });
+it('reconciles room issues and restores only the last minibar unit on an independent void', async () => {
+  const { id: p } = await db.property.create({ data: { name: 'Inventory cycle' } });
+  async function operator(name: string) {
+    const u = await db.user.create({
+      data: { name, email: randomUUID() + '@example.invalid', propertyId: p },
+    });
+    return { ...u, propertyId: p, roles: [{ role: 'property_admin', propertyId: p }] };
+  }
+  const lead = await operator('Lead'),
+    other = await operator('Checker');
+  const submit = async (
+    user: typeof lead,
+    action: string,
+    values: Record<string, string>,
+    id?: string,
+    preview = false,
+  ) => {
+    const latest = id
+      ? (await storeRead(db, p, user, true)).records.find((r) => r.id === id)
+      : null;
+    return storeWrite(db, p, user, true, {
+      request: randomUUID(),
+      action,
+      id,
+      revision: latest?.revision,
+      values,
+      preview,
+    });
+  };
+  const source = 'shared',
+    note = 'Testing';
+  for (const sku of ['A1', 'B2'])
+    await submit(lead, 'Material', { sku, name: sku, unit: 'ml', cost: '1' });
+  const opening = { source, note, lines: 'A1,1,1,lot1\nB2,2,1,lot2' };
+  const approve = async (action: string, values: Record<string, string>) => {
+    const { id } = await submit(lead, action, values);
+    await expect(submit(lead, 'Approve', {}, id)).rejects.toMatchObject({ status: 403 });
+    await submit(other, 'Approve', {}, id);
+    return (await storeRead(db, p, lead, true)).records.find((r) => r.id === id)!.ref;
+  };
+  await approve('Intake', opening);
+  const room = await db.room.create({ data: { propertyId: p, number: '104' } });
+  const { id: stay } = await db.roomStay.create({
+    data: { roomId: room.id, guestNameDigest: 'private', folioRef: 'test' },
+  });
+  const mappings = 'A1|shared|Minibar|Bar\nB2|shared|Complimentary|Rooms';
+  await db.$executeRaw`insert into hotel_controls(property_id,id,kind,code,data,author) values(${p},${randomUUID()},'GuestPolicy','supplies',${JSON.stringify({ json: JSON.stringify({ mappings }) })}::jsonb,${lead.id})`;
+  const products = (await storeRead(db, p, lead, true)).products;
+  const issue = {
+    source,
+    item: products.find((x) => x.sku === 'B2')!.id,
+    qty: '2',
+    room: '104',
+    note,
+  };
+  await expect(
+    submit(lead, 'RoomIssue', { ...issue, item: products.find((x) => x.sku === 'A1')!.id }),
+  ).rejects.toThrow(/non-sale/);
+  const keeper = { ...other, roles: [{ role: 'stock_keeper', propertyId: p }] };
+  const reviewer = { ...keeper, grants: [{ propertyId: p, tasks: ['roomstock.review' as const] }] };
+  await expect(submit(keeper, 'RoomIssue', issue)).rejects.toMatchObject({ status: 403 });
+  const request = await submit(lead, 'RoomIssue', issue);
+  expect((await storeRead(db, p, keeper, false)).records.some((r) => r.id === request.id)).toBe(
+    false,
+  );
+  const record = (await storeRead(db, p, reviewer, false)).records.find(
+    (r) => r.id === request.id,
+  )!;
+  expect(record.actions.map((a) => a.action)).toContain('Approve');
+  await submit(reviewer, 'Approve', {}, request.id);
+  const originalStock = record.ref;
+  expect(
+    (await storeRead(db, p, reviewer, false)).records.find((r) => r.id === request.id)!.details,
+  ).not.toHaveProperty('unitMinor');
+
+  const ret = { source, originalStock, qty: '1', note };
+  await approve('RoomDamage', ret);
+  await approve('RoomReturn', ret);
+  await expect(submit(lead, 'RoomReturn', ret)).rejects.toThrow(/outstanding/);
+  const sale = { source, stay, lines: 'A1,1', total: '10', credit: 'mini-1', note };
+  await expect(submit(lead, 'GuestCharge', { ...sale, lines: 'B2,1' })).rejects.toThrow(
+    /minibar stock/,
+  );
+  const original = await approve('GuestCharge', sale);
+  await expect(approve('GuestCharge', { ...sale, credit: 'mini-2' })).rejects.toThrow(
+    /Insufficient/,
+  );
+  const lots = () =>
+    db.$queryRaw`select remaining from sku_lots where property_id=${p} order by lot`;
+  expect(await lots()).toEqual([{ remaining: 0 }, { remaining: 1 }]);
+  const undo = { source, originalStock: original, note };
+  const a = await submit(lead, 'VoidMinibar', undo),
+    b = await submit(lead, 'VoidMinibar', undo);
+  const results = await Promise.allSettled([a, b].map((x) => submit(other, 'Approve', {}, x.id)));
+  expect(results.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+  await expect(submit(lead, 'VoidMinibar', undo)).rejects.toThrow(/Already reversed/);
+  expect(await lots()).toEqual([{ remaining: 1 }, { remaining: 1 }]);
+  expect((await db.roomStay.findUniqueOrThrow({ where: { id: stay } })).stayCharges).toMatchObject({
+    other: 0,
+    revision: 2,
+  });
+  expect(await db.auditLog.count({ where: { propertyId: p, action: 'store.minibar.void' } })).toBe(
+    1,
+  );
+});

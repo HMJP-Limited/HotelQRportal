@@ -28,7 +28,14 @@ const checklist = z
   .max(16)
   .refine((items) => new Set(items.map((item) => item.toLowerCase())).size === items.length)
   .default([]);
+export function supplyRows(value: string) {
+  return value
+    .split(/\r?\n/)
+    .filter((x) => x.trim())
+    .map((x) => x.split('|').map((y) => y.trim()));
+}
 export const defaults = {
+  supplies: { mappings: '' },
   maintenance: {
     urgentAll: false,
     requirePartsReference: false,
@@ -95,6 +102,23 @@ export const defaults = {
   'authority-requests': { copies: false, recipients: [] as string[] },
 };
 export const policies = {
+  supplies: z.strictObject({
+    mappings: z
+      .string()
+      .trim()
+      .max(30000)
+      .refine((text) => {
+        const rows = supplyRows(text);
+        return (
+          rows.every(
+            (x) =>
+              x.length === 4 &&
+              x.every((y) => y.length > 0 && y.length <= 100) &&
+              ['Linen', 'Amenity', 'Cleaning', 'Complimentary', 'Minibar'].includes(x[2]),
+          ) && new Set(rows.map((x) => JSON.stringify(x.slice(0, 2)))).size === rows.length
+        );
+      }),
+  }),
   maintenance: z.strictObject({
     urgentAll: z.boolean(),
     requirePartsReference: z.boolean(),

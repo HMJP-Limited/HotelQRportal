@@ -124,6 +124,7 @@ const ref = z.string().regex(/^[A-Za-z][A-Za-z0-9_./-]{1,63}$/);
 export async function repair(c: Ctx, k: string, v: Data, id: string) {
   const { p, tx, who, today } = c,
     policy = rule(c, 'maintenance');
+  if (k === 'AssignException') return assignException(c, v, id);
   const opening = k === 'ReportRepair';
   const previous = opening ? undefined : lookup(c, 'RepairOrder', keyOf(v.repairTicket));
   if (!opening)
@@ -269,4 +270,99 @@ export async function repair(c: Ctx, k: string, v: Data, id: string) {
     eta: d.eta,
     revision: (previous?.revision ?? 0) + 1,
   };
+}
+
+// A later departure starts a new cycle. Passing inspection is not necessarily release.
+async function dailyExceptions(c: Ctx, day: string) {
+  const { tx, p, zone } = c;
+  const cycles = await tx.$queryRaw<
+    { room: string; number: string; version: number; minutes: number; open: boolean }[]
+  >`
+with periods as (select t.*,lead(version) over(partition by room order by version) next from room_turnovers t where property_id=${p}),
+releases as (select t.room,t.version,t.next,t.opened_at,min(e.created) released from periods t
+ left join hotel_evidence e on e.property_id=${p} and e.operation in ('Inspect','ReleaseRoom') and e.result->>'room'=t.room and e.result->>'after'='Released'
+ and e.created>=t.opened_at and (e.result->>'jobVersion')::int>t.version and (t.next is null or (e.result->>'jobVersion')::int<t.next)
+ group by t.room,t.version,t.next,t.opened_at)
+ select t.room,r.number,t.version,t.released is null as open,
+ floor(extract(epoch from (coalesce(t.released,statement_timestamp())-t.opened_at))/60)::int minutes
+ from releases t join rooms r on r.id=t.room and r."propertyId"=${p}
+ where (t.released at time zone ${zone})::date=${day}::date or (t.released is null and t.next is null and ${day}=${c.today})
+ order by r.number,t.version`;
+  const failed = await tx.$queryRaw<
+    { number: string; id: string }[]
+  >`select r.number,e.id from hotel_evidence e join rooms r on r.id=e.result->>'room' and r."propertyId"=e.property_id where e.property_id=${p} and e.operation='Inspect' and e.result->>'after'='Rework' and (e.created at time zone ${zone})::date=${day}::date order by e.created`;
+  const [now] = await tx.$queryRaw<
+    { local: string }[]
+  >`select to_char(statement_timestamp() at time zone ${zone},'YYYY-MM-DD HH24:MI') local`;
+  const overdue = c.controls.filter(
+    (x) => x.kind === 'RepairOrder' && x.data.stage !== 'Closed' && x.data.eta < now.local,
+  );
+  const released = cycles.filter((x) => !x.open),
+    pending = cycles.filter((x) => x.open);
+  const all = [
+    ...failed.map((x) => 'Failed inspection · ' + x.number + ' · ' + x.id),
+    ...overdue.map(
+      (x) => 'Overdue repair · ' + x.data.number + ' · ' + x.data.eta + ' · ' + x.code,
+    ),
+    ...pending.map((x) => 'Pending release · ' + x.number + ' · v' + x.version + ' · ' + x.room),
+  ];
+  const assigned = await tx.$queryRaw<
+    { item: string; name: string }[]
+  >`select e.request->'fields'->>'roomException' item,u.name from hotel_evidence e join users u on u.id=e.result->>'manager' where e.property_id=${p} and e.operation='AssignException' and e.result->>'day'=${c.today}`;
+  return {
+    available: day === c.today ? all.filter((x) => !assigned.some((a) => a.item === x)) : [],
+    summary: [
+      day +
+        ' · ' +
+        released.length +
+        ' releases · ' +
+        failed.length +
+        ' failed inspections · ' +
+        overdue.length +
+        ' overdue repairs now.',
+      ...cycles.map(
+        (x) =>
+          'Room ' +
+          x.number +
+          ' v' +
+          x.version +
+          ' · ' +
+          x.minutes +
+          ' min ' +
+          (x.open ? 'waiting' : 'departure to release'),
+      ),
+      ...all.map(
+        (item) =>
+          item.split(' · ').slice(0, -1).join(' · ') +
+          ' · ' +
+          (day === c.today
+            ? assigned.find((x) => x.item === item)?.name || 'Unassigned'
+            : 'Review'),
+      ),
+    ].join(' | '),
+  };
+}
+export async function exceptionForm(
+  c: Ctx,
+  visible: Record<string, { hint: string; fields: string }>,
+  choices: Record<string, string[]>,
+  day: string,
+) {
+  const form = visible.AssignException;
+  if (!form) return;
+  const report = await dailyExceptions(c, day);
+  visible.AssignException = { ...form, hint: report.summary + ' | ' + form.hint };
+  choices.roomException = report.available;
+}
+async function assignException(c: Ctx, v: Data, id: string) {
+  const { tx, p, who, today } = c;
+  current((await dailyExceptions(c, today)).available.includes(v.roomException));
+  requireThat(
+    people(c, 'manage').includes(v.dutyManager) && (await outlets(c)).includes(v.notifyOutlet),
+    'Select an authorised supervisor and active outlet.',
+  );
+  const manager = keyOf(v.dutyManager);
+  await tx.$executeRaw`insert into staff_desk_items(id,property_id,outlet_id,kind,author,assignee,title,note,urgent,status,ends)
+values(${id},${p},${keyOf(v.notifyOutlet)},'handover',${who},${manager},'Daily room exception',${v.roomException},true,'open',now()+interval '1 day')`;
+  return { manager, day: today };
 }

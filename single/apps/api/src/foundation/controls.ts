@@ -1,4 +1,4 @@
-import { repair, repairForms } from './repairs.js';
+import { repair, exceptionForm, repairForms } from './repairs.js';
 import { workRights } from './turnover.js';
 import { reviewDeparture } from './desk.js';
 import { allowPosting, checkoutRight } from '../foundation/checkout.js';
@@ -364,6 +364,7 @@ export async function read(c: Ctx, date?: string) {
     };
   }
   await repairForms(c, visible, fieldChoices);
+  await exceptionForm(c, visible, fieldChoices, day);
   const auditor = access.audit;
   const people = access.owner || access.hr || access.pay || access.admin || auditor;
   const staff = c.staff

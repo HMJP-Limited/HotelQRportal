@@ -114,10 +114,11 @@ describe('page permission coverage', () => {
       } else {
         expect(accessPages[page]).toBeTruthy();
         expect(canSee(user, page, 'A')).toBe(
-          !k.startsWith('correction.') && (!k.startsWith('reception.') || k === 'reception.view'),
+          !(k.startsWith('correction.') || k.startsWith('roomstock.')) &&
+            (!k.startsWith('reception.') || k === 'reception.view'),
         );
       }
-      if (k.startsWith('correction.'))
+      if (k.startsWith('correction.') || k.startsWith('roomstock.'))
         expect(
           canSee({ ...user, roles: [{ role: 'stock_keeper', propertyId: 'A' }] }, page, 'A'),
         ).toBe(true);

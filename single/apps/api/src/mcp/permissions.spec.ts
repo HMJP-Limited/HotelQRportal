@@ -113,7 +113,11 @@ describe('MCP permission boundaries', () => {
       k.startsWith('booking.') ||
       k.startsWith('pricing.') ||
       k === 'workspace.configure' ||
-      k.startsWith('correction.')
+      k.startsWith('correction.') ||
+      k.startsWith('repair.') ||
+      k === 'shifts.backdate' ||
+      k === 'shifts.create_missing' ||
+      k.startsWith('roomstock.')
     )
       expect(assigned).toEqual([]);
     else expect(assigned.length).toBeGreaterThan(0);

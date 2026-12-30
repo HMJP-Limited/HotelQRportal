@@ -715,3 +715,11 @@ form(
   'Enter the prepayment code, amount earned this period and unique release reference.',
   true,
 );
+form(
+  'AssignException',
+  'Daily release report and supervisor handover',
+  'Reservations',
+  'repairManage',
+  'roomException dutyManager notifyOutlet',
+  'Select today to assign each exception once. Review open handovers at the staff desk.',
+);

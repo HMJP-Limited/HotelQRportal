@@ -1,4 +1,5 @@
 export const guestPages = {
+  supplies:'Room supplies and minibar',
   maintenance:'Maintenance and repair controls',
   inspection:'Inspection and release',
   cleaning:'Cleaning assignments',
