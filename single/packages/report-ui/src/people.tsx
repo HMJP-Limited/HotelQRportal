@@ -172,10 +172,11 @@ function Input({ f, caption }: { f: Field; caption?: string }) {
 function Breakdown({ item }: { item: Item }) {
   const lines = item.lines;
   if (!lines) return null;
-  if (item.kind === 'CyclePay' || item.kind === 'SalesBonus')
+ if(item.kind==='TeamPool')return <table><caption>Incentive shares · NGN</caption><thead><tr><th>Staff</th><th>Weight</th><th>Amount</th></tr></thead><tbody>{lines.map(l=><tr key={l.number}><td>{l.number}</td><td>{l.details.weight}</td><td>{l.details.share}</td></tr>)}</tbody></table>
+  if (item.kind === 'ExitEstimate' || item.kind === 'StaffLetter' || item.kind === 'CyclePay' || item.kind === 'SalesBonus')
     return (
       <table>
-        <caption>{item.title} · NGN</caption>
+        <caption>{item.title}</caption>
         <tbody>
           {Object.entries(lines[0]!.details).map(([k, v]) => (
             <tr key={k}>
@@ -411,6 +412,7 @@ export function People({
 }) {
   const [showHelp, help] = useState(false);
   const url = '/api/v1/staff/hotel-controls/' + property + '/people';
+  const [sample,showSample]=useState<Record<string,string>>({});
   const [state, set] = useState<State>(),
     [selected, pick] = useState(''),
     [epoch, reload] = useState(0),
@@ -1354,9 +1356,10 @@ export function People({
             </div>
           )}
           {form && (
-            <form key={edit} autoComplete="off" onSubmit={(e) => submit(e, edit)}>
+            <form key={edit} onChange={e=>{if(['BadgeStyle','LetterDesign','StaffLetter'].includes(edit))showSample(Object.fromEntries(new FormData(e.currentTarget)) as Record<string,string>)}} autoComplete="off" onSubmit={(e) => submit(e, edit)}>
               <h2>{form.title}</h2>
               <p>{form.description}</p>
+ {['BadgeStyle','LetterDesign','StaffLetter'].includes(edit)&&<aside style={{border:'1px solid #c7d4df',borderTop:'6px solid '+(sample.accent==='Burgundy'?'#802443':sample.accent==='Navy'?'#122944':'#185848'),padding:18,maxWidth:edit==='BadgeStyle'?340:550,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}><small>Design preview</small><h3>{edit==='StaffLetter'?sample.letterType:sample.heading||'Human Resources'}</h3>{edit==='BadgeStyle'?<>Sample employee<br/>{sample.layout==='Department first'?'Restaurant · Supervisor':'Supervisor · Restaurant'}</>:edit==='StaffLetter'?sample.instructions:'Employment letter'}<hr/>{sample.reference}</aside>}
               <div className="pp-fields">
                 {form.fields.map((f) => (
                   <Input

@@ -1,11 +1,12 @@
+import { allocate, exceptions, staffingPlan } from './workforce-planning.js';
 import { quote } from './treasury-rehearsal.js';
 import { commission } from './commission.js';
 import { calculateCycle } from './period-pay.js';
 import { stationKey, checkProof } from './station-proof.js';
-import { centre, workforceTrends } from './centre.js';
+import { centre, workforceTrends, labourVariance } from './centre.js';
 import { insights } from './insights.js';
 import { operations } from './hospitality.js';
-import { rehearsal } from './treasury-rehearsal.js';
+import { rehearsal, outcomes } from './treasury-rehearsal.js';
 import { changes, estimate } from './payroll-lab.js';
 import { randomInt } from 'node:crypto';
 import QRCode from 'qrcode';
@@ -80,6 +81,9 @@ const gates: Data = {
   Balance: 'leave',
   Adjustment: 'benefits',
   Pool: 'servicePool',
+  TeamPool: 'servicePool',
+  HireLink: 'recruitment',
+  GoalCheck: 'training',
   Points: 'servicePool',
   Schedule: 'benefits',
   Loan: 'benefits',
@@ -119,6 +123,13 @@ function preview(rows: RecordRow[], period: string) {
     });
   }
   requireThat(lines.length, 'No eligible employees');
+  for (const pool of rows.filter((x) => x.kind === 'TeamPool' && x.fields.period === period)) {
+    const awards = (pool as RecordRow).lines ?? [];
+    requireThat(
+      awards.length && awards.every((a) => lines.some((l) => l.employee === a.employee)),
+      'Incentive recipient missing from payroll',
+    );
+  }
   for (const pool of rows.filter((x) => x.kind === 'Pool' && x.fields.period === period)) {
     const credits = rows.filter(
       (x) =>
@@ -273,10 +284,15 @@ export async function workforce(
     StationKey: 'Station',
     KioskEvent: 'Station',
     SalesBonus: 'Hospitality',
+    TeamPool: 'Hospitality',
+    LabourPlan: 'Executive intelligence',
     Personnel: 'Personnel files',
     CandidateStage: 'Personnel files',
     StaffLetter: 'Personnel files',
     BadgeStyle: 'Personnel files',
+    HireLink: 'Personnel files',
+    LetterDesign: 'Personnel files',
+    ExitStep: 'Personnel files',
     ContactRecord: 'Personnel files',
     LifeEvent: 'Personnel files',
     Revalidation: 'Personnel files',
@@ -320,7 +336,12 @@ export async function workforce(
     if (['Time', 'Leave', 'Duty', 'Cover'].includes(k))
       return teamScope(r.fields) || (!!me && me.id === r.fields.employee);
     if (k === 'Policy' || k === 'Grade' || k === 'Calendar') return admin || hr || pay || review;
-    if (k === 'CyclePay' || k === 'SalesBonus') return pay || review;
+    if (
+      ['LabourPlan', 'TeamPool', 'CyclePay', 'CycleReceipt', 'ExitEstimate', 'SalesBonus'].includes(
+        k,
+      )
+    )
+      return pay || review;
     if (k === 'Run' || k === 'Supplement') return pay || review;
     if (
       [
@@ -349,6 +370,7 @@ export async function workforce(
   };
   const canReview = (r: RecordRow) => {
     if (r.author === who || r.decision || !canSee(r)) return false;
+    if (r.kind === 'TeamPool' && me && r.lines?.some((l) => l.employee === me.id)) return false;
     const v = r.fields;
     if (
       (v.employee === me?.id && me) ||
@@ -356,7 +378,12 @@ export async function workforce(
       mine.some((a) => a.assignment === v.assignment)
     )
       return false;
-    if (r.kind === 'CyclePay' || r.kind === 'SalesBonus') return review;
+    if (
+      ['LabourPlan', 'TeamPool', 'CyclePay', 'CycleReceipt', 'ExitEstimate', 'SalesBonus'].includes(
+        r.kind,
+      )
+    )
+      return review;
     if (r.kind === 'FilingStage') return review;
     if (r.kind === 'Rehearsal') return review;
     if (settlementKinds.includes(r.kind)) return review && !treasury;
@@ -390,7 +417,7 @@ export async function workforce(
     const person = employees.find((x) => x.id === letter?.fields.employee);
     permit(hr && tools?.documents === 'Enabled' && enabled('Personnel files') && letter && person);
     await audit('Letter ' + letter.id);
-    return { content: await staffLetterPDF(person, letter) };
+    return { content: await staffLetterPDF(person, letter, letter.lines?.[0]?.details) };
   }
   if (input?.kind === 'CardSheet') {
     permit(hr && enabled('Personnel files') && tools?.documents === 'Enabled');
@@ -1123,6 +1150,18 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (hr && policy?.timekeeping === 'Enabled' && enabled('Roster planner'))
+      sheets.push({
+        area: 'Roster',
+        title: 'Staffing gaps · candidates by lowest monthly minutes',
+        rows: staffingPlan(rows, hotel.today),
+      });
+    if (hr && policy?.timekeeping === 'Enabled' && enabled('Roster planner'))
+      sheets.push({
+        area: 'Attendance',
+        title: 'Roster exceptions · completed days only',
+        rows: exceptions(rows, hotel.today),
+      });
     if (enabled('Executive intelligence') && (owner || grant('workforceInsights'))) {
       const scopeIds = user.roles
         .filter((r) => !r.outletId && r.role === 'group_admin')
@@ -1174,7 +1213,10 @@ export async function workforce(
       enabled('Executive intelligence') &&
       (admin || has('director') || pay || review || has('accountant'))
     )
-      sheets.push(...workforceTrends(rows, reconciled, hotel.today));
+      sheets.push(
+        labourVariance(rows, reconciled),
+        ...workforceTrends(rows, reconciled, hotel.today),
+      );
     if (desk || admin) {
       const windows = await tx.$queryRaw<
         Data[]
@@ -1331,6 +1373,12 @@ export async function workforce(
         ['StaffAppraisal'],
         ['period', 'appraisalResult', 'goal', 'deadline'],
       );
+      expose(
+        'My separation checklist',
+        ['ExitStep'],
+        ['handoverStep', 'milestoneStatus', 'owner', 'deadline', 'reference'],
+      );
+      expose('My goal progress', ['GoalCheck'], ['period', 'goal', 'percent', 'deadline']);
       expose('My verified bank record', ['Bank'], ['bank', 'lastFour', 'verifiedThrough']);
       expose('My documents and renewals', ['Document'], ['documentType', 'verifiedThrough']);
       if (policy?.statements === 'Enabled')
@@ -1390,6 +1438,28 @@ export async function workforce(
       }
     }
 
+    if (desk && enabled('Treasury rehearsal')) {
+      const latest = rows.find((r) => r.kind === 'Rehearsal');
+      if (latest)
+        sheets.push({
+          area: 'Settlement',
+          title: 'Scenario comparison · latest approved simulation only',
+          rows: outcomes.map((scenario) => {
+            const events = dryRun({ ...latest.fields, scenario });
+            const sum = (key: 'debited' | 'reserved') =>
+              money(events.reduce((n, x) => n + amount(x[key]), 0));
+            return {
+              gateway: latest.fields.gateway,
+              reference: latest.fields.reference,
+              scenario,
+              debited: sum('debited'),
+              reserved: sum('reserved'),
+              actions: String(events.filter((x) => x.action !== 'No action').length),
+              result: events.find((x) => x.result !== 'No payment')?.result ?? 'No payment',
+            };
+          }),
+        });
+    }
     if (hr && enabled('Hospitality')) sheets.push(...operations(rows, hotel.today));
     if (desk)
       sheets.push({
@@ -1401,6 +1471,24 @@ export async function workforce(
           .flatMap((r) => dryRun(r.fields)),
       });
     if ((pay || review) && tools?.exports === 'Enabled') {
+      sheets.push({
+        area: 'Compliance',
+        title: 'Statutory evidence audit trail',
+        rows: rows
+          .filter((r) =>
+            ['Filing', 'Remittance', 'Statement', 'PortalReceipt', 'FilingStage'].includes(r.kind),
+          )
+          .map((r) => ({
+            entry: forms[r.kind].title,
+            reference: r.fields.reference ?? r.id,
+            period:
+              rows.find((t) => t.id === (r.fields.run || r.fields.calendar))?.fields.period ?? '—',
+            day: r.fields.day ?? '—',
+            submitted: name(r.author),
+            checked: name(r.reviewer),
+            outcome: r.fields.response ?? r.fields.stage ?? 'Approved',
+          })),
+      });
       const monthly = reconciled.flatMap((run) =>
         position(run, rows).liabilities.map((l) => ({ period: run.fields.period, ...l })),
       );
@@ -2692,6 +2780,36 @@ export async function workforce(
       employees.some((x) => x.id === v.employee),
       'Unknown employee',
     );
+  if (k === 'HireLink') {
+    unique('candidateCode');
+    unique('employee');
+    requireThat(
+      rows.some(
+        (x) =>
+          x.kind === 'CandidateStage' &&
+          x.fields.candidateCode === v.candidateCode &&
+          x.fields.hiringStage === 'Hired',
+      ),
+      'Complete hiring first',
+    );
+  }
+  if (k === 'LetterDesign') {
+    unique('reference');
+    requireThat(v.heading.length <= 42, 'Heading exceeds 42 characters');
+  }
+  if (k === 'ExitStep' || k === 'GoalCheck') {
+    unique('reference');
+    if (k === 'GoalCheck')
+      requireThat(
+        rows.some(
+          (r) =>
+            r.kind === 'StaffAppraisal' &&
+            r.fields.employee === v.employee &&
+            r.fields.period === v.period,
+        ),
+        'Approve appraisal first',
+      );
+  }
   if (k === 'StationKey') stationKey(v);
   if (k === 'KioskEvent') {
     const person = employees.find((x) => x.fields.login === (target?.author ?? who));
@@ -3317,6 +3435,47 @@ export async function workforce(
     );
   }
   let lines: Snapshot[] | undefined;
+  if (k === 'StaffLetter') {
+    const style = rows.find((x) => x.kind === 'LetterDesign');
+    if (style)
+      lines = [
+        {
+          employee: v.employee,
+          number: employees.find((x) => x.id === v.employee)!.fields.number,
+          details: { heading: style.fields.heading, accent: style.fields.accent },
+        },
+      ];
+    if (deciding)
+      requireThat(
+        JSON.stringify(lines) === JSON.stringify(target!.lines),
+        'Stationery changed. Prepare a new letter',
+      );
+  }
+  if (k === 'LabourPlan') {
+    unique('reference');
+    requireThat(
+      Number.isInteger(+v.units) && hotel.currency === 'NGN',
+      'Enter whole occupied room nights in NGN hotel',
+    );
+  }
+  if (k === 'TeamPool') {
+    permit(policy?.preview === 'Enabled' && hotel.currency === 'NGN');
+    unique('period', 'outlet', 'incentive');
+    unique('reference');
+    requireThat(
+      v.period < hotel.today.slice(0, 7) &&
+        !reconciled.some((x) => x.fields.period === v.period) &&
+        amount(v.amount) > 0,
+      'Choose an open completed month and positive amount',
+    );
+    lines = allocate(rows, v, amount(v.amount));
+    requireThat(lines.length, 'No approved shifts');
+    if (deciding)
+      requireThat(
+        JSON.stringify(lines) === JSON.stringify(target!.lines),
+        'Attendance changed. Recalculate',
+      );
+  }
   if (k === 'SalesBonus') {
     permit(
       enabled('Hospitality') &&
@@ -3343,6 +3502,50 @@ export async function workforce(
       );
   }
 
+  if (k === 'CycleReceipt' || k === 'ExitEstimate') {
+    permit(policy?.preview === 'Enabled' && hotel.currency === 'NGN');
+    unique('reference');
+    if (k === 'CycleReceipt') {
+      unique('cycleReference');
+      const periodPay = rows.find(
+        (x) =>
+          x.kind === 'CyclePay' &&
+          x.fields.reference === v.cycleReference &&
+          x.fields.employee === v.employee,
+      )?.lines?.[0]?.details;
+      requireThat(
+        periodPay &&
+          periodPay.period === v.period &&
+          v.day <= hotel.today &&
+          v.day >= periodPay.end &&
+          amount(v.value) > 0 &&
+          amount(periodPay.net) === amount(v.value) &&
+          !reconciled.some((x) => x.fields.period === v.period),
+        'Check cycle, month, payment date, paid net and reconciliation lock',
+      );
+    } else {
+      unique('employee', 'period');
+      requireThat(
+        rows.some(
+          (x) =>
+            x.kind === 'Exit' &&
+            x.fields.employee === v.employee &&
+            x.fields.day.startsWith(v.period),
+        ),
+        'Select the approved exit month',
+      );
+      const leave = Number((BigInt(amount(v.hourlyRate)) * BigInt(amount(v.units)) + 50n) / 100n);
+      const due = leave + amount(v.amount) - amount(v.otherDeductions);
+      requireThat(Number.isSafeInteger(due) && due >= 0, 'Check final earnings and deductions');
+      lines = [
+        {
+          employee: v.employee,
+          number: employees.find((x) => x.id === v.employee)!.fields.number,
+          details: { leaveValue: (leave / 100).toFixed(2), net: (due / 100).toFixed(2) },
+        },
+      ];
+    }
+  }
   if (k === 'CyclePay') {
     permit(policy?.preview === 'Enabled' && hotel.currency === 'NGN');
     unique('reference');

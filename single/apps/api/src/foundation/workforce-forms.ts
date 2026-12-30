@@ -1454,3 +1454,95 @@ form(
   'Record fixed fee per transfer, percentage charge and available funds for rehearsal. Estimates only. No automatic redirection of uncertain payments.',
 );
 choices.duty.push('workforceInsights', 'recruitmentDesk', 'welfareDesk');
+form(
+  'HireLink',
+  'Onboarding handoff',
+  'People',
+  'hr',
+  'candidateCode employee owner deadline reference',
+  'Connect a hired application to its employee record and assign onboarding responsibility.',
+);
+form(
+  'LetterDesign',
+  'Letter stationery',
+  'People',
+  'hr',
+  'heading accent reference',
+  'Set the heading and colour for future employment letters. Existing letters retain their original design.',
+);
+form(
+  'CycleReceipt',
+  'Period payment reconciliation',
+  'Payroll',
+  'pay',
+  'employee period cycleReference value day reference',
+  'Match a confirmed bank payment to the approved period pay reference. Approval credits the net amount once against the monthly payroll. Do not also enter an advance.',
+);
+form(
+  'ExitEstimate',
+  'Final settlement worksheet',
+  'Payroll',
+  'pay',
+  'employee period hourlyRate units amount otherDeductions reference',
+  'Hourly rate × unused leave hours, plus confirmed outstanding earnings and less authorised deductions. This worksheet requires independent review before a separate settlement.',
+);
+choices.distribution = ['Equal shares', 'Worked minutes', 'Distinct days'];
+choices.incentive = [
+  'Service charge',
+  'Cash tips',
+  'Electronic tips',
+  'Split-order commission',
+  'Sales target',
+  'Attendance',
+  'Night duty',
+  'Holiday',
+  'Overtime',
+];
+form(
+  'TeamPool',
+  'Distribute outlet incentives',
+  'Payroll',
+  'pay',
+  'outlet period incentive distribution amount reference',
+  'Enter one verified net pool per outlet, category and month. Include only amounts still due. Approved worked shifts determine eligibility. Do not also assign these funds through points, premiums or manual bonuses.',
+);
+choices.milestoneStatus = ['Assigned', 'In progress', 'Completed', 'Waived'];
+choices.handoverStep = [
+  'Notice',
+  'Handover',
+  'Property returned',
+  'Access review',
+  'Exit interview',
+  'Final settlement review',
+];
+form(
+  'ExitStep',
+  'Separation checklist',
+  'People',
+  'hr',
+  'employee handoverStep milestoneStatus owner deadline reference',
+  'Visible to the employee after review. A checklist entry never revokes access or pays a balance.',
+);
+form(
+  'GoalCheck',
+  'Appraisal follow-up',
+  'People',
+  'hr',
+  'employee period goal percent deadline reference',
+  'Record progress on the approved appraisal. Employees see the latest approved progress and deadline.',
+);
+choices.requestType.push(
+  'Hearing reschedule',
+  'Decision appeal',
+  'Exit clearance query',
+  'Exit interview request',
+  'Development support',
+);
+form(
+  'LabourPlan',
+  'Labour budget and revenue',
+  'Payroll',
+  'pay',
+  'period budget value units reference',
+  'Hotel-wide monthly labour budget, recorded revenue in Value and occupied room nights in Units. Zero means no occupancy denominator. Requires independent approval.',
+);

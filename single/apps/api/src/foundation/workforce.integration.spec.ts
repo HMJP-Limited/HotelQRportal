@@ -387,6 +387,7 @@ it('separates employee records, approvals, previews, provider totals and self-se
     ['publishing', 3],
     [handbook, 13],
     ['staff-self-service', 3],
+    ['operations-192', 14],
     ['operations-182', 13],
     ['operations-172', 16],
     ['operations-162', 5],
@@ -603,6 +604,62 @@ it('separates employee records, approvals, previews, provider totals and self-se
   };
   await submit(pay, reviewer, 'CyclePay', cyclePay);
   await expect(create(pay, 'CyclePay', { ...cyclePay, reference: 'overlap' })).rejects.toThrow();
+  const receipt192 = {
+    employee,
+    period,
+    cycleReference: 'pay123',
+    value: '12000',
+    day: '2026-01-31',
+    reference: 'paid123',
+  };
+  await expect(create(pay, 'CycleReceipt', receipt192)).rejects.toThrow();
+  const cycle192 = await submit(admin, manager, 'Cycle', {
+    ...cycle,
+    code: 'B1',
+    period: '2026-04',
+    start: '2026-04-01',
+    end: '2026-04-30',
+    day: '2026-04-30',
+    deadline: '2026-04-27',
+    reference: 'April cycle',
+  });
+  await submit(pay, reviewer, 'CyclePay', {
+    ...cyclePay,
+    cycleId: cycle192,
+    reference: 'April pay',
+  });
+  const credit192 = {
+    ...receipt192,
+    period: '2026-04',
+    cycleReference: 'April pay',
+    day: '2026-04-30',
+  };
+  await expect(create(pay, 'CycleReceipt', { ...credit192, value: '13000' })).rejects.toThrow();
+  await submit(pay, reviewer, 'CycleReceipt', credit192);
+  await expect(
+    create(pay, 'CycleReceipt', { ...credit192, reference: 'duplicate' }),
+  ).rejects.toThrow();
+  await submit(pay, reviewer, 'LabourPlan', {
+    period,
+    budget: '200000',
+    value: '1000000',
+    units: '31',
+    reference: 'budget192',
+  });
+  await expect(
+    create(worker, 'LabourPlan', {
+      period,
+      budget: '1',
+      value: '2',
+      units: '3',
+      reference: 'blocked192',
+    }),
+  ).rejects.toThrow();
+  await submit(a, b, 'LetterDesign', {
+    heading: 'Example hotel',
+    accent: 'Navy',
+    reference: 'Stationery1',
+  });
   const signedLetter = await submit(a, b, 'StaffLetter', {
     employee,
     letterType: 'Confirmation',
@@ -638,6 +695,22 @@ it('separates employee records, approvals, previews, provider totals and self-se
     goal: 'Attendance',
     deadline: '2027-01-01',
     reference: 'goals1',
+  });
+  await submit(a, b, 'GoalCheck', {
+    employee,
+    period,
+    goal: 'Attendance',
+    percent: '80',
+    deadline: '2027-01-01',
+    reference: 'progress1',
+  });
+  await submit(a, b, 'ExitStep', {
+    employee,
+    handoverStep: 'Notice',
+    milestoneStatus: 'Assigned',
+    owner: 'HR',
+    deadline: '2027-01-01',
+    reference: 'exit192',
   });
   await submit(admin, manager, 'RouteQuote', {
     gateway: 'Paystack',

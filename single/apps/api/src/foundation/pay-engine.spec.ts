@@ -274,3 +274,14 @@ it('honours recurring instruction stop month, work rates and payroll arithmetic 
     expect(+slip.net + +slip.deductions).toBeCloseTo(+slip.gross, 2);
   }
 });
+
+it('credits confirmed period net once and leaves the monthly gross unchanged', () => {
+  const base = preview();
+  const changed = preview([
+    entry('CycleReceipt', { employee, period: '2026-04', value: '12000' }),
+    entry('CycleReceipt', { employee, period: '2026-03', value: '9000' }),
+  ]);
+  expect(changed.gross).toBe(base.gross);
+  expect(+base.net - +changed.net).toBe(12000);
+  expect(changed.paidPeriods).toBe('12000.00');
+});
