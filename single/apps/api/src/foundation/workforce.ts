@@ -1,3 +1,4 @@
+import {stationKey,checkProof} from './station-proof.js'
 import { centre, workforceTrends } from './centre.js';
 import { insights } from './insights.js';
 import { operations } from './hospitality.js';
@@ -277,7 +278,7 @@ export async function workforce(
     Object.hasOwn(forms, k) &&
     rights[forms[k].duty] &&
     (!settlementKinds.includes(k) || desk) &&
-    (k !== 'Rehearsal' || desk) &&
+    (k!=='KioskEvent'||(clockAllowed&&enabled('Station'))) && (k !== 'Rehearsal' || desk) &&
     (k !== 'ApplyLeave' || (!!me && policy?.leave === 'Enabled')) &&
     (k !== 'Supplement' || (tools?.offCycle === 'Enabled' && policy?.preview === 'Enabled')) &&
     (!['Document', 'FilingImage'].includes(k) || tools?.documents === 'Enabled') &&
@@ -296,7 +297,7 @@ export async function workforce(
     if (k === 'Departure') return hr || admin;
     if (k === 'Tools') return admin;
     if (k === 'Document') return hr;
-    if (k === 'Request') return hr || r.author === who;
+    if(k==='KioskEvent')return hr||r.author===who; if (k === 'Request') return hr || r.author === who;
     if (['Time', 'Leave', 'Duty', 'Cover'].includes(k))
       return teamScope(r.fields) || (!!me && me.id === r.fields.employee);
     if (k === 'Policy' || k === 'Grade' || k === 'Calendar') return admin || hr || pay || review;
@@ -340,7 +341,7 @@ export async function workforce(
     if (settlementKinds.includes(r.kind)) return review && !treasury;
     if (['Exchange', 'Receipt'].includes(r.kind)) return review && !treasury;
     if (r.kind === 'Departure') return admin;
-    if (r.kind === 'Request') return hr;
+    if(r.kind==='KioskEvent')return hr; if (r.kind === 'Request') return hr;
     if (
       [
         'Liquidity',
@@ -1773,7 +1774,7 @@ export async function workforce(
       personal: rights.self ? personal() : [],
       clock:
         clockAllowed || current
-          ? { arrival: current?.arrival, outlet: current?.outlet, reference: current?.reference }
+          ? { kiosk: clockAllowed&&enabled('Station')?me?.id:undefined, arrival: current?.arrival, outlet: current?.outlet, reference: current?.reference }
           : undefined,
       documents:
         me && rights.self && tools?.documents === 'Enabled' && enabled('My workspace')
@@ -1848,7 +1849,7 @@ export async function workforce(
             })
             .sort((a, b) => a.date.localeCompare(b.date))
         : undefined,
-      forms: Object.keys(forms)
+      forms: Object.keys(forms).filter(k=>k!=='KioskEvent')
         .filter(allowed)
         .map((k) => ({
           kind: k,
@@ -2569,6 +2570,14 @@ export async function workforce(
       employees.some((x) => x.id === v.employee),
       'Unknown employee',
     );
+  if(k==='StationKey')stationKey(v)
+ if(k==='KioskEvent'){
+ const person=employees.find(x=>x.fields.login===(target?.author??who))
+ const station=rows.find(x=>x.kind==='StationKey'&&x.fields.stationKey===v.stationKey)
+ permit(person&&station&&enabled('Station')&&tools?.clock==='Enabled'&&policy?.timekeeping==='Enabled')
+ requireThat(v.reference===(target?.id??input.id),'Invalid reference')
+ checkProof(station.fields,v,person.id)
+ }
   if(k==='Letter'||k==='CandidateStage'||k==='BadgeStyle')unique('reference')
  if(k==='BadgeStyle')requireThat(v.heading.length<=28,'Use a short card heading')
  if(k==='CandidateStage'){

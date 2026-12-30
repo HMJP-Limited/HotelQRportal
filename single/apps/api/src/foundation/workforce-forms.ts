@@ -1344,3 +1344,5 @@ Object.assign(choices,{hiringStage:['Applied','Shortlisted','Interviewed','Offer
 form('CandidateStage','Applicant pipeline','People','hr','candidateCode position hiringStage day reference','Use a private applicant code and the file reference. Record each decision separately.')
 form('Letter','Employment letters','People','hr','employee letterType day instructions reference','Enter the approved wording. After review, download the letter for signature.')
 form('BadgeStyle','ID card design','People','hr','heading accent layout reference','Choose the heading, colour and field order for single and batch ID cards.')
+form('StationKey','Register attendance kiosk','QR Admin','admin','outlet stationKey latitude longitude radius activation reference','Paste the public key from the signed-in device. Enter coordinates in decimal degrees and a radius in metres. Pause a key to prevent new submissions.')
+form('KioskEvent','Kiosk evidence','Attendance','self','stationKey captured direction latitude longitude accuracy reference proof','Check identity and location before adding confirmed hours to Worked shifts. This evidence does not release pay.')
