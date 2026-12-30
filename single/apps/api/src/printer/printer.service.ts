@@ -1,3 +1,4 @@
+import { timedBill, orderClock } from '../finance/bill-balance.js';
 import { outletRules } from './profiles.js';
 import { printRule } from '@hotelqr/contracts';
 import { internalOrderSignatures } from '../order/receipt-pdf.js';
@@ -78,6 +79,9 @@ interface TicketInput {
   outletName: string;
   destination: string;
   placedAt: Date;
+  paidAt?: Date | null;
+  postedAt?: Date | null;
+  clockState?: string;
   notes: string | null;
   items: {
     quantity: number;
@@ -105,6 +109,7 @@ export class PrinterService {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
       include: {
+        ...timedBill,
         outlet: true,
         property: { select: { allergensEnabled: true, timeZone: true, receiptPrintPaper: true } },
         room: true,
@@ -215,6 +220,7 @@ export class PrinterService {
               ? `Table ${order.table.label}`
               : 'Counter / guest pickup',
           placedAt: order.placedAt,
+          ...(order.payments ? orderClock(order) : {}),
           notes: order.notes,
           items: lines.map((item) => {
             const snapshot = object(item.menuItemSnapshot);
@@ -410,6 +416,12 @@ export class PrinterService {
 
 export function renderEscPosTicket(ticket: TicketInput) {
   const { style } = ticket;
+  const short = (at: Date) =>
+    new Intl.DateTimeFormat('en-GB', {
+      timeZone: ticket.zone ?? 'UTC',
+      dateStyle: 'short',
+      timeStyle: 'medium',
+    }).format(at);
   const columns = (style?.paper ?? ticket.paper) === '58mm' ? 32 : 42;
   const lines = [
     ticket.department
@@ -421,13 +433,15 @@ export function renderEscPosTicket(ticket: TicketInput) {
     `ORDER #${ticket.number}`,
     ...(ticket.dailyNumber ? [`Record ID: ${ticket.dailyNumber}`] : []),
     ticket.destination,
-    ticket.zone
-      ? new Intl.DateTimeFormat('en-GB', {
-          timeZone: ticket.zone,
-          dateStyle: 'medium',
-          timeStyle: 'short',
-        }).format(ticket.placedAt)
-      : ticket.placedAt.toISOString(),
+    'Order time: ' + short(ticket.placedAt),
+    'Paid time: ' +
+      (ticket.paidAt
+        ? short(ticket.paidAt)
+        : ticket.postedAt
+          ? 'Room posting'
+          : (ticket.clockState ?? 'Unavailable')),
+    ...(ticket.clockState === 'Partial' ? ['Partial payment'] : []),
+    ...(ticket.postedAt ? ['Room post: ' + short(ticket.postedAt)] : []),
     'QTY  ' +
       ticket.items.reduce((n, i) => n + i.quantity, 0) +
       '   /   ' +

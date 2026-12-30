@@ -95,6 +95,9 @@ export type Report = {
   }[];
   till?: { name: string; opening: number; expected: number; counted: number | null };
   bills: {
+    paidAt?: string | null;
+    postedAt?: string | null;
+    clockState?: string;
     breakfast?: boolean;
     orderedBy?: string | null;
     orderedById?: string | null;
@@ -156,6 +159,18 @@ function billLabels(b: Report['bills'][number]) {
     .filter(Boolean)
     .join(' · ')
     .toUpperCase();
+}
+function paymentStamp(
+  b: { paidAt?: string | null; postedAt?: string | null; clockState?: string },
+  zone: string,
+) {
+  return b.paidAt
+    ? (b.clockState === 'Partial' ? 'Partial · ' : '') + stamp(b.paidAt, zone)
+    : b.postedAt
+      ? 'Room posting · ' + stamp(b.postedAt, zone)
+      : b.clockState === 'Paid'
+        ? 'Unavailable'
+        : (b.clockState ?? 'Unavailable');
 }
 export function stamp(s: string, zone: string) {
   return new Date(s).toLocaleString('en-GB', {
@@ -306,6 +321,7 @@ export async function sheet(r: Report, extra: (string | number)[][] = []) {
       'Local time',
       'Status',
       'Net sale',
+      'Paid time',
       'Record ID',
       'Labels',
       'Executive value',
@@ -316,6 +332,7 @@ export async function sheet(r: Report, extra: (string | number)[][] = []) {
       stamp(b.at, r.zone),
       b.status,
       isExecutive(b) ? 0 : b.amount / 100,
+      paymentStamp(b, r.zone),
       b.dailyNumber ?? '',
       billLabels(b),
       isExecutive(b) ? b.amount / 100 : 0,
@@ -1260,7 +1277,13 @@ export async function documentPdf(
         unpaid.map((b) => ({
           dailyNumber: b.dailyNumber,
           label: b.number + ' · ' + b.destination,
-          extra: [billLabels(b), b.outlet, stamp(b.at, r.zone), methods[b.method ?? ''] ?? b.method]
+          extra: [
+            billLabels(b),
+            b.outlet,
+            'Order time ' + stamp(b.at, r.zone),
+            'Paid time ' + paymentStamp(b, r.zone),
+            methods[b.method ?? ''] ?? b.method,
+          ]
             .filter(Boolean)
             .join(' · '),
           amount: b.due!,
@@ -1281,7 +1304,8 @@ export async function documentPdf(
               ? ' · ' + b.outlet
               : ''),
           extra: [
-            stamp(b.at, r.zone),
+            'Order time ' + stamp(b.at, r.zone),
+            'Paid time ' + paymentStamp(b, r.zone),
             b.status.replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase()),
             billLabels(b),
           ]

@@ -1,3 +1,4 @@
+import { OrderTimes } from './order-times';
 import { RepeatAlert } from './repeat-alert.js';
 import { PaidReversals } from './paid-reversals.js';
 import { OrderSearchHints } from './assisted-orders/order-label-search.js';
@@ -557,7 +558,7 @@ function Register({
                               Record ID <b>{order.dailyNumber}</b>
                             </span>
                           )}
-                          <time dateTime={order.placedAt}>{orderTime(order, data.timeZone)}</time>
+                          <OrderTimes order={order} zone={data.timeZone} />
                         </span>
                       </span>
                       <span className="register-order-state">
@@ -629,17 +630,6 @@ function Register({
       )}
     </>
   );
-}
-
-function orderTime(order: Order, timeZone: string) {
-  return new Intl.DateTimeFormat('en-GB', {
-    timeZone,
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(order.placedAt));
 }
 
 function paymentName(order: Order) {
@@ -718,7 +708,7 @@ function OrderDetails({
         </div>
         <div>
           <h2>#{order.number}</h2>
-          <time dateTime={order.placedAt}>{orderTime(order, timeZone)}</time>
+          <OrderTimes order={order} zone={timeZone} />
         </div>
         <OrderStatus status={order.status} />
       </header>

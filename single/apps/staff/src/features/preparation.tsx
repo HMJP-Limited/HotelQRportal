@@ -1,3 +1,4 @@
+import { OrderTimes } from '../features/order-times';
 import { elapsed } from './shared-bill.js';
 import { canSee } from '../lib/portal-policy.js';
 import { currentUser } from '../lib/auth.js';
@@ -43,6 +44,9 @@ export type Ticket = {
   revision: number;
   location: string;
   placedAt: string;
+  paidAt?: string | null;
+  clockState?: string;
+  postedAt?: string | null;
   lines: { qty: number; options: string[]; notes: string; name: string; allergens: string[] }[];
 };
 const next: Record<string, string> = { waiting: 'accept', accepted: 'prepare', preparing: 'ready' };
@@ -63,6 +67,12 @@ async function printTicket(t: Ticket, operator: string, repeat: boolean, auto: b
       badge: t.change + ' / v' + t.revision,
       copy: repeat,
       at: t.placedAt,
+      paidAt: t.paidAt,
+      paymentStatus: t.postedAt
+        ? 'Room posting'
+        : t.clockState === 'Paid'
+          ? 'Unavailable'
+          : t.clockState,
       destination: t.location,
       notices: [
         'From ' + t.origin,
@@ -545,15 +555,7 @@ export function Preparation({
                         </b>
                       )}
                     </span>
-                    <time dateTime={t.placedAt}>
-                      {new Date(t.placedAt).toLocaleString('en-GB', {
-                        timeZone: 'Africa/Lagos',
-                        day: 'numeric',
-                        month: 'short',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </time>
+                    <OrderTimes order={t} zone="Africa/Lagos" />
                   </div>
                   {t.issue && <p className="ticket-alert">{t.issue}</p>}
                   {!day && t.late && (

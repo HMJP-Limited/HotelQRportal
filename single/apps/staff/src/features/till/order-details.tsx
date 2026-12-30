@@ -1,3 +1,4 @@
+import { OrderTimes } from '../order-times';
 import { ModifiedOrderLabel, OrderChangeHistory } from '../assisted-orders/order-change-history.js';
 import { useQuery } from '@tanstack/react-query';
 import { ListTree, X } from 'lucide-react';
@@ -10,6 +11,9 @@ import './order-views.css';
 export type OrderDetail = {
   by: string;
   placedAt: string;
+  paidAt?: string | null;
+  postedAt?: string | null;
+  clockState?: string;
   zone: string;
   total: number;
   items: { quantity: number; name: string; amount: number }[];
@@ -31,7 +35,7 @@ export function PaymentOrderDetails({ bill, detail }: { bill: BillDetail; detail
   return (
     <div className="till-order-details">
       <p>
-        {detail.by} · {new Date(detail.placedAt).toLocaleString('en-GB', { timeZone: detail.zone })}
+        {detail.by} · <OrderTimes order={detail} zone={detail.zone} />
       </p>
       <OrderSavingsLabels bill={bill} />
       <ModifiedOrderLabel modified={bill.modified} />

@@ -1,8 +1,9 @@
+import { timedBill, orderClock } from '../finance/bill-balance.js';
 import { syncFullVoid } from '../support/completed-void.js';
 import { financials, activeLine } from '../finance/order-financials.js';
 import { modifiedOrders } from '../order/order-change-history.js';
 import { discountLabelCredits, orderDiscountLabels } from '../order/discount-labels.js';
-import { billPaymentState, billPayments } from '../finance/bill-balance.js';
+import { billPaymentState } from '../finance/bill-balance.js';
 import { authorize, reloadActor, scopedRoles } from './transaction-policy.js';
 import { settleOrderStock } from '../catalog/catalog-inventory.js';
 import {
@@ -462,7 +463,7 @@ export class ManagerService {
         },
         include: {
           outlet: { select: { id: true, nameI18n: true, leadTimeMinutes: true } },
-          ...billPayments,
+          ...timedBill,
           managerActions: discountLabelCredits,
           room: { select: { number: true } },
           table: { select: { label: true } },
@@ -533,6 +534,14 @@ export class ManagerService {
               ...flagged.get(order.id),
               modified: modified.has(order.id),
               ...orderDiscountLabels({ ...order, managerActions }),
+              ...orderClock({
+                ...order,
+                cashPayouts,
+                cashCollections,
+                payments,
+                managerActions,
+                pmsPostings,
+              }),
               paymentState: billPaymentState({
                 ...order,
                 cashPayouts,

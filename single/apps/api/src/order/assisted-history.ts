@@ -1,3 +1,4 @@
+import { timedBill, orderClock } from '../finance/bill-balance.js';
 import { creditWindow } from '../order/shift-credit.js';
 import { financials, displayAmounts } from '../finance/order-financials.js';
 import { mayInspectChanges, modifiedOrders, orderChanges } from './order-change-history.js';
@@ -378,7 +379,7 @@ async function readOrders(
           taxMinor: true,
           tipMinor: true,
           totalMinor: true,
-          ...billPayments,
+          ...timedBill,
           managerActions: discountLabelCredits,
           table: { select: { label: true } },
           room: { select: { number: true } },
@@ -472,6 +473,7 @@ async function readOrders(
             : null,
         dueMinor,
         ...orderDiscountLabels({ ...row, items: scopedItems }, !!share),
+        ...orderClock(row),
         paymentState: share?.voided
           ? null
           : share && billPaymentState(row) && row.paymentMethod !== 'owner_internal'

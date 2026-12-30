@@ -131,6 +131,7 @@ export function canSee(
         '/balance-ranking',
         '/sales-ranking',
         '/shift-reports',
+        '/staff-shifts',
         '/god-view',
         '/transactions',
         '/tax-compliance',
@@ -233,7 +234,14 @@ export function canSee(
   if (
     path === '/staff-shifts' &&
     roles.some((r) =>
-      ['supervisor', 'hotel_manager', 'manager', 'property_admin', 'group_admin'].includes(r.role),
+      [
+        'accountant',
+        'supervisor',
+        'hotel_manager',
+        'manager',
+        'property_admin',
+        'group_admin',
+      ].includes(r.role),
     )
   )
     return true;
@@ -435,11 +443,17 @@ export function groupActions(
   if (path === '/greetings')
     return greetingRights(who, 'reference-property').map((t) => STAFF_TASKS[t][1]);
   if (path === '/staff-shifts')
-    return lead || role === 'hotel_manager' || role === 'supervisor'
+    return lead ||
+      role === 'hotel_manager' ||
+      role === 'supervisor' ||
+      role === 'accountant' ||
+      role === 'director'
       ? [
           'Review shifts and transactions',
           'Print staff summaries',
-          ...(role === 'supervisor' ? [] : ['Extend shifts and decide requests']),
+          ...(role === 'supervisor' || role === 'accountant' || role === 'director'
+            ? []
+            : ['Extend shifts and decide requests']),
         ]
       : [];
   if (path === '/shift-reports')
@@ -547,7 +561,7 @@ export function groupActions(
   if (path === '/credentials')
     return owner ? ['Manage encrypted credentials with additional verification'] : [];
   if (path === '/duty-stock')
-    return lead || role === 'supervisor' || role === 'accountant'
+    return lead || role === 'supervisor' || role === 'accountant' || role === 'director'
       ? ['Review outlet stock and authorised changes']
       : role === 'cashier' || role === 'stock_keeper'
         ? ['Count stock at the start and end of your shift']

@@ -1,3 +1,4 @@
+import { OrderTimes } from './order-times';
 import { SplitReminder } from './split-hub.js';
 import { matchesOrderLabel } from './assisted-orders/order-label-search.js';
 import { canSee } from '../lib/portal-policy.js';
@@ -1068,8 +1069,10 @@ function OrderDetails({
           <dd>{stageName(order.status)}</dd>
           {order.placedAt && (
             <>
-              <dt>Placed</dt>
-              <dd>{new Date(order.placedAt).toLocaleString()}</dd>
+              <dt>Times</dt>
+              <dd>
+                <OrderTimes order={order} />
+              </dd>
             </>
           )}
           {order.placementNote && (

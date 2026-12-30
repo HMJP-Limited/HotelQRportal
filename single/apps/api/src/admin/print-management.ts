@@ -1,3 +1,4 @@
+import { timedBill, orderClock } from '../finance/bill-balance.js';
 import { OutletRulesSchema } from '@hotelqr/contracts';
 import { outletRules } from '../printer/profiles.js';
 import { issuePdf } from '../printer/snapshot.js';
@@ -564,6 +565,7 @@ export async function renderRecord(
         status: { notIn: ['cancelled', 'voided', 'expired', 'cart_pending'] },
       },
       include: {
+        ...timedBill,
         outlet: true,
         room: true,
         table: true,
@@ -573,6 +575,7 @@ export async function renderRecord(
     if (!o) throw new NotFoundException();
     site = o.outletId;
     title = o.number;
+    const clock = orderClock(o);
     internal = o.paymentMethod === 'owner_internal';
     if (o.dailyNumber) rows.push(['Record ID: ' + o.dailyNumber, undefined, 'heading']);
     rows.push(
@@ -585,7 +588,17 @@ export async function renderRecord(
             ? 'Table ' + o.table.label.replace(/^table\s+/i, '')
             : 'Pickup',
       ],
-      ['Ordered', stamp(o.placedAt, head.zone) ?? ''],
+      ['Order time', stamp(o.placedAt, head.zone) ?? 'Unavailable'],
+      [
+        'Paid time',
+        clock.paidAt
+          ? (clock.clockState === 'Partial' ? 'Partial · ' : '') + stamp(clock.paidAt, head.zone)
+          : clock.postedAt
+            ? 'Room posting'
+            : clock.clockState === 'Paid'
+              ? 'Unavailable'
+              : clock.clockState,
+      ],
       ['Items', 'Qty', 'heading'],
     );
     for (const item of o.items) {

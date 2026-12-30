@@ -1,3 +1,4 @@
+import { timedBill, ticketClock } from '../finance/bill-balance.js';
 import { NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { OperationsBoard, OperationsQuery } from '@hotelqr/contracts';
@@ -122,6 +123,7 @@ export async function collectOperationsBoard(
       number: true,
       outletId: true,
       status: true,
+      ...timedBill,
       placedAt: true,
       releaseAt: true,
       scheduledFor: true,
@@ -181,8 +183,10 @@ export async function collectOperationsBoard(
     pageSize,
     pageCount,
     filters: { ...query, page },
-    orders: rows.map(({ _count, ...o }) => ({
+    orders: rows.map(ticketClock).map(({ _count, ...o }) => ({
       ...o,
+      paidAt: o.paidAt?.toISOString() ?? null,
+      postedAt: o.postedAt?.toISOString() ?? null,
       placedAt: o.placedAt.toISOString(),
       scheduledFor: o.scheduledFor?.toISOString() ?? null,
       releaseAt: o.releaseAt?.toISOString() ?? null,

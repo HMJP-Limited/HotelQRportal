@@ -1,3 +1,4 @@
+import { OrderTimes } from '../order-times';
 import { matchesOrderLabel } from '../assisted-orders/order-label-search.js';
 import { canSee, task } from '../../lib/portal-policy.js';
 import { useEffect, useRef, useState } from 'react';
@@ -1418,8 +1419,10 @@ export function ManagerPage() {
                 <dd>{money(activeOrder.totalMinor, activeOrder.currency)}</dd>
                 <dt>Payment</dt>
                 <dd>{human(activeOrder.paymentMethod)}</dd>
-                <dt>Placed</dt>
-                <dd>{stamp(activeOrder.placedAt, meta.data?.timeZone)}</dd>
+                <dt>Times</dt>
+                <dd>
+                  <OrderTimes order={activeOrder} zone={meta.data?.timeZone} />
+                </dd>
                 <dt>Elapsed at snapshot</dt>
                 <dd>{duration(activeOrder.ageSeconds)}</dd>
               </dl>

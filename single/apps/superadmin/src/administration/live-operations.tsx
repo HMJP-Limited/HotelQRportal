@@ -459,7 +459,8 @@ export function LiveOperationsPage({
                   <div className="ops-order-number">
                     <strong>#{order.number}</strong>
                     <small>{name(order.outlet.nameI18n)}</small>
-                    <small>{date(order.placedAt)}</small>
+                    <small>Order time · {date(order.placedAt)}</small>
+                    <small>Paid time · {paidTime(order, date)}</small>
                   </div>
                   <div className="ops-destination">
                     <span className="ops-mobile-label">Destination</span>
@@ -722,8 +723,10 @@ export function LiveOperationsPage({
                 </dd>
               </div>
               <div>
-                <dt>Placed</dt>
+                <dt>Order time</dt>
                 <dd>{date(selectedOrder.placedAt)}</dd>
+                <dt>Paid time</dt>
+                <dd>{paidTime(selectedOrder, date)}</dd>
               </div>
               <div>
                 <dt>Payment method</dt>
@@ -775,7 +778,8 @@ export function LiveOperationsPage({
             <ol className="ops-detail-timeline">
               {(
                 [
-                  ['Placed', selectedOrder.placedAt],
+                  ['Order time', selectedOrder.placedAt],
+                  ['Paid time', selectedOrder.paidAt ?? null],
                   [
                     selectedOrder.sla === 'scheduled'
                       ? 'Scheduled release'
@@ -807,4 +811,17 @@ export function LiveOperationsPage({
       )}
     </div>
   );
+}
+
+function paidTime(
+  order: { paidAt?: string | null; postedAt?: string | null; clockState?: string },
+  date: (value: string) => string,
+) {
+  return order.paidAt
+    ? (order.clockState === 'Partial' ? 'Partial · ' : '') + date(order.paidAt)
+    : order.postedAt
+      ? 'Room posting · ' + date(order.postedAt)
+      : order.clockState === 'Paid'
+        ? 'Unavailable'
+        : (order.clockState ?? 'Unavailable');
 }

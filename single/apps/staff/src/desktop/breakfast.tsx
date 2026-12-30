@@ -1,3 +1,4 @@
+import { OrderTimes } from '../features/order-times';
 import { BreakfastAnalytics } from './breakfast-analytics.js';
 import { cashierAccess } from '@hotelqr/contracts';
 import { serviceReasons } from './service-reasons.js';
@@ -150,6 +151,7 @@ export type Board = {
   bills: (import('../features/assisted-orders/reassign.js').Assignment & {
     id: string;
     number: string;
+    placedAt?: string;
     dailyNumber?: string;
     outletId?: string;
     ownDelivery: boolean;
@@ -1403,6 +1405,7 @@ export function Breakfast({
                           <div className="bf-bill-heading">
                             <div>
                               <strong>{b.number}</strong>
+                              <OrderTimes order={b} />
                               <small>
                                 {methodName(b.method)}
                                 {b.dailyNumber && ' · Record ID ' + b.dailyNumber}

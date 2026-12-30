@@ -1,3 +1,4 @@
+import { OrderTimes } from '../order-times';
 import { printMerged, type MergedDocument } from './merged-document.js';
 import { Banknote, Merge } from 'lucide-react';
 import { SplitLabel } from './split-label.js';
@@ -11,6 +12,7 @@ import './bulk-payments.css';
 import '../assisted-orders/bulk-order-actions.css';
 
 type Bill = {
+  placedAt?: string;
   outletId?: string;
   split?: boolean;
   breakfast?: boolean;
@@ -114,6 +116,7 @@ export function BulkPayments({
     totalMinor: total,
     method: shiftId ? 'cash_on_delivery' : chosen[0]?.method || '',
     lines: chosen.map((b) => ({
+      placedAt: b.placedAt,
       number: b.number,
       amountMinor: b.dueMinor,
       outlet: outletName(b),
@@ -486,6 +489,7 @@ export function BulkPayments({
                             <strong>
                               {merge && outlets && outletName(b) + ' · '}#{b.number}{' '}
                               <SplitLabel bill={b} />
+                              {b.placedAt && <OrderTimes order={b} />}
                               {b.dailyNumber && (
                                 <>
                                   <br />

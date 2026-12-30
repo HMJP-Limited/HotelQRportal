@@ -27,7 +27,7 @@ type Shift = {
   outlet: string;
   extensions: Extension[];
 };
-type Queue = { today: string; zone: string; now: string; rows: Shift[] };
+type Queue = { policy: Policy; today: string; zone: string; now: string; rows: Shift[] };
 
 export function ShiftDutyAdmin({ plan, today }: { plan: string; today: string }) {
   const path = plan.replace(/shift-plan$/, 'shift-duty');
@@ -73,6 +73,14 @@ export function ShiftDutyAdmin({ plan, today }: { plan: string; today: string })
           <RefreshCw size={15} aria-hidden /> Refresh
         </button>
       </div>
+      {data?.policy && (
+        <CorrectionPolicy
+          key={data.policy.revision}
+          value={data.policy}
+          path={path}
+          refresh={() => void q.refetch()}
+        />
+      )}
       <div className="hq-roster-grid">
         <label>
           Shift date
@@ -392,5 +400,78 @@ function ShiftActivity({
         </details>
       )}
     </article>
+  );
+}
+const correctionRoles = ['accountant', 'hotel_manager', 'director', 'property_admin'] as const;
+type Policy = { revision: number; backdate: string[]; missing: string[] };
+function CorrectionPolicy({
+  value,
+  path,
+  refresh,
+}: {
+  value: Policy;
+  path: string;
+  refresh: () => void;
+}) {
+  const [draft, edit] = useState(value);
+  const save = useMutation({
+    mutationFn: () =>
+      ownerApi(path + '/policy/roles', { method: 'PUT', body: JSON.stringify(draft) }),
+    onSuccess: refresh,
+  });
+  return (
+    <details className="qr-correction-policy">
+      <summary>Staff portal · Shift correction permissions</summary>
+      <p>
+        Choose default access for each role. Super Admin retains both controls. Additional
+        permissions can be granted separately in staff access groups. Outlet restrictions still
+        apply.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Role</th>
+            <th>Backdate Shift</th>
+            <th>Create Missing Shift</th>
+          </tr>
+        </thead>
+        <tbody>
+          {correctionRoles.map((role) => (
+            <tr key={role}>
+              <th scope="row">
+                {role === 'hotel_manager' ? 'Manager / Hotel Manager' : role.replaceAll('_', ' ')}
+              </th>
+              {(['backdate', 'missing'] as const).map((k) => (
+                <td key={k}>
+                  <input
+                    type="checkbox"
+                    aria-label={role + ' ' + k}
+                    checked={draft[k].includes(role)}
+                    disabled={save.isPending}
+                    onChange={(e) =>
+                      edit({
+                        ...draft,
+                        [k]: e.target.checked
+                          ? [...draft[k], role]
+                          : draft[k].filter((x) => x !== role),
+                      })
+                    }
+                  />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <button
+        type="button"
+        className="ops-button is-primary"
+        disabled={save.isPending || JSON.stringify(value) === JSON.stringify(draft)}
+        onClick={() => save.mutate()}
+      >
+        Save shift permissions
+      </button>
+      {save.error && <p role="alert">{save.error.message}</p>}
+    </details>
   );
 }

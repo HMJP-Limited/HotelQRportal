@@ -1,3 +1,4 @@
+import { permitted, candidates, policy } from './shift-correction.js';
 import { limitedManager, gmStaffRoles } from '../auth/team-scope.js';
 import {
   BadRequestException,
@@ -34,14 +35,22 @@ function access(actor: Actor, propertyId: string, write = false) {
     .filter(
       (r) =>
         r.propertyId === propertyId &&
-        [...supervisor, 'hotel_manager', ...(write ? [] : ['supervisor'])].includes(r.role),
+        [
+          ...supervisor,
+          'hotel_manager',
+          ...(write ? [] : ['supervisor', 'accountant', 'director']),
+        ].includes(r.role),
     )
     .map((r) => r.outletId);
   for (const g of actor.grants ?? []) {
     if (
       g.propertyId === propertyId &&
       (g.tasks.includes('shifts.manage') ||
-        (!write && (g.tasks.includes('shifts.review') || g.tasks.includes('shifts.end'))))
+        (!write &&
+          (g.tasks.includes('shifts.backdate') ||
+            g.tasks.includes('shifts.create_missing') ||
+            g.tasks.includes('shifts.review') ||
+            g.tasks.includes('shifts.end'))))
     )
       ids.push(g.outletId ?? undefined);
   }
@@ -54,10 +63,11 @@ async function roster(tx: Tx, p: string, a: Actor, where: Prisma.StaffShiftWhere
   if (
     a.lockedStation ||
     (!read.all && !read.ids.length) ||
-    a.roles.some((r) => r.role === 'director') ||
+    (a.roles.some((r) => r.role === 'director') && a.roles.some((r) => r.role !== 'director')) ||
     !(await tx.user.count({ where: { id: a.id, status: 'active' } }))
   )
     throw new ForbiddenException();
+  const rules = await policy(tx, p);
   const shifts = await tx.staffShift.findMany({
     where: {
       ...where,
@@ -133,8 +143,9 @@ async function roster(tx: Tx, p: string, a: Actor, where: Prisma.StaffShiftWhere
       {
         ...shift,
         staff: user.name,
-        canManage: eligible && covers(write),
-        canEnd: eligible && endAllowed,
+        canManage: eligible && !a.roles.some((r) => r.role === 'director') && covers(write),
+        canBackdate: eligible && permitted(a, p, 'shifts.backdate', targets, rules),
+        canEnd: eligible && !a.roles.some((r) => r.role === 'director') && endAllowed,
         extension: extensions[0] ?? null,
         siteIds: s.outletId
           ? [s.outletId]
@@ -285,6 +296,7 @@ export async function shiftBoard(
         now,
         page,
         pages,
+        candidates: await candidates(tx, p, a),
         count: matches.length,
         rows,
         stats: {

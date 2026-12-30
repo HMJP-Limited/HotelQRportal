@@ -1,3 +1,4 @@
+import { OrderTimes } from '../order-times';
 import { team } from './departments.js';
 import { ArrowUpRight, Check, Clock3, MapPin, ShieldAlert, Truck, UserRound } from 'lucide-react';
 import {
@@ -58,6 +59,7 @@ export function DeliveryCard({
       </div>
       <div className="delivery-reference">
         <strong>#{ticket.number}</strong>
+        <OrderTimes order={ticket} />
         <span>{ticket.items.reduce((count, i) => count + i.quantity, 0)} items</span>
       </div>
       <p className={`runner-ownership${mine ? ' is-mine' : ''}`}>

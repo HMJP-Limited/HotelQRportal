@@ -67,6 +67,8 @@ export type Local = {
   copy?: boolean;
   destination?: string;
   at?: Date | string;
+  paidAt?: Date | string | null;
+  paymentStatus?: string;
   staff?: string;
   currency?: CurrencyCode;
   totals?: PrintableReceipt['order']['totalsMinor'];
@@ -147,6 +149,8 @@ export async function renderLocal(
       destination: input.destination,
       staffName: input.staff ?? operator,
       placedAt: input.at,
+      localPaymentAt: input.paidAt ?? undefined,
+      localPaymentStatus: input.paymentStatus,
       reprint: input.copy,
       items: items.map((i, index) => ({
         id: String(index),

@@ -1,0 +1,31 @@
+span.order-times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-block: 4px;
+  white-space: normal;
+  text-align: left;
+}
+span.order-times > span {
+  background: #e8efff;
+  color: #193c82;
+  border-radius: 5px;
+  padding: 3px 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+span.order-times > span[data-paid='true'] {
+  background: #dff6ed;
+  color: #07553e;
+}
+span.order-times > span[data-paid='false'] {
+  background: #fff2da;
+  color: #804608;
+}
+span.order-times time {
+  display: inline;
+  color: inherit;
+  font: inherit;
+}

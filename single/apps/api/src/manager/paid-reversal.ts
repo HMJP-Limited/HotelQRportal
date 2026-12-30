@@ -73,23 +73,45 @@ export async function reversalList(db: PrismaClient, a: StaffUserData, p: string
   >`
  select r.*,u.name,o."nameI18n"->>'en' outlet,v.name "reviewedBy" from paid_order_reversals r join users u on u.id=r.requester join outlets o on o.id=r.outlet_id left join users v on v.id=r.reviewer
  where r.property_id=${p} and r.outlet_id=any(${ids}::text[]) and (r.state='pending' or r.decided_at>=now()-interval '30 days') order by (r.state='pending') desc,r.requested_at desc`;
-  return rows
-    .filter((r) => r.requester === a.id || can(r.outlet_id, 'orders.reverse_approve'))
-    .map((r) => ({
-      id: r.id,
-      staff: r.name,
-      reviewedBy: r.reviewedBy,
-      decision: r.decision,
-      at: r.requested_at,
-      outlet: r.outlet,
-      state: r.state,
-      reason: r.reason,
-      evidence: r.evidence,
-      order: r.snapshot.order,
-      replacement: r.snapshot.replacement,
-      canDecide:
-        r.state === 'pending' && r.requester !== a.id && can(r.outlet_id, 'orders.reverse_approve'),
-    }));
+  const visible = rows.filter(
+    (r) => r.requester === a.id || can(r.outlet_id, 'orders.reverse_approve'),
+  );
+  const times = new Map(
+    (
+      await db.payment.findMany({
+        where: {
+          id: {
+            in: visible.flatMap((r) =>
+              r.snapshot.replacement
+                ? [r.snapshot.order.payment, r.snapshot.replacement.payment]
+                : [r.snapshot.order.payment],
+            ),
+          },
+          order: { propertyId: p },
+        },
+        select: { id: true, paidAt: true, capturedAt: true, provider: true, createdAt: true },
+      })
+    ).map((t) => [
+      t.id,
+      t.paidAt ?? t.capturedAt ?? (t.provider === 'hotel_manual' ? t.createdAt : null),
+    ]),
+  );
+  const withTime = (b: Snapshot['order']) => ({ ...b, paidAt: times.get(b.payment) ?? null });
+  return visible.map((r) => ({
+    id: r.id,
+    staff: r.name,
+    reviewedBy: r.reviewedBy,
+    decision: r.decision,
+    at: r.requested_at,
+    outlet: r.outlet,
+    state: r.state,
+    reason: r.reason,
+    evidence: r.evidence,
+    order: withTime(r.snapshot.order),
+    replacement: r.snapshot.replacement && withTime(r.snapshot.replacement),
+    canDecide:
+      r.state === 'pending' && r.requester !== a.id && can(r.outlet_id, 'orders.reverse_approve'),
+  }));
 }
 const conflict = () =>
   new ConflictException(

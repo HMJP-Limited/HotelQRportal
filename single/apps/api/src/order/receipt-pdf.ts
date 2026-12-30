@@ -72,6 +72,8 @@ export interface ReceiptPrintContext {
   hotel?: { address?: string; phone?: string; email?: string; website?: string; logo?: Uint8Array };
   supplyDate?: Date | string;
   placedAt?: Date | string;
+  localPaymentAt?: Date | string;
+  localPaymentStatus?: string;
   printedAt?: Date | string;
   timeZone?: string;
   outlet?: string;
@@ -250,7 +252,7 @@ export function customerPayments(context: ReceiptPrintContext) {
         reference: p.customerReference,
         sender: p.sender,
         transferReference: p.transferReference,
-        time: stamp(p.paidAt ?? undefined, context.timeZone ?? 'UTC'),
+        time: stamp(p.paidAt ?? p.capturedAt ?? undefined, context.timeZone ?? 'UTC'),
         tendered: change > 0n ? tendered.toString() : null,
         change: change > 0n ? change.toString() : null,
       };
@@ -696,9 +698,13 @@ async function renderReceipt(
   const paid = customerPayments(context);
   const latest = [
     ...(context.payments ?? [])
-      .filter((p) => hasRecordedPayment(p.status) && BigInt(p.amountMinor) > 0n)
-      .map((p) => p.paidAt),
-    context.postedAt,
+      .filter(
+        (p) =>
+          p.currency === receipt.order.currency &&
+          hasRecordedPayment(p.status) &&
+          BigInt(p.amountMinor) > 0n,
+      )
+      .map((p) => p.paidAt ?? p.capturedAt),
   ]
     .filter((v): v is Date => !!v)
     .sort((a, b) => +b - +a)[0];
@@ -715,12 +721,8 @@ async function renderReceipt(
   type Detail = [string, string | null | undefined];
   const details: Detail[] = [
     ['Outlet', location],
-    [
-      kind === 'vat' ? 'Supply date' : 'Ordered',
-      !latest || kind === 'digital' || kind === 'vat' || ticket || internal
-        ? stamp(kind === 'vat' ? (context.supplyDate ?? context.placedAt) : context.placedAt, zone)
-        : null,
-    ],
+    ['Order time', stamp(context.placedAt, zone) ?? 'Unavailable'],
+    ['Supply date', kind === 'vat' ? stamp(context.supplyDate ?? context.placedAt, zone) : null],
     [
       'Staff',
       style?.staff !== false && (!ticket || style?.staff)
@@ -729,8 +731,21 @@ async function renderReceipt(
     ],
     [
       'Payment time',
-      !ticket && !(kind === 'digital' && paid.length > 1) ? stamp(latest, zone) : null,
+      context.local
+        ? context.localPaymentAt
+          ? stamp(context.localPaymentAt, zone)
+          : (context.localPaymentStatus ?? 'Unavailable')
+        : latest
+          ? stamp(latest, zone)
+          : context.postedAt
+            ? 'Room posting'
+            : ownerMeal
+              ? 'Executive'
+              : paid.length
+                ? 'Unavailable'
+                : 'Not paid',
     ],
+    ['Posted to room', stamp(context.postedAt, zone)],
     [
       'Scheduled',
       ticket && receipt.order.scheduledFor ? stamp(receipt.order.scheduledFor, zone) : null,

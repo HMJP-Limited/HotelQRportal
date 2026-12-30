@@ -1,3 +1,4 @@
+import { policy as correctionPolicy } from '../manager/shift-correction.js';
 import { greetingRights } from '@hotelqr/contracts';
 import { takesOrders } from '@hotelqr/contracts';
 import { ForbiddenException } from '@nestjs/common';
@@ -124,6 +125,24 @@ export async function personalAccess(db: DB, actor: Actor) {
           undefined,
           r.outletId ?? undefined,
         );
+    const defaults = await correctionPolicy(db, p);
+    for (const r of roles) {
+      if (r.role === 'accountant' || r.role === 'director')
+        add(
+          'Staff shifts',
+          STAFF_TASKS['shifts.review'][1],
+          false,
+          undefined,
+          r.outletId ?? undefined,
+        );
+      for (const [key, task] of [
+        ['backdate', 'shifts.backdate'],
+        ['missing', 'shifts.create_missing'],
+      ] as const) {
+        if (r.role === 'group_admin' || defaults[key].some((x) => x === r.role))
+          add('Staff shifts', STAFF_TASKS[task][1], false, undefined, r.outletId ?? undefined);
+      }
+    }
     const { roles: reportRoles, config } = await reportingRoles(db, actor, p);
     const fullTax = reportRoles.some((r) => !r.outletId && permits(r.role, config, 'tax'));
     for (const r of reportRoles) {

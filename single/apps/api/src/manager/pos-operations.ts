@@ -1,3 +1,4 @@
+import { timedBill, orderClock } from '../finance/bill-balance.js';
 import { printRule } from '@hotelqr/contracts';
 import { outletRules } from '../printer/profiles.js';
 import { code, slipReference } from '../payment/terminal-evidence.js';
@@ -558,6 +559,22 @@ export async function prepBoard(
  t.archived_at is null and (o.status in ('placed','accepted','preparing','ready') or (o.status in ('cancelled','voided','expired') and t.updated>now()-interval '8 hours'))
  else (o."placedAt" at time zone 'UTC' at time zone (select "timeZone" from properties where id=o."propertyId"))::date=${day || null}::date end)
  order by t.updated asc`;
+  const clocks = new Map(
+    (rows.length
+      ? await tx.order.findMany({
+          where: { propertyId: p, id: { in: [...new Set(rows.map((t) => t.order_id))] } },
+          select: {
+            id: true,
+            ...timedBill,
+            currency: true,
+            totalMinor: true,
+            paymentMethod: true,
+            status: true,
+          },
+        })
+      : []
+    ).map((o) => [o.id, orderClock(o)]),
+  );
   const rowsPrint = rows.length ? await profiles(tx, p) : [];
   const print = automatic(rowsPrint);
   const tickets = rows.flatMap((t) => {
@@ -625,6 +642,7 @@ export async function prepBoard(
     return [
       {
         ...publicTicket,
+        ...clocks.get(t.order_id),
         level,
         late: level >= 2,
         managedPrint: !!assigned,

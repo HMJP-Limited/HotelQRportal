@@ -79,7 +79,7 @@ it.each(STAFF_ACCESS_GROUPS)(
         }
       } else await expect(team.list(actor, propertyId)).rejects.toMatchObject({ status: 403 });
       const board = shiftBoard(db, propertyId, actor, { page: 1 });
-      if (lead || role === 'supervisor')
+      if (lead || role === 'supervisor' || role === 'accountant' || role === 'director')
         await expect(board).resolves.toMatchObject({
           day: expect.any(String),
           rows: expect.any(Array),

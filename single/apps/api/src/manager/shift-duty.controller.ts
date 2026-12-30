@@ -1,3 +1,11 @@
+import { staffAssignment } from '@hotelqr/contracts';
+import {
+  correctionInput,
+  previewChange,
+  candidates,
+  policy,
+  rolePolicy,
+} from './shift-correction.js';
 import { createHash } from 'node:crypto';
 import { reloadActor } from './transaction-policy.js';
 import { closingSnapshot } from '../reports/shift-reports.js';
@@ -194,7 +202,7 @@ async function plannedDuty(
     .map((r) => r.role);
   const assigned = await latestDuty(db, propertyId, actor.id, now);
   if (
-    assigned?.origin === 'roster' &&
+    (assigned?.origin === 'roster' || assigned?.origin === 'correction') &&
     assigned.status === 'scheduled' &&
     assigned.endsAt > now &&
     cashierProperties(actor).includes(propertyId)
@@ -240,7 +248,7 @@ async function plannedDuty(
 async function transaction<T>(db: PrismaClient, fn: (tx: Tx) => Promise<T>) {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await db.$transaction(fn, { isolationLevel: 'Serializable' });
+      return await db.$transaction(fn, { isolationLevel: 'Serializable', timeout: 30000 });
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError)) throw error;
       if (error.code === 'P2034' && attempt < 2) continue;
@@ -357,8 +365,145 @@ export class ShiftDutyController {
       });
   }
 
+  @Put('admin/properties/:propertyId/shift-duty/policy/roles')
+  async policyUpdate(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() a: Actor,
+    @Body(new ZodValidationPipe(rolePolicy)) b: z.infer<typeof rolePolicy>,
+    @Headers('x-step-up-token') token?: string,
+  ) {
+    this.admin(a, p, token, true);
+    return transaction(this.db, async (tx) => {
+      allow(await reloadActor(tx, a.id), p, true);
+      const before = await policy(tx, p);
+      if (before.revision !== b.revision)
+        throw new ConflictException('Settings changed. Refresh first.');
+      const { revision, ...settings } = b;
+      await tx.$executeRaw`insert into shift_correction_policy(property_id,revision,settings) values(${p},${revision + 1},${JSON.stringify(settings)}::jsonb) on conflict(property_id) do update set revision=excluded.revision,settings=excluded.settings`;
+      await audit(tx, a, p, p, 'correction_policy', before, {
+        ...settings,
+        revision: revision + 1,
+      });
+      return { saved: true };
+    });
+  }
+
+  @Post('staff/oversight/:propertyId/staff-shifts/corrections/review')
+  @AllowTask('shifts.backdate', 'shifts.create_missing')
+  @Header('Cache-Control', 'private, no-store')
+  async correct(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() a: Actor,
+    @Body(new ZodValidationPipe(correctionInput)) b: z.infer<typeof correctionInput>,
+    @Headers('x-step-up-token') token?: string,
+  ) {
+    allow(a, p);
+    if (b.confirm && !this.auth.verifyStepUp(token, a.id))
+      throw new ForbiddenException({
+        error: { code: 'STEP_UP_REQUIRED', message: 'Verify the shift correction.' },
+      });
+    const result = await transaction(this.db, async (tx) => {
+      const actor = await reloadActor(tx, a.id);
+      allow(actor, p);
+      const current = await tx.roleAssignment.findMany({
+        where: { userId: a.id, propertyId: p },
+        select: {
+          role: true,
+          scope: true,
+          outletId: true,
+          propertyId: true,
+          user: { select: { jobTitle: true } },
+        },
+      });
+      actor.roles = current
+        .filter((r) => r.scope !== 'unassigned')
+        .map((r) => ({
+          role: staffAssignment(r).role,
+          propertyId: p,
+          outletId: r.outletId ?? undefined,
+        }));
+      actor.supervisor = /\bsupervisor\b/i.test(current[0]?.user.jobTitle ?? '');
+      allow(actor, p);
+      actor.grants = await myTasks(tx, actor);
+      const { zone, now } = await hotel(tx, p);
+      const startsAt = localShiftTime(b.startsAt, zone),
+        endsAt = localShiftTime(b.endsAt, zone);
+      const t = b.target;
+      const old =
+        t.mode === 'backdate'
+          ? await boardShift(tx, p, actor, t.id, t.updatedAt, false)
+          : undefined;
+      if (old && !old.canBackdate) throw new ForbiddenException();
+      const choice =
+        t.mode === 'missing'
+          ? (await candidates(tx, p, actor)).find(
+              (c) => c.assignment === t.assignment && c.outlet === t.outlet,
+            )
+          : undefined;
+      const who = old ?? (choice && { ...choice, siteIds: [choice.outlet] });
+      if (!who) throw new ForbiddenException('Staff or outlet is unavailable.');
+      if (startsAt > now) throw new BadRequestException('Select a start in the past.');
+      if (old && startsAt >= old.startsAt && endsAt >= old.endsAt)
+        throw new BadRequestException('Move the start or end earlier. Use Extend to add time.');
+      if (old && endsAt > old.endsAt)
+        throw new BadRequestException('Use Extend to move the end later.');
+      if (+endsAt - +startsAt > 72 * 3600000)
+        throw new BadRequestException('Maximum shift duration is 72 hours.');
+      await checkOverlap(tx, who.userId, startsAt, endsAt, old?.id);
+      const next = { startsAt, endsAt };
+      const preview = await previewChange(tx, p, actor, b, who, old, next);
+      if (!b.confirm) return { preview };
+      if (b.confirm.review !== preview.review)
+        throw new ConflictException('The impact changed. Preview again.');
+      const shift = old
+        ? await tx.staffShift.update({ where: { id: old.id, propertyId: p }, data: next })
+        : await tx.staffShift.create({
+            data: {
+              ...next,
+              propertyId: p,
+              userId: who.userId,
+              outletId: choice!.outlet,
+              role: who.role,
+              createdBy: a.id,
+              origin: 'correction',
+            },
+          });
+      if (old)
+        await tx.staffShiftExtension.updateMany({
+          where: { propertyId: p, shiftId: old.id, status: 'pending' },
+          data: { status: 'superseded', decidedAt: now, decidedBy: a.id, decisionReason: b.reason },
+        });
+      const { changed, before, ...impact } = preview;
+      await audit(
+        tx,
+        a,
+        p,
+        shift.id,
+        old ? 'backdated' : 'missing_created',
+        old ? { ...snapshot(old), totals: before } : undefined,
+        {
+          ...snapshot(shift),
+          userId: who.userId,
+          outletId: shift.outletId,
+          role: shift.role,
+          stockRowsChanged: changed.length,
+          ...impact,
+        },
+        b.reason,
+      );
+      return { saved: true, id: shift.id, recipient: shift.userId };
+    });
+    if (result.recipient) await this.notify(p, result.recipient);
+    return result;
+  }
   @Get('staff/oversight/:propertyId/staff-shifts')
-  @AllowTask('shifts.review', 'shifts.manage', 'shifts.end')
+  @AllowTask(
+    'shifts.review',
+    'shifts.manage',
+    'shifts.end',
+    'shifts.backdate',
+    'shifts.create_missing',
+  )
   @Header('Cache-Control', 'private, no-store')
   board(
     @Param('propertyId', ParseUUIDPipe) p: string,
@@ -370,7 +515,13 @@ export class ShiftDutyController {
   }
 
   @Get('staff/oversight/:propertyId/staff-shifts/:shiftId')
-  @AllowTask('shifts.review', 'shifts.manage', 'shifts.end')
+  @AllowTask(
+    'shifts.review',
+    'shifts.manage',
+    'shifts.end',
+    'shifts.backdate',
+    'shifts.create_missing',
+  )
   @Header('Cache-Control', 'private, no-store')
   shiftSummary(
     @Param('propertyId', ParseUUIDPipe) p: string,
@@ -865,6 +1016,7 @@ export class ShiftDutyController {
       today,
       zone,
       now,
+      policy: await policy(this.db, p),
       rows: rows.map(({ user, userId: _userId, outlet, extensions, ...shift }) => ({
         ...shift,
         startsLocal: localEntry(shift.startsAt, zone),

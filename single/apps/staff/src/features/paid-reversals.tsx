@@ -1,3 +1,4 @@
+import { OrderTimes } from './order-times';
 import { useRef, useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
@@ -38,8 +39,8 @@ function BillDetails({ bill: b, title }: { bill: Bill; title: string }) {
         )}
       </strong>
       <div>
-        {new Date(b.placed).toLocaleString()} · {b.method.replace('manual_', '').toUpperCase()} ·{' '}
-        {b.reference ?? 'No reference'}
+        <OrderTimes order={{ ...b, placedAt: b.placed }} />{' '}
+        {b.method.replace('manual_', '').toUpperCase()} · {b.reference ?? 'No reference'}
       </div>
       {b.items.map((i) => i.quantity + ' × ' + i.name).join(', ')}
     </div>

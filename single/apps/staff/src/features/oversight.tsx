@@ -1,3 +1,4 @@
+import { OrderTimes } from './order-times';
 import { OrderOrigins } from './order-origins.js';
 import { SplitTotals } from '../desktop/split-totals.js';
 import { PrintOrder } from './assisted-orders/print-order.js';
@@ -826,7 +827,7 @@ function Results({
             <Table
               columns={[
                 'Order / record',
-                'Placed',
+                'Order and payment',
                 'Outlet',
                 'Destination',
                 'Staff',
@@ -843,7 +844,7 @@ function Results({
                 >
                   {b.number} · {b.dailyNumber}
                 </button>,
-                stamp(b.at),
+                <OrderTimes order={{ ...b, placedAt: b.at }} zone={o.zone} />,
                 b.outlet,
                 b.destination,
                 b.split ? (
@@ -890,6 +891,7 @@ function Results({
             {detail.destination} · {detail.method} · {cash(detail.amount)} · VAT {cash(detail.vat)}{' '}
             · Credits {cash(detail.credit)}
           </p>
+          <OrderTimes order={{ ...detail, placedAt: detail.at }} zone={o.zone} />
           {detail.split && (
             <p>
               Ordered by {detail.orderedBy || 'Unknown'} · {detail.splitSource}

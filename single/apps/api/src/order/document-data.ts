@@ -191,6 +191,7 @@ export function documentData(
         refundedMinor: String(p.refundedAmountMinor ?? 0),
         paidAt:
           p.paidAt ??
+          p.capturedAt ??
           (['hotel_manual', 'internal_loyalty'].includes(p.provider) ? p.createdAt : null),
         capturedAt: p.capturedAt,
         currency: p.currency,

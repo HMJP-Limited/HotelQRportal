@@ -1,3 +1,4 @@
+import { timedBill, orderClock } from '../finance/bill-balance.js';
 import { managementOnly } from '@hotelqr/contracts';
 import { ManualPaymentsController } from '../finance/manual-payments.controller.js';
 import { breakfastBeneficiaries, executiveBreakfast } from './owner-orders.js';
@@ -645,10 +646,10 @@ export class BreakfastController {
       ? await this.db.order.findMany({
           where: { id: { in: ids }, propertyId: p },
           include: {
-            ...billPayments,
+            ...timedBill,
             payments: {
               ...billPayments.payments,
-              select: { ...billPayments.payments.select, method: true },
+              select: { ...timedBill.payments.select, method: true },
             },
             items: billItems,
             attribution: true,
@@ -740,6 +741,8 @@ export class BreakfastController {
         quantity: breakdown(b.items)
           .filter((i) => i.service === 'delivery')
           .reduce((n, i) => n + i.quantity, 0),
+        placedAt: b.placedAt,
+        ...orderClock(b),
         due: b.paymentMethod === 'owner_internal' ? 0 : dueOnBill(b),
         status: b.status,
         method: b.paymentMethod,

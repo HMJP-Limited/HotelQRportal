@@ -35,6 +35,8 @@ export async function localTicket(
       number: offlineNumber(row),
       badge,
       at: new Date(row.at),
+      paidAt: record?.tendered != null ? new Date(record.at) : undefined,
+      paymentStatus: record ? 'Pending verification' : 'Not paid',
       notices: ['OFFLINE / ' + badge.toUpperCase(), 'Record ID: pending sync', terminal],
       items: lines.map((l) => ({
         name: l.name,

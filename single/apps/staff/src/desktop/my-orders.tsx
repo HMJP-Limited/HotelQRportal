@@ -1,3 +1,4 @@
+import { OrderTimes } from '../features/order-times';
 import { RepeatAlert } from '../features/repeat-alert.js';
 import { StockPrint } from './stock-print.js';
 import { cashierAccess } from '@hotelqr/contracts';
@@ -66,6 +67,9 @@ type Order = Assignment &
     table: string | null;
     room: string | null;
     placedAt: string;
+    paidAt?: string | null;
+    postedAt?: string | null;
+    clockState?: string;
     status: string;
     dueMinor: number;
     paymentState?: 'owner' | 'paid' | 'pending' | 'partial' | 'no_charge' | null;
@@ -229,14 +233,7 @@ export function MyOrders({
     mutationFn: (o: Order) => printPosOrder(o.outletId, o.id),
     retry: false,
   });
-  const format = new Intl.DateTimeFormat('en-GB', {
-    timeZone: data?.timeZone,
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+
   const outletName = (o: Order) =>
     o.registerOutletName ?? data?.outlets.find((a) => a.id === o.outletId)?.name ?? 'Outlet';
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
@@ -418,7 +415,7 @@ export function MyOrders({
                       <span className="desk-id">#{o.number}</span> ·{' '}
                       {paymentLabels[o.paymentMethod as Method] ?? label(o.paymentMethod)}
                     </small>
-                    <small>{format.format(new Date(o.placedAt))}</small>
+                    <OrderTimes order={o} zone={data?.timeZone} />
                     <OutletAmounts bill={o.bill} money={(value) => price(o, value)} />
                   </span>
                   <span>
@@ -491,7 +488,8 @@ export function MyOrders({
           <section key={order.id} className="history-detail" aria-label="Order details">
             <div className="history-lines">
               <small>
-                {outletName(order)} · {format.format(new Date(order.placedAt))}
+                {outletName(order)}
+                <OrderTimes order={order} zone={data?.timeZone} />
               </small>
               <h3>
                 {place(order)} <Indicators order={order} />{' '}

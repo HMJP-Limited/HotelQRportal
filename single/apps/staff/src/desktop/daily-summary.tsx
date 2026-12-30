@@ -1,3 +1,4 @@
+import { OrderTimes } from '../features/order-times';
 import { SplitTotals } from '../desktop/split-totals.js';
 import { ItemCountTable } from './item-count-table.js';
 import { itemCounts } from './item-counts.js';
@@ -605,7 +606,9 @@ export function SummaryReport({
                             )}
                           </td>
                           <td>{b.destination || b.outlet || '—'}</td>
-                          <td>{stamp(b.at, r.zone)}</td>
+                          <td>
+                            <OrderTimes order={{ ...b, placedAt: b.at }} zone={r.zone} />
+                          </td>
                           <td>{money(b.amount)}</td>
                           <td>
                             <strong>{money(b.due ?? 0)}</strong>

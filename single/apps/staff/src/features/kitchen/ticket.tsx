@@ -1,3 +1,4 @@
+import { OrderTimes } from '../order-times';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -77,6 +78,7 @@ export function KitchenTicket({
           <small>since placed</small>
         </div>
       </header>
+      <OrderTimes order={ticket} />
       <div className="kitchen-ticket-meta">
         <span>
           {items.reduce((count, item) => count + item.quantity, 0)} items · {items.length}{' '}
@@ -450,7 +452,8 @@ export function KitchenPrintSheet({ ticket, outlet }: { ticket: Ticket; outlet: 
         </strong>
       )}
       <p>
-        {outlet} · {ticket.status} · Placed {new Date(ticket.placedAt).toLocaleString()}
+        {outlet} · {ticket.status}
+        <OrderTimes order={ticket} />
       </p>
       {ticket.scheduledFor && <p>Scheduled: {new Date(ticket.scheduledFor).toLocaleString()}</p>}
       {ticket.notes && (

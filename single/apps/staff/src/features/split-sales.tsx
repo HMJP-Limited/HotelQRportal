@@ -1,3 +1,4 @@
+import { OrderTimes } from './order-times';
 import { BillDetails, OutletAmounts } from './shared-bill.js';
 import { ReasonField } from '@hotelqr/report-ui';
 import { OrderNotes } from './assisted-orders/order-notes.js';
@@ -15,6 +16,7 @@ import { automaticReceipt, PrintOrder } from './assisted-orders/print-order.js';
 import './split-sales.css';
 
 export type Sale = {
+  placedAt?: string;
   bill?: import('./shared-bill.js').SharedBill;
   canCorrect: boolean;
   itemCredit?: number;
@@ -476,6 +478,7 @@ export function SalesPanel({
                       {s.number} · Record ID {s.code} · From {s.sourceName} · Ordered by{' '}
                       {s.orderedBy || 'Unknown'}
                     </small>
+                    <OrderTimes order={s} />
                   </div>
                   <div>
                     <strong>{money(s.net)}</strong>

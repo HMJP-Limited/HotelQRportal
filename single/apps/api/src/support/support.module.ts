@@ -1,3 +1,4 @@
+import { timedBill, orderClock } from '../finance/bill-balance.js';
 import { ServiceDesk, ticketInput, ticketAction, routingInput } from './service-desk.js';
 import { cashierAccess } from '@hotelqr/contracts';
 import {
@@ -27,7 +28,7 @@ import { AuthService } from '../auth/auth.service.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
-import { billPayments, dueOnBill } from '../finance/bill-balance.js';
+import { dueOnBill } from '../finance/bill-balance.js';
 import { ownsProperty } from '../manager/order-deletion.js';
 import { authorize, scopedRoles } from '../manager/transaction-policy.js';
 import { creditedOrders } from '../order/order-attribution.js';
@@ -162,7 +163,7 @@ const orderSelect = {
   paymentMethod: true,
   placedAt: true,
   outlet: { select: { nameI18n: true } },
-  ...billPayments,
+  ...timedBill,
 } satisfies Prisma.OrderSelect;
 type SupportOrder = Prisma.OrderGetPayload<{ select: typeof orderSelect }>;
 
@@ -594,6 +595,7 @@ export class SupportService {
         number: order.number,
         outletId: order.outletId,
         placedAt: order.placedAt,
+        ...orderClock(order),
         outlet: outletName(order.outlet.nameI18n),
         amountMinor: dueOnBill(order),
         currency: order.currency,

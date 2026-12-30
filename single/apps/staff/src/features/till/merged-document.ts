@@ -19,6 +19,7 @@ export type MergedDocument = {
     number: string;
     amountMinor: number;
     outlet: string;
+    placedAt?: string;
     priorMinor?: number;
     totalMinor?: number;
     taxMinor?: number;
@@ -65,7 +66,9 @@ export async function mergedPdf(
       kind: paid ? 'sales' : 'check',
       template: 'combined',
       number: r.batchId,
-      at: r.collectedAt ?? new Date(),
+      at: r.lines.length === 1 ? r.lines[0]?.placedAt : undefined,
+      paidAt: r.collectedAt,
+      paymentStatus: 'Not paid',
       copy,
       title: paid ? 'Merged payment receipt' : 'Merged guest check',
       badge: paid ? 'Paid' : 'Unpaid',
@@ -80,6 +83,9 @@ export async function mergedPdf(
         price: l.amountMinor,
         options: [],
         notes: [
+          l.placedAt
+            ? 'Order time · ' + new Date(l.placedAt).toLocaleString('en-GB', { timeZone: t.zone })
+            : '',
           l.priorMinor ? 'Previously paid ' + amount(l.priorMinor) : '',
           l.taxMinor !== undefined ? 'VAT included in order ' + amount(l.taxMinor) : '',
         ]

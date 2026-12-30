@@ -1,3 +1,4 @@
+import { OrderTimes } from '../features/order-times';
 import { OwnerRequest } from '@hotelqr/report-ui';
 import { TonePicker } from './tone-picker.js';
 import { useEffect, useRef, useState } from 'react';
@@ -281,13 +282,7 @@ export function IncomingOrders({
                 <strong>{t.destination}</strong>
                 <span> · {t.outlet}</span>
                 <small>
-                  #{t.number} ·{' '}
-                  {new Date(t.placedAt).toLocaleString([], {
-                    day: 'numeric',
-                    month: 'short',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
+                  #{t.number} · <OrderTimes order={t} />
                 </small>
                 <p>{t.items.map((item) => item.quantity + ' × ' + item.name).join(' · ')}</p>
               </div>

@@ -54,6 +54,7 @@ export function checkDirectorRequest(assignments: Assignment[], method: string, 
       '/api/v1/staff/mobile/terminal',
       '/api/v1/staff/shift-balances/:propertyId/verify',
       '/api/v1/staff/owner-orders/:propertyId',
+      '/api/v1/staff/oversight/:propertyId/staff-shifts/corrections/review',
       '/api/v1/staff/oversight/:propertyId/director/review',
       '/api/v1/staff/oversight/:propertyId/director/analysis',
     ].includes(route);

@@ -1,3 +1,5 @@
+import { StaffShifts } from './staff-shifts.js';
+import { canSee } from '../lib/portal-policy.js';
 import { pos } from '../desktop/bridge.js';
 import {
   rollPaper,
@@ -66,6 +68,9 @@ type Detail = Pick<Report, 'totals' | 'items' | 'zone' | 'outlet' | 'paper' | 'o
   totals: Report['totals'] & Record<string, number>;
   parties?: { number: string; sellers: string[]; collectors: string[] }[];
   bills: {
+    paidAt?: string | null;
+    postedAt?: string | null;
+    clockState?: string;
     number: string;
     at: string;
     status: string;
@@ -434,7 +439,7 @@ function ReportTable({
 }) {
   const orders = tab === 'Orders' || tab === 'Not Paid';
   const columns = orders
-    ? ['Order', 'Outlet', 'Placed', 'Status', 'Amount', 'Due']
+    ? ['Order', 'Outlet', 'Order time', 'Paid time', 'Status', 'Amount', 'Due']
     : tab === 'Items'
       ? ['Item', 'Type', 'Qty', 'Value']
       : ['Order', 'Time', 'Method', 'Amount'];
@@ -452,6 +457,13 @@ function ReportTable({
             b.number + (b.dailyNumber ? ' · ' + b.dailyNumber : ''),
             b.outlet,
             Date.parse(b.at),
+            b.paidAt
+              ? (b.clockState === 'Partial' ? 'Partial · ' : '') + format(b.paidAt)
+              : b.postedAt
+                ? 'Room posting · ' + format(b.postedAt)
+                : b.clockState === 'Paid'
+                  ? 'Unavailable'
+                  : (b.clockState ?? 'Unavailable'),
             b.status +
               (b.due > 0
                 ? b.amount > b.due
@@ -539,7 +551,7 @@ function ReportTable({
           r.cells.map((v, i) =>
             typeof v === 'string' || columns[i] === 'Qty' ? (
               v
-            ) : ['Time', 'Placed'].includes(columns[i]!) ? (
+            ) : ['Time', 'Order time'].includes(columns[i]!) ? (
               format(new Date(v).toISOString())
             ) : columns[i] === 'Due' && v > 0 ? (
               <strong>{money(Math.round(v * 100))}</strong>
@@ -628,6 +640,7 @@ export function ShiftReports({
   initialFrom?: string;
   initialTo?: string;
 }) {
+  const [manage, setManage] = useState(false);
   const path = '/api/v1/staff/oversight/' + property + '/shift-reports',
     staff = currentUser()!.id;
   const [id, pick] = useState(initialId),
@@ -700,12 +713,23 @@ export function ShiftReports({
       lock(false);
     }
   }
+  const allowed = canSee(currentUser()!, '/staff-shifts', property);
+  if (manage && allowed)
+    return (
+      <>
+        <button className="ops-button" onClick={() => setManage(false)}>
+          ← Shift reports
+        </button>
+        <StaffShifts property={property} />
+      </>
+    );
   return (
     <main className="ov shift-reports">
       <header>
         <h1 ref={heading} tabIndex={-1}>
           <Clock3 size={24} /> Shift reports
         </h1>
+        {allowed && <button onClick={() => setManage(true)}>Manage shifts</button>}
         {id && (
           <button onClick={() => pick('')}>
             <ChevronLeft /> Shift history

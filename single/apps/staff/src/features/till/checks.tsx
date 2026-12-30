@@ -1,3 +1,4 @@
+import { OrderTimes } from '../order-times';
 import { submitDocument, browserDocument } from '../assisted-orders/order-document.js';
 import { fetchPrintPdf } from '../../lib/api.js';
 import { pos } from '../../desktop/bridge.js';
@@ -14,6 +15,7 @@ type Check = {
   outlet: string;
   openedAt: string;
   rounds: {
+    placedAt: string;
     id: string;
     number: string;
     status: string;
@@ -322,6 +324,7 @@ export function TableChecks({
             {current.rounds.map((r) => (
               <div key={r.id}>
                 <h4>{r.number}</h4>
+                <OrderTimes order={r} />
                 <ul>
                   {r.lines.map((l) => (
                     <li key={l.id}>

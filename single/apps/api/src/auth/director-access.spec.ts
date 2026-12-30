@@ -81,3 +81,14 @@ it('allows legacy reads but prevents a director overriding the portal theme', ()
   ])
     expect(() => checkDirectorRequest([director], 'PATCH', path)).toThrow(ForbiddenException);
 });
+
+it('allows directors to review and confirm corrections without granting general shift management', () => {
+  const board = reports + 'staff-shifts';
+  expect(() =>
+    checkDirectorRequest([director], 'POST', board + '/corrections/review'),
+  ).not.toThrow();
+  for (const suffix of ['/:shiftId', '/:shiftId/end'])
+    expect(() => checkDirectorRequest([director], 'POST', board + suffix)).toThrow(
+      ForbiddenException,
+    );
+});

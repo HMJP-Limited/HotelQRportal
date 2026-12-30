@@ -1,3 +1,4 @@
+import { OrderTimes } from './order-times';
 import { Link } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import {
@@ -246,13 +247,7 @@ export function BalanceWorkspace({
                   <div>
                     <strong>{row.number}</strong>
                     <small>
-                      {row.outlet} ·{' '}
-                      <time dateTime={row.placedAt}>
-                        {new Date(row.placedAt).toLocaleString([], {
-                          dateStyle: 'short',
-                          timeStyle: 'short',
-                        })}
-                      </time>
+                      {row.outlet} · <OrderTimes order={row} />
                     </small>
                   </div>
                 </div>

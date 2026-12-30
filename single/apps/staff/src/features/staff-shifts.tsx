@@ -53,6 +53,7 @@ type Row = {
   state: 'active' | 'ended' | 'upcoming';
   canManage: boolean;
   canEnd: boolean;
+  canBackdate: boolean;
   extension: {
     id: string;
     status: string;
@@ -78,6 +79,7 @@ type Row = {
   >;
 };
 type Data = {
+  candidates: Candidate[];
   day: string;
   today: string;
   zone: string;
@@ -171,6 +173,232 @@ function Panel({
       </div>
       {children}
     </dialog>
+  );
+}
+
+type Candidate = {
+  assignment: string;
+  outlet: string;
+  staff: string;
+  number: string | null;
+  role: string;
+  label: string;
+};
+type Impact = {
+  orders: number;
+  sales: number;
+  payments: number;
+  net: number;
+  outstanding: number;
+  stock: number;
+};
+type Point = {
+  name: string;
+  before: number | null;
+  added: number | null;
+  after: number | null;
+  net: number | null;
+};
+type Review = {
+  before?: Impact;
+  after: Impact;
+  changed: { before?: Point; after?: Point }[];
+  issued: number;
+  verified: number;
+  pending: boolean;
+  review: string;
+  staff: string;
+};
+function CorrectShift({
+  data: d,
+  row,
+  path,
+  close,
+  saved,
+}: {
+  data: Data;
+  row?: Row;
+  path: string;
+  close: () => void;
+  saved: (day: string, message: string) => void;
+}) {
+  const title = row ? 'Backdate Shift' : 'Create Missing Shift';
+  const [index, pick] = useState(''),
+    [start, from] = useState(row ? localInput(new Date(row.startsAt), d.zone) : ''),
+    [end, to] = useState(row ? localInput(new Date(row.endsAt), d.zone) : ''),
+    [reason, explain] = useState(''),
+    [preview, review] = useState<Review>(),
+    [busy, lock] = useState(false),
+    [error, fail] = useState('');
+  const choice = index === '' ? undefined : d.candidates[Number(index)];
+  const cash = money(d.currency);
+  const metrics: [keyof Impact, string, boolean][] = [
+    ['orders', 'Orders', false],
+    ['sales', 'Sales', true],
+    ['payments', 'Payments', false],
+    ['net', 'Net collected', true],
+    ['outstanding', 'Outstanding', true],
+    ['stock', 'Stock lines', false],
+  ];
+  async function submit() {
+    if (busy || (!row && !choice)) return;
+    lock(true);
+    fail('');
+    try {
+      const result = await api<{ preview?: Review; saved?: boolean }>(
+        path + '/corrections/review',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            target: row
+              ? { mode: 'backdate', id: row.id, updatedAt: row.updatedAt }
+              : { mode: 'missing', assignment: choice!.assignment, outlet: choice!.outlet },
+            startsAt: start,
+            endsAt: end,
+            reason,
+            ...(preview && { confirm: { review: preview.review, acknowledge: true } }),
+          }),
+        },
+      );
+      if (result.saved)
+        saved(
+          start.slice(0, 10),
+          (row?.staff ?? choice?.staff) + ' · Shift saved. Review the updated report.',
+        );
+      else review(result.preview);
+    } catch (e) {
+      review(undefined);
+      fail(e instanceof Error ? e.message : 'Refresh and try again.');
+    } finally {
+      lock(false);
+    }
+  }
+  const point = (p?: Point) =>
+    p ? [p.before, p.added, p.net, p.after].map((n) => n ?? '—').join(' / ') : '—';
+  return (
+    <Panel title={title} close={close} busy={busy}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        <div className="ss-summary">
+          {row ? (
+            <>
+              <strong>
+                {row.staff} · {row.outlet}
+              </strong>
+              <span>Recorded · {interval(row, d.zone)}</span>
+            </>
+          ) : (
+            <strong>Record a shift that has already started</strong>
+          )}
+          <span>{d.zone} · End time excluded</span>
+        </div>
+        <fieldset disabled={busy || !!preview}>
+          {!row && (
+            <label>
+              Staff · role · outlet
+              <select required value={index} onChange={(e) => pick(e.target.value)}>
+                <option value="">Choose a staff assignment</option>
+                {d.candidates.map((c, i) => (
+                  <option key={c.assignment + c.outlet} value={i}>
+                    {c.staff} {c.number} · {c.role.replaceAll('_', ' ')} · {c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label>
+            Shift start
+            <input
+              type="datetime-local"
+              required
+              value={start}
+              onChange={(e) => from(e.target.value)}
+            />
+          </label>
+          <label>
+            Shift end
+            <input
+              type="datetime-local"
+              required
+              value={end}
+              onChange={(e) => to(e.target.value)}
+            />
+          </label>
+          <label>
+            Reason
+            <textarea
+              required
+              minLength={3}
+              maxLength={300}
+              value={reason}
+              onChange={(e) => explain(e.target.value)}
+              placeholder="Explain the missed shift or incorrect time"
+            />
+          </label>
+        </fieldset>
+        {preview && (
+          <section className="ss-impact" aria-label="Impact preview">
+            <h3>Impact preview · {preview.staff}</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>Shift summary</th>
+                  <th>Recorded</th>
+                  <th>Proposed</th>
+                </tr>
+              </thead>
+              <tbody>
+                {metrics.map(([k, label, amount]) => (
+                  <tr key={k}>
+                    <th scope="row">{label}</th>
+                    {[preview.before, preview.after].map((v, i) => (
+                      <td key={i}>{v ? (amount ? cash(v[k]) : v[k]) : '—'}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <details>
+              <summary>Outlet stock · {preview.changed.length} changed lines</summary>
+              <p>Opening / Added / Net movement / Closing</p>
+              {preview.changed.map(({ before, after }, i) => (
+                <div key={i}>
+                  <strong>{(after ?? before)?.name}</strong>
+                  <p>
+                    {point(before)} → {point(after)}
+                  </p>
+                </div>
+              ))}
+            </details>
+            <p>
+              <strong>Shift reports</strong> · {preview.issued} issued for the old period.{' '}
+              {preview.verified > 0 ? 'Prior verification stays with the original period. ' : ''}
+              Review and verify the new period after it ends.
+            </p>
+            <p>
+              Only shift hours and reporting coverage change. Orders, payment records and physical
+              stock stay unchanged.
+            </p>
+            {preview.pending && (
+              <p role="alert">Saving will supersede the pending extension request.</p>
+            )}
+          </section>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <div className="ss-actions">
+          <button type="button" disabled={busy} onClick={preview ? () => review(undefined) : close}>
+            {preview ? 'Edit' : 'Cancel'}
+          </button>
+          <button className="ss-primary" disabled={busy || reason.trim().length < 3} type="submit">
+            {busy ? 'Working…' : preview ? 'Confirm and save' : 'Preview impact'}
+          </button>
+        </div>
+      </form>
+    </Panel>
   );
 }
 
@@ -542,6 +770,7 @@ export function StaffShifts({ property }: { property: string }) {
     [input, type] = useState(''),
     [search, find] = useState(''),
     [page, turn] = useState(1);
+  const [correction, correct] = useState<{ row?: Row; data: Data }>();
   const [selection, open] = useState<Selection>(),
     [notice, tell] = useState('');
   useEffect(() => {
@@ -590,6 +819,12 @@ export function StaffShifts({ property }: { property: string }) {
           </small>
         </div>
         <div className="ss-tags">
+          {d && d.candidates?.length > 0 && (
+            <button className="ss-primary" onClick={() => correct({ data: d })}>
+              <ClockPlus size={16} />
+              Create Missing Shift
+            </button>
+          )}
           <label className="ss-date">
             <CalendarDays size={17} />
             <input
@@ -729,6 +964,12 @@ export function StaffShifts({ property }: { property: string }) {
                       <Printer size={16} />
                       Reports
                     </button>
+                    {r.canBackdate && (
+                      <button onClick={() => correct({ row: r, data: d })}>
+                        <Clock3 size={16} />
+                        Backdate Shift
+                      </button>
+                    )}
                     {r.canEnd && r.state === 'active' && (
                       <button type="button" onClick={() => open({ row: r, data: d, mode: 'end' })}>
                         End Shift Now
@@ -773,6 +1014,21 @@ export function StaffShifts({ property }: { property: string }) {
           </>
         )}
       </section>
+      {correction && (
+        <CorrectShift
+          {...correction}
+          path={path}
+          close={() => correct(undefined)}
+          saved={(when, message) => {
+            correct(undefined);
+            change(when);
+            select('all');
+            type('');
+            find('');
+            saved(message);
+          }}
+        />
+      )}
       {selection?.mode === 'end' && (
         <Panel title="End Shift Now" busy={true} close={() => open(undefined)}>
           <EndShift

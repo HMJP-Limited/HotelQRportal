@@ -1,3 +1,4 @@
+import { timedBill, ticketClock } from '../finance/bill-balance.js';
 import { personalAccess } from './my-access.js';
 import { myTasks } from './tasks.js';
 import { staffPageAccess } from './page-access.js';
@@ -225,6 +226,7 @@ export class StaffService {
         ...(station ? { items: { some: { outletMenuItem: { kitchenStation: station } } } } : {}),
       },
       include: {
+        ...timedBill,
         items: {
           ...(station ? { where: { outletMenuItem: { kitchenStation: station } } } : {}),
           include: {
@@ -247,6 +249,7 @@ export class StaffService {
       orderBy: { placedAt: 'asc' },
     });
     const tickets = rawTickets
+      .map(ticketClock)
       .filter((t) => !t.items.length || t.items.some((i) => !isService(i.menuItemSnapshot)))
       .map((t) => ({ ...t, items: t.items.filter((i) => !isService(i.menuItemSnapshot)) }));
     if (station && actor?.lockedStation) {
@@ -684,6 +687,7 @@ export class StaffService {
           ],
         },
         include: {
+          ...timedBill,
           items: true,
           room: true,
           table: true,
@@ -732,6 +736,7 @@ export class StaffService {
     }
 
     return tickets
+      .map(ticketClock)
       .map((ticket) => this.allergenView(ticket, outlet.property?.allergensEnabled !== false))
       .map((ticket) => ({
         ...ticket,

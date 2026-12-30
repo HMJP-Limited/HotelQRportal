@@ -1,3 +1,4 @@
+import { timedBill, orderClock } from '../finance/bill-balance.js';
 import { financials } from '../finance/order-financials.js';
 import { voidAllocations } from './void-lines.js';
 import { cashierAccess, takesOrders } from '@hotelqr/contracts';
@@ -179,13 +180,13 @@ export async function balances(
   const orders = await tx.order.findMany({
     where: { id: { in: [...new Set(sales.map((s) => s.order_id))] } },
     include: {
-      ...billPayments,
+      ...timedBill,
       ...billLocation,
       managerActions: {
         ...billPayments.managerActions,
         select: { id: true, action: true, amountMinor: true, idempotencyKey: true },
       },
-      payments: { ...billPayments.payments, select: { ...billPayments.payments.select, id: true } },
+      payments: { ...billPayments.payments, select: { ...timedBill.payments.select, id: true } },
       items: {
         select: {
           id: true,
@@ -325,6 +326,7 @@ export async function balances(
       sourceName: (o.outlet.nameI18n as { en?: string }).en,
       number: o.number,
       placedAt: o.placedAt,
+      ...orderClock(o),
       location: billDestination(o),
       currency: o.currency,
       method: o.paymentMethod,

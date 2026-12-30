@@ -179,6 +179,8 @@ export const STAFF_TASKS = {
     '/staff-shifts',
     'Review staff shifts, transactions and print Daily Summary reports',
   ],
+  'shifts.backdate': ['/staff-shifts', 'Backdate Shift · correct recorded shift hours'],
+  'shifts.create_missing': ['/staff-shifts', 'Create Missing Shift · record omitted duty'],
   'shifts.end': ['/staff-shifts', 'Review and end active staff shifts now'],
   'shifts.manage': ['/staff-shifts', 'Review shift reports, extend shifts and decide requests'],
   'summary.read': ['/summary', 'Review and print personal summaries'],

@@ -1,3 +1,4 @@
+import { OrderTimes } from '../order-times';
 import { ReasonField } from '@hotelqr/report-ui';
 import { useEffect, useRef, useState } from 'react';
 import { Camera, Check, MapPin, ShieldAlert, Truck, X } from 'lucide-react';
@@ -91,6 +92,7 @@ export function DeliveryDrawer({
       <header>
         <div>
           <span>Delivery #{ticket.number}</span>
+          <OrderTimes order={ticket} />
           <h2 id="runner-delivery-title">{destination(ticket)}</h2>
         </div>
         <button

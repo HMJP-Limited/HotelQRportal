@@ -62,3 +62,30 @@
 .qr-duty-guidance .qr-duty-actions {
   justify-content: start;
 }
+.qr-correction-policy {
+  padding: 1rem;
+  border: 1px solid #8296ae55;
+  border-radius: 0.7rem;
+  overflow-x: auto;
+}
+.qr-correction-policy summary {
+  font-weight: 700;
+  cursor: pointer;
+}
+.qr-correction-policy table {
+  width: 100%;
+  margin: 0.8rem 0;
+  text-align: center;
+}
+.qr-correction-policy th {
+  text-transform: capitalize;
+  padding: 0.5rem;
+}
+.qr-correction-policy th:first-child {
+  text-align: left;
+}
+.qr-correction-policy input[type='checkbox'] {
+  width: 1.2rem;
+  height: 1.2rem;
+  min-height: 0;
+}

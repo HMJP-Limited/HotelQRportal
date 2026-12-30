@@ -1,3 +1,4 @@
+import { OrderTimes } from './order-times';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BadgeCheck, ChartColumn, Clock, Receipt, RefreshCw, Wallet } from 'lucide-react';
@@ -492,7 +493,8 @@ export function ShiftBalances({
                         <td>
                           <strong>{r.number}</strong>
                           <small>
-                            {stamp(r.placed)} · {method(r.method)}
+                            <OrderTimes order={{ ...r, placedAt: r.placed }} zone={data?.zone} />{' '}
+                            {method(r.method)}
                           </small>
                         </td>
                         <td>

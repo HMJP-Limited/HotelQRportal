@@ -8,7 +8,7 @@ import { dailyReporting, dutyWindow, offset, startsOn } from '../manager/shift-p
 import { balances } from '../manager/settlement.js';
 import { firstOperator } from '../order/order-attribution.js';
 import { dateWindow } from '../reports/report-calendar.js';
-import { billPayments, dueOnBill } from './bill-balance.js';
+import { timedBill, orderClock, dueOnBill } from './bill-balance.js';
 
 type Tx = Prisma.TransactionClient;
 const finance = ['group_admin', 'property_admin', 'accountant', 'director', 'manager'];
@@ -187,7 +187,8 @@ export async function balanceRows(
       financialRevision: true,
       totalMinor: true,
       trackCashCollection: true,
-      ...billPayments,
+      currency: true,
+      ...timedBill,
       ...responsibility,
     },
     orderBy: { placedAt: 'asc' },
@@ -270,6 +271,7 @@ export async function balanceRows(
         number: order.number,
         revision: order.financialRevision,
         placed: order.placedAt,
+        ...orderClock(order),
         method: order.paymentMethod,
         staff: part.staff,
         site: part.outlet,

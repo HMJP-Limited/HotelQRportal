@@ -51,6 +51,7 @@ const groups: Record<string, string> = {
   'balance-ranking': 'Shifts & team',
   'sales-ranking': 'Shifts & team',
   'staff-shifts': 'Shifts & team',
+  'director-reports': 'Shifts & team',
   'my-shifts': 'My shift',
   'shift-handover': 'My shift',
   approvals: 'Shifts & team',

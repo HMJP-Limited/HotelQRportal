@@ -27,7 +27,14 @@ import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
-import { billLocation, billDestination, billPayments, dueOnBill } from './bill-balance.js';
+import {
+  billLocation,
+  billDestination,
+  billPayments,
+  timedBill,
+  orderClock,
+  dueOnBill,
+} from './bill-balance.js';
 import { clock } from './pos-day.js';
 
 type Tx = Prisma.TransactionClient;
@@ -159,7 +166,8 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
         where: { revision: 1, actorType: 'staff', fromStatus: null },
         select: { actorId: true },
       },
-      ...billPayments,
+      ...timedBill,
+      currency: true,
       id: true,
       outletId: true,
       paymentMethod: true,
@@ -393,6 +401,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       number: o.number,
       dailyNumber: share?.codes ?? o.dailyNumber,
       at: o.placedAt,
+      ...orderClock(o),
       outlet: label(sites.find((s) => s.id === (share?.outletId ?? o.outletId)) ?? site),
       status: share?.voided
         ? 'voided'
@@ -418,6 +427,9 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       number: 'Request ' + r.id.slice(-8),
       outlet: r.title,
       at: r.created,
+      paidAt: null,
+      postedAt: null,
+      clockState: 'Executive',
       status: 'Internal · ' + r.state + ' · ' + r.purpose,
       amount: r.amount,
     });

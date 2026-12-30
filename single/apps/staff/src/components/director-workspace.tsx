@@ -63,7 +63,8 @@ export function DirectorWorkspace({
     ...balancePages
       .filter(([, , , view]) => view !== 'mine')
       .map(([id, text, icon]): Nav => [id, text, icon]),
-    ['staff-shifts', 'Shift reports', FileText],
+    ['staff-shifts', 'Staff shifts', FileText],
+    ['director-reports', 'Shift reports', FileText],
     ['director-staff', 'Staff directory', UsersRound],
   ];
   if (full)
@@ -89,7 +90,8 @@ export function DirectorWorkspace({
     'payment-verification': '/payment-verification',
     'balance-ranking': '/balance-ranking',
     'sales-ranking': '/sales-ranking',
-    'staff-shifts': '/shift-reports',
+    'staff-shifts': '/staff-shifts',
+    'director-reports': '/shift-reports',
     'director-staff': '/team',
     'bf-register': '/breakfast',
     'bf-receipts': '/breakfast-receipts',

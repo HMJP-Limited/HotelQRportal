@@ -1,3 +1,4 @@
+import { OrderTimes } from '../features/order-times';
 import { ReasonField } from '@hotelqr/report-ui';
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
@@ -81,7 +82,8 @@ export function DeskSupport({ p, user, outlet, balances, config }: Props) {
           {reminders.map((r) => (
             <article className="rk-card" key={r.id}>
               <small>
-                {r.outlet} · {new Date(r.placedAt).toLocaleString('en-GB')}
+                {r.outlet}
+                <OrderTimes order={r} />
               </small>
               <h2>{r.number}</h2>
               <strong>

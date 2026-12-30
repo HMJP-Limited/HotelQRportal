@@ -107,6 +107,8 @@ describe('receipt printing', () => {
       const calls = words.mock.calls.map(([text]) => text);
       expect(calls).not.toContain('Duplicate Name');
       expect(calls).toContain('SALES RECEIPT');
+      expect(calls).toContain('Order time');
+      expect(calls.indexOf('Order time')).toBeLessThan(calls.indexOf('Payment time'));
       expect(calls).toContain(sample.order.number);
       expect(calls.slice(calls.indexOf('Staff'), calls.indexOf('Payment time') + 1)).toEqual([
         'Staff',
@@ -708,6 +710,26 @@ it.each(['check', 'sales'] as const)(
       text.mockRestore();
       images.mockRestore();
       bars.mockRestore();
+    }
+  },
+);
+
+it.each(['check', 'sales', 'kot', 'bot', 'digital', 'vat'] as const)(
+  'prints both local times on %s and ignores newer failed payments',
+  async (kind) => {
+    const words = vi.spyOn(PDFPage.prototype, 'drawText');
+    try {
+      const p = context.payments![0]!;
+      await buildReceiptPdf(sample, 'Hotel', {
+        ...context,
+        kind,
+        payments: [p, { ...p, status: 'failed', paidAt: new Date('2026-12-01T10:50:00Z') }],
+      });
+      const text = words.mock.calls.map(([str]) => str).join(' ');
+      expect(text).toMatch(/Order time.*11:15/i);
+      expect(text).toMatch(/Payment time.*11:16/i);
+    } finally {
+      words.mockRestore();
     }
   },
 );

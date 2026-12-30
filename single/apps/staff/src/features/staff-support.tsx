@@ -1,3 +1,4 @@
+import { OrderTimes } from './order-times';
 import { deskAttention, ServiceDesk, useDeskInbox } from './service-desk.js';
 import { ReasonField } from '@hotelqr/report-ui';
 import { FileX2 } from 'lucide-react';
@@ -796,7 +797,8 @@ export function StaffSupport({
                   <strong>{row.number}</strong>
                   <div>
                     <small>
-                      {row.outlet} · {date(row.placedAt)}
+                      {row.outlet}
+                      <OrderTimes order={row} />
                     </small>
                   </div>
                 </div>

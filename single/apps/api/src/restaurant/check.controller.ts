@@ -33,7 +33,13 @@ import { Roles } from '../auth/roles.decorator.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { assistedOutletScope } from '../order/assisted-scope.js';
-import { billNetDue, billPayments, dueOnBill } from '../finance/bill-balance.js';
+import {
+  billNetDue,
+  billPayments,
+  timedBill,
+  orderClock,
+  dueOnBill,
+} from '../finance/bill-balance.js';
 
 const openSchema = z.object({ tableId: z.string().uuid(), requestId: z.string().uuid() }).strict();
 const part = z.discriminatedUnion('method', [
@@ -93,7 +99,7 @@ export class CheckController {
           },
           orderBy: { placedAt: 'asc' },
           include: {
-            ...billPayments,
+            ...timedBill,
             items: {
               select: {
                 id: true,
@@ -118,6 +124,8 @@ export class CheckController {
       rounds: c.orders.map((o) => ({
         id: o.id,
         number: o.number,
+        placedAt: o.placedAt,
+        ...orderClock(o),
         dailyNumber: o.dailyNumber,
         currency: o.currency,
         status: o.status,

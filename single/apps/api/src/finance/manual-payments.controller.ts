@@ -1,3 +1,4 @@
+import { timedBill, orderClock } from '../finance/bill-balance.js';
 import { creditWindow } from '../order/shift-credit.js';
 import { mergedPayment, mergedReceipt } from './merged-payment.js';
 import { financials, displayAmounts } from './order-financials.js';
@@ -178,7 +179,7 @@ export class ManualPaymentsController {
       take: limit + 1,
       ...(cursor?.success ? { cursor: { id: cursor.data }, skip: 1 } : {}),
       include: {
-        ...billPayments,
+        ...timedBill,
         managerActions: discountLabelCredits,
         ...billLocation,
         items: { select: { menuItemSnapshot: true, status: true } },
@@ -209,7 +210,8 @@ export class ManualPaymentsController {
         method: order.paymentMethod,
         revision: order.financialRevision,
         ...(order.paymentMethod === 'cash_on_delivery' ? { alternatives } : {}),
-        ...(mobile ? { placedAt: order.placedAt } : {}),
+        placedAt: order.placedAt,
+        ...orderClock(order),
         currency: order.currency,
         ...chargeSummary(order),
         ...displayAmounts(figures.get(order.id)),
@@ -284,7 +286,7 @@ export class ManualPaymentsController {
         paymentMethod: { in: counterMethod.options },
       },
       include: {
-        ...billPayments,
+        ...timedBill,
         managerActions: discountLabelCredits,
         ...billLocation,
         items: {
@@ -339,6 +341,7 @@ export class ManualPaymentsController {
       revision: order.financialRevision,
       details: {
         placedAt: order.placedAt,
+        ...orderClock(order),
         zone: order.property.timeZone,
         by: by?.name ?? (placed ? 'Former staff' : 'Guest / system'),
         total: amounts?.netTotalMinor ?? order.totalMinor - labels.discountMinor,
