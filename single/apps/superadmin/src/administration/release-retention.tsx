@@ -104,6 +104,13 @@ export function ReleaseRetention({ propertyId }: { propertyId: string }) {
       </p>
     );
   const disk = d.snapshot.schedule;
+  const samples = disk?.history?.slice(-14) ?? [];
+  const first = samples[0],
+    last = samples.at(-1);
+  const loss =
+    first && last && last.day > first.day
+      ? (first.free - last.free) / (last.day - first.day)
+      : undefined;
   const rows = d.snapshot.rows ?? [],
     free = rows.filter((f) => !f.reasons.length),
     scheduled = free.filter((f) => f.due);
@@ -212,7 +219,7 @@ export function ReleaseRetention({ propertyId }: { propertyId: string }) {
             </summary>
             <p>
               {disk.free < 6.5 * 2 ** 30
-                ? 'Packaging suspended · below 6.5 GiB reserve'
+                ? 'Use a separate build volume · storage below 6.5 GiB'
                 : disk.free < 20 * 2 ** 30
                   ? 'Low space · below 20 GiB'
                   : 'Capacity OK'}{' '}
@@ -220,6 +227,21 @@ export function ReleaseRetention({ propertyId }: { propertyId: string }) {
               {disk.archive
                 ? 'Offsite verification required before retirement'
                 : 'Offsite verification disabled'}
+            </p>
+            <p>
+              Reserve target · 20 GiB · {size(Math.max(0, 20 * 2 ** 30 - disk.free))} additional
+              space needed
+            </p>
+            <p>
+              {loss === undefined
+                ? 'Forecast requires two daily readings'
+                : loss <= 0
+                  ? 'No net storage growth'
+                  : size(loss) +
+                    ' used per day · ' +
+                    Math.floor(disk.free / loss) +
+                    ' days to exhaustion at this rate'}{' '}
+              · Scheduled recovery excluded
             </p>
             <table>
               <thead>

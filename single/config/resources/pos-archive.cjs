@@ -129,6 +129,17 @@ function storage() {
     });
   }
   return {
+    async restore(file) {
+      checkFile(file);
+      const proc = require('node:child_process').spawn(
+        '/usr/bin/ssh',
+        [...args, 'cat', prefix + '/sha256/' + file.sha + '.exe'],
+        { timeout: 600000, stdio: ['ignore', 'pipe', 'ignore'] },
+      );
+      const exit = require('node:events').once(proc, 'close');
+      await verifyStream(proc.stdout, file);
+      assert.equal((await exit)[0], 0);
+    },
     list: (folder) => new Set(cmd(['ls', folder]).trim().split(/\s+/)),
     sum(names) {
       const lines = cmd(['sha256sum', ...names])
@@ -203,10 +214,38 @@ function sync(dir, store, box, now = Date.now()) {
   }
   return due.length;
 }
-module.exports = { prepare, sync, storage };
+async function verifyStream(stream, file) {
+  const h = crypto.createHash('sha256');
+  let bytes = 0;
+  for await (const chunk of stream) {
+    bytes += chunk.length;
+    assert(bytes <= file.size);
+    h.update(chunk);
+  }
+  assert.equal(bytes, file.size);
+  assert.equal(h.digest('hex'), file.sha);
+}
+module.exports = { prepare, sync, storage, verifyStream };
 if (require.main === module) {
   try {
-    console.log('Verified POS packages', sync(spool, origin, storage()));
+    const box = storage();
+    console.log('Verified POS packages', sync(spool, origin, box));
+    const files = JSON.parse(fs.readFileSync(path.join(spool, 'request.json'), 'utf8'));
+    const result = path.join(spool, 'verified', 'restore-check.json');
+    const day = Math.floor(Date.now() / 86400000);
+    if (
+      files.length &&
+      (!fs.existsSync(result) || JSON.parse(fs.readFileSync(result, 'utf8')).day !== day)
+    ) {
+      const file = files[day % files.length];
+      box
+        .restore(file)
+        .then(() => write(result, JSON.stringify({ day, sha: file.sha, size: file.size })))
+        .catch(() => {
+          console.error('Archive recovery test failed');
+          process.exitCode = 1;
+        });
+    }
   } catch (e) {
     console.error(
       'POS archive incomplete. Check the Storage Box connection and checksums.',

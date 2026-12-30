@@ -3,10 +3,11 @@ set -eu
 : "${BUILD_VOLUME:?Choose a build directory}"
 test -d "$BUILD_VOLUME"
 base=$(realpath "$BUILD_VOLUME")
-sh "$(dirname "$0")/build-reserve.sh" "$base"
+
 umask 077
-exec 9>"$base/.ladylynx-packaging"
-flock -n 9
+exec 9>"/tmp/.ladylynx-packaging"
+flock -n 9 || { echo "Another package is being built" >&2; exit 1; }
+sh "$(dirname "$0")/build-reserve.sh" "$base"
 TMPDIR=$(mktemp -d "$base/build-XXXXXXXX")
 export TMPDIR
 trap 'rm -rf -- "$TMPDIR"' EXIT
