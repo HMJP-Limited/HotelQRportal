@@ -138,6 +138,9 @@ const manuals = [
   ],
 ];
 const catalogue = [
+ {id:'personnel-314',title:'Staff files and attendance',category:'People & Payroll',audience:'HR and administrators',description:'Link accounts, approve contact changes and reconcile overnight shifts against POS activity.',visible:(a:Audience)=>a.hr||a.admin},
+ {id:'finance-314',title:'Payroll and filing checks',category:'People & Payroll',audience:'Payroll and settlement teams',description:'Practise salary changes, verify bank exceptions and track statutory filing and payment evidence.',visible:(a:Audience)=>a.settlement||a.admin},
+
   ...manuals.map(([id, roles, audience, title, description]) => ({
     id,
     audience,
@@ -322,7 +325,7 @@ export async function guides(
       audience,
       description,
       edition:
-        id === 'operations-247'
+        id.endsWith('-314')?'RC48.314':id === 'operations-247'
           ? 'RC48.247'
           : id === 'operations-235'
             ? 'RC48.235'

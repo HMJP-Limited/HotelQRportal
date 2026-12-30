@@ -55,6 +55,7 @@ const { forms, descriptor } = require('./forms.cjs'),
         fields: f.keys.map((k) => ({
           ...descriptor(k),
           choices: {
+            login: [['a000001','Demo Employee']],
             run: [['m', '2026-11 · DEMO-11']],
             attempt: [['q', 'TR-002 · 002']],
             employee: [['e', '002']],
@@ -84,6 +85,22 @@ const { forms, descriptor } = require('./forms.cjs'),
       console.log(name, Math.round((await loc.boundingBox()).height));
     };
     await show(fixture);
+    if(process.env.GUIDE_314){
+      for(const book of require('./commissioning.cjs'))for(const [key,,area] of book[3]){
+        console.log(area,key)
+        await btn(area).first().click()
+        const title={Accounts:'Accounts without',Scenario:'Grade progression',Sandbox:'Payroll sandbox'}[key]
+        if(title){
+          const pane=p.locator('details').filter({has:p.locator('summary').filter({hasText:title})}).last()
+          await pane.locator('summary').first().click()
+          await pane.screenshot({path:key+'.png'})
+        }else{
+          await btn(forms[key].title).last().click()
+          await shot(key,'form[autocomplete=off]')
+        }
+      }
+      return
+    }
     for (let [area, formsList] of Object.entries({
       'QR Admin': [
         'SettlementPolicy',
