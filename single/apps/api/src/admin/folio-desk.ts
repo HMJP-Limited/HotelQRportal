@@ -1,3 +1,5 @@
+import { tender, paymentPanel, reconcile, type ReceiptResult } from './folio-payments.js';
+import type { Verified } from '../payment/collection-gateway.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import {
@@ -22,6 +24,7 @@ const ref = z
   .trim()
   .regex(/^[A-Za-z0-9][A-Za-z0-9_./-]{2,59}$/);
 export const folioInput = z.discriminatedUnion('op', [
+  ...tender.options,
   z.strictObject({ op: z.literal('list'), booking }),
   z.strictObject({
     op: z.literal('match'),
@@ -52,11 +55,12 @@ export const folioInput = z.discriminatedUnion('op', [
 ]);
 type Action = z.infer<typeof folioInput>;
 type Bill = { first: number; second: number; source: number; lines?: number[] };
-type RecordRow = {
+export type RecordRow = {
+  created: Date;
   id: string;
   actor: string;
   request: Action;
-  result: { message: string; bill?: Bill; basis?: string };
+  result: ReceiptResult & { bill?: Bill; basis?: string };
 };
 type Line = { label: string; value: number };
 export function splitBalance(
@@ -83,13 +87,24 @@ export async function folioDesk(
   c: Ctx,
   r: { tasks: string[]; admin: boolean; finance: boolean },
   x: Action,
+  online?: Verified,
 ) {
   const { tx, p, who } = c;
   const can = (k: string) => r.admin || r.tasks.includes('reception.ledger.' + k);
   const a = rule(c, 'advances'),
     f = rule(c, 'folios');
-  permit(can('view') && (a.enabled || a.importMatch || f.enabled));
-  if (x.op !== 'list')
+  const settings = rule(c, 'receipts');
+  const payment = tender.safeParse(x);
+  permit(
+    can('view') &&
+      (settings.enabled ||
+        x.op === 'dismiss' ||
+        x.op === 'list' ||
+        a.enabled ||
+        a.importMatch ||
+        f.enabled),
+  );
+  if (x.op !== 'list' && !payment.success)
     permit(
       x.op === 'match'
         ? a.importMatch && r.finance && can('match')
@@ -101,7 +116,7 @@ export async function folioDesk(
     );
   const history = await tx.$queryRaw<
     RecordRow[]
-  >`select id,actor,request,result from folio_actions where property_id=${p} and booking=${x.booking} order by created desc,id`;
+  >`select id,actor,request,result,created from folio_actions where property_id=${p} and booking=${x.booking} order by created desc,id`;
   if (x.op !== 'list') {
     const prior = history.find((h) => h.id === x.id);
     if (prior) {
@@ -112,6 +127,13 @@ export async function folioDesk(
       return prior.result;
     }
   }
+  permit(
+    a.enabled ||
+      a.importMatch ||
+      f.enabled ||
+      settings.enabled ||
+      history.some((h) => h.request.op === 'claim'),
+  );
   const b = (await bookings(c)).find((y) => y.id === x.booking);
   requireThat(
     b && ['Confirmed', 'In house'].includes(b.state),
@@ -158,8 +180,9 @@ export async function folioDesk(
     )
     .digest('hex');
   const version = createHash('sha256')
-    .update(JSON.stringify([basis, split?.id, c.today, a, f]))
+    .update(JSON.stringify([basis, split?.id, c.today, a, f, settings]))
     .digest('hex');
+  const panel = paymentPanel(c, history, can, r.finance, version);
   const proposals = history.flatMap((h) => {
     const m = h.request;
     if (
@@ -190,6 +213,13 @@ export async function folioDesk(
     verified === applied;
   if (x.op === 'list')
     return {
+      payments: {
+        ...panel,
+        methods: b.financePending || unmatched || folio?.blocked || due <= 0 ? [] : panel.methods,
+        posted: history
+          .filter((h) => h.result.receipt)
+          .map((h) => ({ method: h.result.method, reference: h.result.receipt })),
+      },
       lines,
       token: version,
       currency: c.currency,
@@ -216,7 +246,15 @@ export async function folioDesk(
     };
   current(x.token === version);
   let message: string, bill: Bill | undefined;
-  if (x.op === 'match') {
+  let receipt: ReceiptResult | undefined;
+  if (payment.success) {
+    requireThat(
+      x.op === 'dismiss' || (!unmatched && !folio?.blocked),
+      'Resolve unmatched balances or outstanding charges first.',
+    );
+    receipt = await reconcile(c, b, payment.data, panel, due, online);
+    message = receipt.message;
+  } else if (x.op === 'match') {
     requireThat(
       !b.financePending &&
         x.day <= c.today &&
@@ -257,11 +295,12 @@ export async function folioDesk(
     message = 'Completed nights reconciled.';
   } else {
     requireThat(ready, 'Resolve unverified payments and outstanding postings first.');
+    requireThat(x.op === 'line' || x.op === 'amount', 'Unknown folio action.');
     bill = splitBalance(lines, paid, x);
     current(bill.source === due);
     message = 'Split saved. No payment collected.';
   }
-  const result = { message, ...(bill ? { bill, basis } : {}) };
+  const result = { message, ...receipt, ...(bill ? { bill, basis } : {}) };
   current(
     (await tx.$executeRaw`insert into folio_actions(property_id,booking,id,actor,request,result) values(${p},${b.id},${x.id},${who},${JSON.stringify(x)}::jsonb,${JSON.stringify(result)}::jsonb) on conflict do nothing`) ===
       1,

@@ -1,5 +1,20 @@
 import { useState } from 'react';
 type Sheet = {
+  payments?: {
+    methods: string[];
+    posted: { reference: string; method: string }[];
+    pending?: {
+      id: string;
+      method: string;
+      reference: string;
+      total: string;
+      status: string;
+      approve: boolean;
+      collect?: string;
+      verify: boolean;
+      dismiss: boolean;
+    };
+  };
   currency: string;
   token: string;
   paid: number;
@@ -96,6 +111,69 @@ export function useFolio(p: FolioProps) {
         money(data.settled),
     },
   );
+  const pending = data.payments?.pending;
+  const names: Record<string, string> = {
+    cash: 'cash approval',
+    pos: 'external POS',
+    transfer: 'bank transfer',
+    paystack: 'Paystack card',
+  };
+  if (data.payments?.methods.length) {
+    input('ref', 'Unique receipt or payment reference');
+    input('payment', 'Amount to apply (' + data.currency + ')');
+    for (const method of data.payments.methods)
+      out.push({
+        label: 'Request ' + names[method],
+        run: () => void run('claim', { method, reference: values.ref, total: values.payment }),
+      });
+  }
+  if (pending) {
+    const { id: claim, method, reference, total, status } = pending;
+    out.push(
+      { label: method + ' · ' + reference + ' · ' + data.currency + ' ' + total + ' · ' + status },
+      { label: 'Refresh payment status', run: () => void run('list') },
+    );
+    if (pending.approve)
+      out.push({ label: 'Approve cash collection', run: () => void run('approveCash', { claim }) });
+    if (pending.collect)
+      out.push({
+        label: 'Confirm I collected ' + data.currency + ' ' + total,
+        run: () => void run('collectCash', { claim, approval: pending.collect }),
+      });
+    if (pending.verify && method === 'paystack')
+      out.push({ label: 'Verify on Paystack', run: () => void run('checkOnline', { claim }) });
+    if (pending.verify && method !== 'paystack') {
+      out.push({
+        label: 'Use the merchant settlement record. A guest screenshot is insufficient.',
+      });
+      input('merchant', 'Beneficiary or merchant ID');
+      input('received', 'Settled amount');
+      input('currency', 'Statement currency');
+      input('observed', 'Statement transaction reference');
+      input('proof', 'Bank statement or terminal evidence ID');
+      out.push({
+        label: 'Confirm independent verification',
+        run: () =>
+          void run('verify', {
+            claim,
+            merchant: values.merchant,
+            total: values.received,
+            currency: values.currency,
+            reference: values.observed,
+            evidence: values.proof,
+          }),
+      });
+    }
+    if (pending.dismiss) {
+      input('reason', 'Reason for rejecting this claim');
+      out.push({
+        label: 'Reject without posting',
+        run: () => void run('dismiss', { claim, evidence: values.reason }),
+      });
+    }
+  }
+  for (const receipt of data.payments?.posted ?? [])
+    out.push({ label: 'Received · ' + receipt.method + ' · ' + receipt.reference });
   if (data.blocked)
     out.push({ label: 'Pending posting or payment review. Check before settlement.' });
   if (data.unmatched)

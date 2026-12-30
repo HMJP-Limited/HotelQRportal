@@ -1,6 +1,6 @@
 import { allocate, recordAdvance } from './folio-ledger.js';
 import { checkWalkIn, enforceAdmission } from './admission.js';
-import { registerArrival } from './registration-gate.js';
+import { registerArrival, rule } from './registration-gate.js';
 import { availableRooms, lockRooms } from './availability.js';
 import {
   bookings,
@@ -137,27 +137,20 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
       requireThat(['Confirmed', 'In house'].includes(booking.state), 'Confirm the booking first');
       const n = amount(v.total),
         refund = v.direction === 'Refund';
-      const next = Number(booking.deposit) + (refund ? -n : n);
-      requireThat(
-        n > 0 && next >= 0 && next <= booking.total,
-        'Deposit exceeds the booking value or available balance',
+      if (rule(c, 'receipts').enabled)
+        requireThat(refund, 'Use the guest folio for controlled payments.');
+      const [pending] = await tx.$queryRaw<
+        { found: number }[]
+      >`select 1 as found from folio_pending where property_id=${p} and booking=${booking.id} union all select 1 from folio_incidents where property_id=${p} and booking=${booking.id}`;
+      requireThat(!pending, 'Resolve pending receipts first.');
+      return postDeposit(
+        c,
+        booking,
+        v,
+        n,
+        refund,
+        Math.max(booking.total, Number(booking.deposit)),
       );
-      const event = 'reservation/' + v.reference.toLowerCase();
-      requireThat(
-        await tx.$executeRaw`insert into store_postings(property_id,location,event,reference,debit,credit,amount) values(${p},'shared',${event},${booking.reference + ' · ' + v.reference},${refund ? 'Guest advances' : v.account},${refund ? v.account : 'Guest advances'},${n}) on conflict do nothing`,
-        'Receipt reference already used',
-      );
-      await recordAdvance(c, booking, event, n, refund);
-      await tx.$executeRaw`update hotel_bookings set deposit=${next} where property_id=${p} and id=${v.booking}`;
-      if (booking.state === 'In house') {
-        const s = await tx.roomStay.findUniqueOrThrow({ where: { id: booking.id } }),
-          base = stayStatement.parse(s.stayCharges);
-        await tx.roomStay.update({
-          where: { id: s.id },
-          data: { stayCharges: { ...base, paid: next, revision: base.revision + 1 } },
-        });
-      }
-      return { booking: v.booking, before: booking.deposit, after: String(next), event };
     }
     checkRevision(booking, v);
     requireThat(k === 'Confirm' && booking.state === 'Held', 'Select an unexpired hold.');
@@ -245,4 +238,36 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
   const state = k === 'Assign' ? 'Assigned' : k === 'Clean' ? 'Cleaned' : v.outcome;
   await tx.$executeRaw`insert into hotel_room_work(property_id,room,worker,state,version) values(${p},${v.room},${v.worker || old!.worker},${state},1) on conflict(room) do update set worker=excluded.worker,state=excluded.state,version=hotel_room_work.version+1,updated=now()`;
   return { before: old ?? null, after: state, room: v.room };
+}
+
+export async function postDeposit(
+  c: Ctx,
+  booking: Awaited<ReturnType<typeof bookings>>[number],
+  v: Data,
+  n: number,
+  refund: boolean,
+  ceiling: number,
+) {
+  const { tx, p } = c;
+  const next = Number(booking.deposit) + (refund ? -n : n);
+  requireThat(
+    n > 0 && next >= 0 && next <= ceiling && next <= 2147483647,
+    'Deposit exceeds the booking value or available balance',
+  );
+  const event = 'reservation/' + v.reference.toLowerCase();
+  requireThat(
+    await tx.$executeRaw`insert into store_postings(property_id,location,event,reference,debit,credit,amount) values(${p},'shared',${event},${booking.reference + ' · ' + v.reference},${refund ? 'Guest advances' : v.account},${refund ? v.account : 'Guest advances'},${n}) on conflict do nothing`,
+    'Receipt reference already used',
+  );
+  await recordAdvance(c, booking, event, n, refund);
+  await tx.$executeRaw`update hotel_bookings set deposit=${next} where property_id=${p} and id=${booking.id}`;
+  if (booking.state === 'In house') {
+    const s = await tx.roomStay.findUniqueOrThrow({ where: { id: booking.id } }),
+      base = stayStatement.parse(s.stayCharges);
+    await tx.roomStay.update({
+      where: { id: s.id },
+      data: { stayCharges: { ...base, paid: next, revision: base.revision + 1 } },
+    });
+  }
+  return { booking: booking.id, before: booking.deposit, after: String(next), event };
 }

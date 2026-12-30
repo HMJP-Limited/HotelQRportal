@@ -1,3 +1,4 @@
+import { rule } from './registration-gate.js';
 import { pilotChecks } from './deployment-health.js';
 import { deskFolios, night } from './desk.js';
 import { expenseDetails, expenseRelease } from './expenses.js';
@@ -196,6 +197,8 @@ export async function command(c: Ctx, request: Input) {
   } else {
     const f = validate(c, k, v);
     if (k === 'Deposit') {
+      if (rule(c, 'receipts').enabled)
+        requireThat(v.direction === 'Refund', 'Use the guest folio to request payment.');
       const booking = (await bookings(c)).find((b) => b.id === v.booking);
       requireThat(
         booking && ['Confirmed', 'In house'].includes(booking.state),

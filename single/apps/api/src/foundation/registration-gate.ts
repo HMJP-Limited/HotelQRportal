@@ -3,6 +3,17 @@ import { extras } from '@hotelqr/contracts';
 import { lookup, requireThat, type Ctx } from './model.js';
 const code = z.string().trim().min(1).max(60);
 export const defaults = {
+  receipts: {
+    enabled: false,
+    cash: false,
+    pos: false,
+    transfer: false,
+    paystack: false,
+    merchant: '',
+    limit: 0,
+    validMinutes: 15,
+    remindMinutes: 5,
+  },
   advances: { enabled: false, importMatch: false },
   folios: { enabled: false, nightRun: false, byAmount: false, byLine: false },
   residence: {
@@ -40,6 +51,25 @@ export const defaults = {
   'authority-requests': { copies: false, recipients: [] as string[] },
 };
 export const policies = {
+  receipts: z
+    .strictObject({
+      enabled: z.boolean(),
+      cash: z.boolean(),
+      pos: z.boolean(),
+      transfer: z.boolean(),
+      paystack: z.boolean(),
+      merchant: z.string().trim().max(60),
+      limit: z.number().int().min(0).max(21474836),
+      validMinutes: z.number().int().min(1).max(1440),
+      remindMinutes: z.number().int().min(1).max(1440),
+    })
+    .refine(
+      (x) =>
+        !x.enabled ||
+        (x.limit > 0 &&
+          (x.cash || x.pos || x.transfer || x.paystack) &&
+          (!(x.pos || x.transfer || x.paystack) || x.merchant.length >= 3)),
+    ),
   advances: z.strictObject({ enabled: z.boolean(), importMatch: z.boolean() }),
   folios: z.strictObject({
     enabled: z.boolean(),

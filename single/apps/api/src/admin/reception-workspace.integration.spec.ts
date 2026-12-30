@@ -1500,3 +1500,239 @@ it('resumes nightly posting and reverses only the changed service day', async ()
     expect(rows.reduce((n, e) => n + e.amount, 0)).toBe(25300);
   });
 });
+
+import { vi } from 'vitest';
+import { reservations } from '../foundation/rooms.js';
+import { enqueue, incident } from '../payment/paystack-inbox.js';
+import type { CollectionsService } from '../payment/collections.service.js';
+async function receiptFixture() {
+  const f = await ledgerFixture();
+  const { p, booking, policy, member, owner, list, call } = f;
+  await db.$executeRaw`update hotel_bookings set deposit=0 where id=${booking}`;
+  await policy('receipts', {
+    enabled: true,
+    cash: true,
+    pos: true,
+    transfer: true,
+    paystack: true,
+    merchant: 'TD-01',
+    limit: 250,
+    validMinutes: 15,
+    remindMinutes: 5,
+  });
+  const supervisor = await member('group_admin');
+  const claim = async (method: string, reference: string, total = '100') => {
+    const id = uuid(),
+      token = (await list()).token;
+    await call({ op: 'claim', id, token, method, total, reference });
+    return { claim: id, token };
+  };
+  const legacy = (k: string, v: Record<string, string>) =>
+    db.$transaction(async (tx) => {
+      await lock(tx, p);
+      return reservations(
+        await context(tx, p, owner),
+        k,
+        { booking, account: 'Bank', reference: uuid(), ...v },
+        uuid(),
+      );
+    });
+  return { ...f, supervisor, claim, legacy };
+}
+it('requires independent authenticated approval and collection, deduplicates cash and applies mixed partial payments', async () => {
+  const { list, claim, call, supervisor, member, open, legacy } = await receiptFixture();
+  await expect(legacy('Deposit', { direction: 'Receipt', total: '1' })).rejects.toThrow();
+  await expect(claim('cash', 'TOO-LARGE', '247')).rejects.toThrow();
+  const q = await claim('cash', 'CASH-01');
+  expect((await open(supervisor)).paymentAlerts?.join()).toContain('cash pending');
+  expect((await list()).paid).toBe(0);
+  await expect(claim('pos', 'OTHER')).rejects.toThrow();
+  const approve = { ...q, id: uuid(), op: 'approveCash' };
+  await expect(call(approve)).rejects.toThrow();
+  await expect(call(approve, supervisor, 'bad')).rejects.toThrow();
+  await call(approve, supervisor);
+  expect((await list()).paid).toBe(0);
+  const collect = { ...q, id: uuid(), op: 'collectCash', approval: approve.id };
+  await expect(call(collect, await member('group_admin'))).rejects.toThrow();
+  await expect(call(collect, supervisor, 'bad')).rejects.toThrow();
+  await Promise.all([call(collect, supervisor), call(collect, supervisor)]);
+  expect(await list()).toMatchObject({ paid: 10000, due: 14600 });
+  await expect(claim('pos', 'cash-01')).rejects.toThrow();
+  const pos = await claim('pos', 'POS-01', '146');
+  await call(
+    {
+      ...pos,
+      id: uuid(),
+      op: 'verify',
+      currency: 'NGN',
+      merchant: 'TD-01',
+      total: '146',
+      reference: 'POS-01',
+      evidence: 'TID-01',
+    },
+    supervisor,
+  );
+  expect(await list()).toMatchObject({ paid: 24600, due: 0 });
+  await legacy('Deposit', { direction: 'Refund', total: '5' });
+  expect(await list()).toMatchObject({ paid: 24100, due: 500, verified: 24100 });
+});
+it('quarantines wrong beneficiary, reference, currency, short and excess transfers, preserving review history', async () => {
+  const { claim, call, supervisor, list, p } = await receiptFixture();
+  const q = await claim('transfer', 'TX01');
+  const queue = await db.$transaction((tx) =>
+    receptionDesk(tx, supervisor, { propertyId: p, tab: 'Today', queue: 'Pending transfers' }),
+  );
+  expect(queue.work?.total).toBe(1);
+  const check = {
+    ...q,
+    op: 'verify',
+    currency: 'NGN',
+    merchant: 'TD-01',
+    reference: 'TX01',
+    total: '100',
+    evidence: 'STATEMENT-1',
+  };
+  await expect(call({ ...check, id: uuid() })).rejects.toThrow();
+  for (const change of [
+    { total: '99.99' },
+    { total: '100.01' },
+    { currency: 'USD' },
+    { reference: 'TX02' },
+    { merchant: 'TD-02' },
+  ]) {
+    expect(await call({ ...check, id: uuid(), ...change }, supervisor)).toMatchObject({
+      message: expect.stringContaining('Pending accounts'),
+    });
+    expect(await list()).toMatchObject({ paid: 0, blocked: true });
+  }
+  expect(await db.auditLog.count({ where: { propertyId: p, action: 'folio.verify' } })).toBe(5);
+  await call({ ...q, id: uuid(), op: 'dismiss', evidence: 'Wrong beneficiary' }, supervisor);
+  expect(await list()).toMatchObject({ paid: 0, blocked: false });
+});
+it('isolates delayed Paystack verification, duplicate callbacks and refund or reversal reports after departure', async () => {
+  const { claim, list, p, booking, supervisor, run, admit, preview, register, legacy, open } =
+    await receiptFixture();
+  const ref = uuid(),
+    q = await claim('paystack', ref, '246');
+  let amount = 0;
+  const gateway = {
+    folioGateway: async () => ({
+      keys: { secretKey: 'sk_live_fixture' },
+      verify: async () => {
+        if (!amount) throw Error('Delay');
+        return {
+          id: uuid(),
+          amount,
+          reference: ref,
+          status: 'success',
+          channel: 'card',
+          currency: 'NGN',
+          paid_at: new Date().toISOString(),
+        };
+      },
+    }),
+  };
+  const controller = new ReceptionWorkspaceController(
+    db,
+    { verifyStepUp: () => true } as unknown as AuthService,
+    secure,
+    gateway as unknown as CollectionsService,
+  );
+  const check = () =>
+    controller.folioAction(
+      supervisor,
+      p,
+      folioInput.parse({ ...q, booking, id: uuid(), op: 'checkOnline' }),
+      'verified',
+    );
+  await check();
+  amount = 24599;
+  await check();
+  expect((await list()).paid).toBe(0);
+  amount = 24600;
+  await check();
+  expect((await list()).paid).toBe(24600);
+  await register();
+  await run(admit((await preview()).options[0]));
+  await legacy('Departure', { total: '0' });
+  for (const event of ['refund.processed', 'charge.dispute.create', 'charge.reversed']) {
+    const report = {
+      event,
+      data: {
+        id: uuid(),
+        reference: ref,
+        transaction_reference: ref,
+        currency: 'NGN',
+        amount: 24600,
+      },
+    };
+    await enqueue(db, p, report);
+    expect(await enqueue(db, p, report)).toMatchObject({ duplicate: true });
+    await incident(db, p, report);
+    await incident(db, p, report);
+    expect((await open(supervisor)).paymentAlerts?.join()).toContain(event);
+  }
+  expect(
+    await db.$queryRaw`select amount::int from folio_entries where booking=${booking} and kind='advance'`,
+  ).toEqual([{ amount: 24600 }]);
+  expect(
+    (await db.roomStay.findUniqueOrThrow({ where: { id: booking } })).checkedOutAt,
+  ).toBeTruthy();
+});
+it('expires cash approval without auto-collection, requires a new supervisor decision and blocks prior approval reuse', async () => {
+  const { claim, call, list, supervisor, member } = await receiptFixture();
+  const request = await claim('cash', 'CASH-EXP');
+  const id = uuid();
+  await call({ ...request, id, op: 'approveCash' }, supervisor);
+  const collect = { ...request, op: 'collectCash', id: uuid(), approval: id };
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 16 * 60000);
+  try {
+    await expect(call(collect, supervisor)).rejects.toThrow();
+    expect((await list()).paid).toBe(0);
+    const next = await member('group_admin');
+    const approval = uuid();
+    await call({ ...request, id: approval, op: 'approveCash' }, next);
+    clock.mockRestore();
+    await expect(call(collect, supervisor)).rejects.toThrow();
+    await call({ ...collect, approval }, next);
+    expect((await list()).paid).toBe(10000);
+  } finally {
+    clock.mockRestore();
+  }
+});
+it('protects in-house extras from checkout bypass and reconciles the final partial receipt on the root', async () => {
+  const { booking, register, claim, supervisor, call, run, admit, preview, list, legacy } =
+    await receiptFixture();
+  const pay = async (reference: string, total: string) => {
+    const q = await claim('transfer', reference, total);
+    await call(
+      {
+        ...q,
+        op: 'verify',
+        id: uuid(),
+        reference,
+        total,
+        merchant: 'TD-01',
+        currency: 'NGN',
+        evidence: 'BANK-7',
+      },
+      supervisor,
+    );
+  };
+  await pay('ADV-01', '246');
+  await register();
+  await run(admit((await preview()).options[0]));
+  await db.roomStay.update({
+    where: { id: booking },
+    data: {
+      stayCharges: { currency: 'NGN', paid: 24600, accommodation: 24600, revision: 2, other: 1234 },
+    },
+  });
+  await expect(legacy('Departure', { total: '12.34' })).rejects.toThrow();
+  await pay('EXTRA-01', '12.34');
+  expect(await list()).toMatchObject({ paid: 25834, applied: 25834, due: 0 });
+  await legacy('Departure', { total: '0' });
+  expect(
+    await db.$queryRaw`select count(*)::int n from folio_entries where booking=${booking} and kind='settle'`,
+  ).toEqual([{ n: 0 }]);
+});

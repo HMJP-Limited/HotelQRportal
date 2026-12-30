@@ -679,7 +679,11 @@ export class CollectionEvents {
   }
   private async processEvent(p: string, event: Envelope) {
     if (event.event === 'ping') return;
-    if (event.event.startsWith('refund.') || event.event.startsWith('charge.dispute.'))
+    if (
+      event.event === 'charge.reversed' ||
+      event.event.startsWith('refund.') ||
+      event.event.startsWith('charge.dispute.')
+    )
       return incident(this.service.db, p, event);
     const gw = await this.service.gateway(p);
     if (['transfer.success', 'transfer.failed', 'transfer.reversed'].includes(event.event)) {

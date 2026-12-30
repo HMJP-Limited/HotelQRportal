@@ -161,6 +161,7 @@ export function ReceptionDeskScreen({
   return (
     <>
       <View style={s.card}>
+        {data.paymentAlerts?.map((notice,i)=><Text accessibilityLiveRegion="polite" key={i}>{notice}</Text>)}
         <Text style={s.cap}>
           {data.properties.find((p) => p.id === o.propertyId)?.name} · {data.operator}
         </Text>

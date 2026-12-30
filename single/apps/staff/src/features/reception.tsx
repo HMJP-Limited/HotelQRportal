@@ -226,6 +226,7 @@ function Desk({
         )}
         <div>
           <b>{data.operator}</b>
+          {data.paymentAlerts?.map((notice,i)=><div role="status" key={i}>{notice}</div>)}
           <br />
           {shiftLabel}
         </div>

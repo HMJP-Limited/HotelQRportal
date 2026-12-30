@@ -9,6 +9,7 @@ export type DeskBooking = {
   guest: string | null;
 };
 export type ReceptionDesk = {
+  paymentAlerts?: string[];
   board?: RoomBoard;
   work?: QueuePage;
   properties: { id: string; name: string }[];

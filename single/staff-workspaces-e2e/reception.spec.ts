@@ -491,6 +491,7 @@ test('issues a minimal stay document and requests a controlled duplicate', async
     return r.fulfill({ json: { state: 'Pending' } });
   });
   await page.goto('/reception');
+  let cash = false;
   let split = false;
   await page.route('**/staff/reception/folio/*', (r) => {
     const x = r.request().postDataJSON();
@@ -510,12 +511,30 @@ test('issues a minimal stay document and requests a controlled duplicate', async
             { label: 'Room · 2026-12-30', value: 1200000 },
             { label: 'Outlet · 012', value: 800000 },
           ],
+          payments: {
+            methods: cash ? [] : ['cash', 'pos', 'transfer', 'paystack'],
+            posted: [],
+            pending: cash
+              ? {
+                  method: 'cash',
+                  id: 'test',
+                  reference: 'RC-01',
+                  total: '20',
+                  status: 'Awaiting supervisor',
+                }
+              : undefined,
+          },
           proposals: [],
           byLine: true,
           byAmount: true,
           bill: split ? { first: 800000, second: 700000, source: 1500000, lines: [1] } : undefined,
         },
       });
+    if (x.op === 'claim') {
+      expect(x).toMatchObject({ total: '20', method: 'cash', reference: 'RC-01' });
+      cash = true;
+      return r.fulfill({ json: { message: 'Request received' } });
+    }
     expect(x.op).toBe('line');
     expect(x.lines).toEqual([1]);
     expect(x.token).toBe('VERSION');
@@ -531,6 +550,11 @@ test('issues a minimal stay document and requests a controlled duplicate', async
     await ledger.screenshot({
       path: process.env.RECEPTION_SHOTS + '/folio-' + test.info().project.name + '.png',
     });
+  await ledger.getByLabel('Unique receipt or payment reference').fill('RC-01');
+  await ledger.getByLabel('Amount to apply (NGN)').fill('20');
+  await ledger.getByText('Request cash approval').click();
+  await expect(ledger.getByText(/Awaiting supervisor/)).toBeVisible();
+  await expect(ledger.getByText('Approve cash collection')).toHaveCount(0);
   await ledger.getByText('Close folio').click();
   const change = page.getByRole('region', { name: 'Changes in residence' });
   await change.getByText('Change stay · CASE-1').click();
