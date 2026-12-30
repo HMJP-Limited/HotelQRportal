@@ -1,3 +1,4 @@
+import {Commission} from './commission';
 import { Practice } from './practice';
 import {Lab} from './rehearsal';
 import { WorkforceChecks } from './workforce-checks';
@@ -721,6 +722,7 @@ export function People({
               </button>
             ))}
           </nav>
+          {(area==='Overview'||area==='QR Admin'||area==='People')&&<Commission key={url} records={records} forms={forms} open={(f,id)=>{choose(f.area);editForm(f.kind);setSubject(id);requestAnimationFrame(()=>document.querySelector('.pp-fields')?.scrollIntoView({block:'center'}))}}/>}
           {(area==='Overview'||area==='QR Admin') && state.controls && <WorkforceChecks checks={state.controls} open={(a,title)=>{choose(a);editForm('');search('');view('');notify(''); requestAnimationFrame(()=>document.getElementById('check-'+title)?.focus());}}/>}
           {(area === "Overview" || area === "QR Admin") && <Practice kinds={forms.map(f=>f.kind)} />}
           {!!tour.length&&(area==='Overview'||area==='QR Admin')&&<details className="pp-batch"><summary>Guided practice · {tour.length} available tasks</summary>
