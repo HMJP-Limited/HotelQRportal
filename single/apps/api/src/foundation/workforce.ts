@@ -1,3 +1,11 @@
+import {
+  clockChecks,
+  contractChecks,
+  transferChecks,
+  parallelChecks,
+  filingChecks,
+  independentChecks,
+} from './workforce-validation.js';
 import { certification } from './workforce-commissioning.js';
 import { assurance } from './workforce-commissioning.js';
 import { packets } from './workforce-commissioning.js';
@@ -1265,6 +1273,43 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (admin) {
+      sheets.push({
+        area: 'QR Admin',
+        title: 'Acceptance evidence by department',
+        rows: independentChecks(all, hotel.today),
+      });
+      if (policy?.timekeeping === 'Enabled')
+        sheets.push({
+          area: 'QR Admin',
+          title: 'Seven clock models · simulated checks',
+          rows: clockChecks(),
+        });
+    }
+    if (hr && enabled('Personnel files'))
+      sheets.push({
+        area: 'People',
+        title: 'Employment and grade exceptions',
+        rows: contractChecks(rows, hotel.today),
+      });
+    if (desk)
+      sheets.push({
+        area: 'Settlement',
+        title: 'Four gateways · simulated reconciliation',
+        rows: transferChecks(),
+      });
+    if ((pay || review) && policy?.preview === 'Enabled') {
+      sheets.push({
+        area: 'Payroll',
+        title: 'Parallel register · component differences',
+        rows: parallelChecks(rows),
+      });
+      sheets.push({
+        area: 'Compliance',
+        title: 'Monthly obligations and filing evidence',
+        rows: filingChecks([...rows.filter((r) => r.kind !== 'Run'), ...reconciled]),
+      });
+    }
     if (admin)
       sheets.push({
         area: 'QR Admin',

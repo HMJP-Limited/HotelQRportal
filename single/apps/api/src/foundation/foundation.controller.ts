@@ -129,7 +129,16 @@ export class FoundationController {
           )
             throw new ForbiddenException();
           if (
-            !['Employee', 'Salary', 'Adjustment', 'Duty', 'Time', 'ParallelLedger'].includes(kind)
+            ![
+              'Employee',
+              'Salary',
+              'Adjustment',
+              'Duty',
+              'Time',
+              'Grade',
+              'Contract',
+              'ParallelLedger',
+            ].includes(kind)
           )
             throw new ForbiddenException();
           let raw: unknown;

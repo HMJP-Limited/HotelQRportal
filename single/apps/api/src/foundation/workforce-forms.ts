@@ -389,8 +389,8 @@ form(
   'Compliance calendar',
   'QR Admin',
   'admin',
-  'scheme authority deadline owner reference',
-  'Set the accountable person and filing or renewal deadline. Include the authority instruction reference.',
+  'scheme authority payPeriod deadline owner reference',
+  'Link the payroll month for amount checks. Set the accountable person and filing or renewal deadline. Include the authority instruction reference.',
 );
 form(
   'Applicant',
@@ -1043,7 +1043,7 @@ export function descriptor(k: string) {
     ? 'date'
     : ['arrival', 'departure'].includes(k)
       ? 'datetime-local'
-      : k === 'period'
+      : k === 'period' || k === 'payPeriod'
         ? 'month'
         : currency.includes(k) ||
             k.endsWith('Rate') ||
@@ -1052,7 +1052,13 @@ export function descriptor(k: string) {
           : k === 'providerLines' || k === 'instructions'
             ? 'textarea'
             : 'text';
-  return { key: k, type, options: choices[k], initial: defaults[k], optional: k === 'login' };
+  return {
+    key: k,
+    type,
+    options: choices[k],
+    initial: defaults[k],
+    optional: k === 'login' || k === 'payPeriod',
+  };
 }
 export function validate(kind: string, v: Data) {
   const form = forms[kind];
@@ -1060,6 +1066,7 @@ export function validate(kind: string, v: Data) {
   for (const k of form.keys) {
     const { type, options, optional } = descriptor(k),
       val = v[k];
+    if (k === 'payPeriod' && (val === undefined || val === '')) continue;
     requireThat(
       typeof val === 'string' &&
         (optional || !!val) &&

@@ -1,3 +1,4 @@
+import { Practice } from './practice';
 import {Lab} from './rehearsal';
 import { WorkforceChecks } from './workforce-checks';
 import {ReceiptImport} from './receipt-import';
@@ -721,6 +722,7 @@ export function People({
             ))}
           </nav>
           {(area==='Overview'||area==='QR Admin') && state.controls && <WorkforceChecks checks={state.controls} open={(a,title)=>{choose(a);editForm('');search('');view('');notify(''); requestAnimationFrame(()=>document.getElementById('check-'+title)?.focus());}}/>}
+          {(area === "Overview" || area === "QR Admin") && <Practice kinds={forms.map(f=>f.kind)} />}
           {!!tour.length&&(area==='Overview'||area==='QR Admin')&&<details className="pp-batch"><summary>Guided practice · {tour.length} available tasks</summary>
           <p>Open a task to inspect the fields. Use the simulators for practice. Submitting a form creates a real request.</p>
           {tour.map(f=><p key={f.kind}><button type="button" onClick={()=>{choose(f.area); editForm(f.kind);setSubject('');requestAnimationFrame(()=>document.querySelector('.pp-fields')?.scrollIntoView({block:'center'}))}}>{f.title}</button> {f.description}</p>)}
@@ -805,7 +807,7 @@ export function People({
             .filter(
               (f) =>
                 f.area === area &&
-                ['Employee', 'Salary', 'Adjustment', 'Duty', 'Time','ParallelLedger'].includes(f.kind),
+                ['Employee', 'Salary', 'Adjustment', 'Duty', 'Time','Grade','Contract','ParallelLedger'].includes(f.kind),
             )
             .map((f) => (
               <Batch
