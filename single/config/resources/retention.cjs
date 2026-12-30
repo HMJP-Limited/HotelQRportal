@@ -112,11 +112,15 @@ function readFiles(store, state) {
     seen = new Set(),
     setups = new Map();
   for (const name of fs.readdirSync(store)) {
-    if (!name.endsWith('.exe')) continue;
-    const sha = name.slice(0, -4);
+    const remote = name.endsWith('.remote');
+    if (!remote && !name.endsWith('.exe')) continue;
+    const sha = name.slice(0,remote?-7:-4);
+    if (!remote && fs.existsSync(path.join(store,sha+'.remote'))) continue;
     assert(digest.test(sha));
     const base = path.join(store, sha);
-    const st = trusted(base + '.exe');
+    const st = trusted(base + (remote?'.remote':'.exe'));
+    const size=remote?Number(fs.readFileSync(base+'.remote','utf8')):st.size;
+    assert(Number.isSafeInteger(size)&&size>0);
     const label = base + '.name';
     trusted(label);
     const title = fs.readFileSync(label, 'utf8').trim();
@@ -138,8 +142,9 @@ function readFiles(store, state) {
       version,
       kind,
       sha,
-      size: st.size,
-      bytes: st.blocks * 512,
+      size,
+      ...(remote?{remote:true}:{}),
+      bytes: remote?0:st.blocks * 512,
       links: st.nlink,
       retired: gone.has(sha),
       title,
@@ -175,7 +180,13 @@ function signature(st) {
   return [st.dev, st.ino, st.size, st.mtimeMs, st.ctimeMs, st.nlink].join(':');
 }
 function verifyFile(store, f) {
-  const p = path.join(store, f.sha + '.exe'),
+  if(f.remote){
+    const pointer=path.join(store,f.sha+'.remote');
+    const st=trusted(pointer);
+    assert.equal(Number(fs.readFileSync(pointer,'utf8')),f.size);
+    return signature(st);
+  }
+  const p = path.join(store, f.sha + (f.remote?'.remote':'.exe')),
     st = trusted(p);
   const fd = fs.openSync(
     p,
@@ -197,7 +208,7 @@ function verifyFile(store, f) {
 function aliases(root, store, files, exportsDir) {
   const map = new Map();
   for (const f of files) {
-    const st = trusted(path.join(store, f.sha + '.exe'));
+    const st = trusted(path.join(store, f.sha + (f.remote?'.remote':'.exe')));
     map.set(st.dev + ':' + st.ino, { f, paths: [] });
   }
   function visit(dir, level, held) {
@@ -327,7 +338,7 @@ function transact(db, state, query) {
 const log = (action, details) =>
   `INSERT INTO pos_retention_log(actor,action,details) VALUES ('host','${action}',${encode(details)});`;
 function isBusy(store, files) {
-  const keys = new Set(files.map((f) => trusted(path.join(store, f.sha + '.exe')).ino));
+  const keys = new Set(files.map((f) => trusted(path.join(store, f.sha + (f.remote?'.remote':'.exe'))).ino));
   for (const pid of fs.readdirSync('/proc').filter((p) => /^\d+$/.test(p))) {
     const folder = '/proc/' + pid + '/fd';
     try {
@@ -346,10 +357,10 @@ function isBusy(store, files) {
 }
 function purge(store, f, paths, stamp) {
   assert(digest.test(f.sha) && kinds.includes(f.kind) && !f.held);
-  const p = path.join(store, f.sha + '.exe'),
+  const p = path.join(store, f.sha + (f.remote?'.remote':'.exe')),
     st = trusted(p);
   assert.equal(signature(st), stamp);
-  assert.equal(fs.readFileSync(p.slice(0, -4) + '.name', 'utf8').trim(), f.title);
+  assert.equal(fs.readFileSync(path.join(store,f.sha+'.name'), 'utf8').trim(), f.title);
   for (const other of paths) {
     const check = trusted(other);
     assert(check.dev === st.dev && check.ino === st.ino);
@@ -361,7 +372,7 @@ function purge(store, f, paths, stamp) {
   );
   fs.unlinkSync(p);
   // The tiny .name sidecar stays as publication evidence. The origin requires the executable.
-  return current.nlink === 1 ? st.blocks * 512 : 0;
+  return !f.remote && current.nlink === 1 ? st.blocks * 512 : 0;
 }
 function schedule(state, now, usage) {
   const s = state.settings,
@@ -452,7 +463,7 @@ function run({
   if (remove.length) assert(!isBusy(store, remove), 'Installer is open');
   if (due.length) {
     for (const f of files)
-      assert.equal(signature(trusted(path.join(store, f.sha + '.exe'))), stamps.get(f.sha));
+      assert.equal(signature(trusted(path.join(store, f.sha + (f.remote?'.remote':'.exe')))), stamps.get(f.sha));
   }
   // Background inventory refreshes never rewrite a live queue or lock the update tables.
   if (!reason && !pending.length && require('node:util').isDeepStrictEqual(next, state.queue)) {

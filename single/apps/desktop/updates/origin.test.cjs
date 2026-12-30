@@ -57,3 +57,17 @@ test('current release names isolate Standard, Legacy updates and Legacy Auto Set
   const next = '48.' + (Number(match[1]) + 1);
   for (const invalid of ['48.0', '48.05', next]) assert.throws(() => downloadName('1.0.0-rc.' + invalid));
 });
+
+test('remote delivery retains original URLs, prevents stale fallback and fails closed',async t=>{
+ const root=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'pos-'));
+ const server=origin(root),box=require('node:http').createServer((_,res)=>res.writeHead(200,{'Content-Length':4}).end('data'));
+ const sha='b'.repeat(64),base=root+'/'+sha;
+ fs.writeFileSync(base+'.remote','4');fs.writeFileSync(base+'.exe','stale');
+ t.after(()=>{server.close();box.close();fs.rmSync(root,{force:true,recursive:true})});
+ await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
+ const url='http://127.0.0.1:'+server.address().port+'/windows/'+sha+'.exe';
+ assert.equal((await fetch(url)).status,503);
+ await new Promise(ok=>box.listen(root+'/delivery.sock',ok));
+ assert.equal(await (await fetch(url)).text(),'data');
+ fs.writeFileSync(base+'.remote','5');assert.equal((await fetch(url)).status,503);
+});
