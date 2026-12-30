@@ -1,3 +1,4 @@
+import {ReceiptImport} from './receipt-import';
 import { Kiosk } from './kiosk';
 import { zipSync, strToU8 } from 'fflate';
 import { Calendar } from './calendar';
@@ -1359,6 +1360,7 @@ export function People({
             <form key={edit} onChange={e=>{if(['BadgeStyle','LetterDesign','StaffLetter'].includes(edit))showSample(Object.fromEntries(new FormData(e.currentTarget)) as Record<string,string>)}} autoComplete="off" onSubmit={(e) => submit(e, edit)}>
               <h2>{form.title}</h2>
               <p>{form.description}</p>
+              {(edit==='Statement'||edit==='PortalReceipt')&&<ReceiptImport bank={edit==='Statement'}/>}
  {['BadgeStyle','LetterDesign','StaffLetter'].includes(edit)&&<aside style={{border:'1px solid #c7d4df',borderTop:'6px solid '+(sample.accent==='Burgundy'?'#802443':sample.accent==='Navy'?'#122944':'#185848'),padding:18,maxWidth:edit==='BadgeStyle'?340:550,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}><small>Design preview</small><h3>{edit==='StaffLetter'?sample.letterType:sample.heading||'Human Resources'}</h3>{edit==='BadgeStyle'?<>Sample employee<br/>{sample.layout==='Department first'?'Restaurant · Supervisor':'Supervisor · Restaurant'}</>:edit==='StaffLetter'?sample.instructions:'Employment letter'}<hr/>{sample.reference}</aside>}
               <div className="pp-fields">
                 {form.fields.map((f) => (

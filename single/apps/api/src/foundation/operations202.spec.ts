@@ -49,3 +49,16 @@ it('matches bank splits and batches once, rejecting duplicates and underpayment'
   expect(() => matchStatement(payees, text.replace('7,', '6,'))).toThrow();
   expect(() => matchStatement(payees, h + '20,rA+rA,A+A,1')).toThrow();
 });
+import { filingControl } from './compliance.js';
+it('routes rejected obligations back for correction', () => {
+  const calendar = { id: 'c', kind: 'Calendar', fields: { deadline: '2026-03-01' } };
+  const receipt = {
+    id: 'r',
+    kind: 'PortalReceipt',
+    fields: { calendar: 'c', response: 'Rejected' },
+  };
+  expect(filingControl([calendar, receipt], '2026-03-02')[0]).toMatchObject({
+    overdue: 'Yes',
+    next: 'Correct and resubmit',
+  });
+});

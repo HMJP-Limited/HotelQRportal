@@ -130,3 +130,35 @@ export function comparison(lines: { number: string; details: Data }[], file: str
     return { ...row, result: ok ? 'Matched' : 'Review' };
   });
 }
+
+export function filingControl(rows: Entry[], today: string): Data[] {
+  return rows
+    .filter((r) => r.kind === 'Calendar')
+    .map(({ fields: v, id }) => {
+      const history = rows.filter((t) => t.fields.calendar === id);
+      const receipt = history.find((t) => t.kind === 'PortalReceipt')?.fields;
+      const stage = history.find((t) => t.kind === 'FilingStage')?.fields.filingStep;
+      const done = history.some((t) => t.kind === 'Filing');
+      const next = done
+        ? 'Filed'
+        : receipt?.response === 'Rejected'
+          ? 'Correct and resubmit'
+          : receipt?.response === 'Accepted'
+            ? 'Verify evidence'
+            : receipt
+              ? 'Await acknowledgement'
+              : 'Prepare submission';
+      return {
+        deadline: v.deadline,
+        authority: v.authority,
+        scheme: v.scheme,
+        owner: v.owner,
+        calendar: id,
+        stage: stage || 'Open',
+        receipt: receipt?.reference || '—',
+        next,
+        overdue: !done && v.deadline < today ? 'Yes' : 'No',
+      };
+    })
+    .sort((a, b) => a.deadline.localeCompare(b.deadline));
+}

@@ -1,3 +1,4 @@
+import { filingControl } from './compliance.js';
 import { outletPool } from './commission.js';
 import { cycleRegister } from './period-pay.js';
 import { attendanceReview } from './workforce-planning.js';
@@ -1169,6 +1170,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (pay || review)
+      sheets.push({
+        area: 'Compliance',
+        title: 'Submission tracker · portal acknowledgements',
+        rows: filingControl(rows, hotel.today),
+      });
     if (pay || review)
       sheets.push({
         area: 'Payroll',
