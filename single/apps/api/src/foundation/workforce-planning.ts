@@ -37,3 +37,20 @@ export function staffingPlan(rows:Entry[],today:string):Data[]{
  return [{day,outlet,target:v.units,booked:String(booked),gap:String(gap),historicWeekday:byDay.size?String(Math.ceil([...byDay.values()].reduce((n,s)=>n+s.size,0)/byDay.size)):'—',suggested:eligible.slice(0,gap).map(x=>x.staff).join(', ')||'—'}]
  })
 }
+
+export function allocate(rows:Entry[],v:Data,kobo:number){
+ const candidates=rows.filter(x=>x.kind==='Employee'&&!['Agency','Contractor'].includes(x.fields.employment)).sort((a,b)=>a.id.localeCompare(b.id)).map(e=>{
+ const work=rows.filter(x=>x.kind==='Time'&&x.fields.employee===e.id&&x.fields.outlet===v.outlet&&x.fields.arrival.startsWith(v.period))
+ const weight=!work.length?0:v.distribution==='Equal shares'?1:v.distribution==='Distinct days'?new Set(work.map(x=>x.fields.arrival.slice(0,10))).size:work.reduce((n,x)=>n+interval(x.fields).minutes,0)
+ return {employee:e.id,number:e.fields.number,weight}
+ }).filter(e=>e.weight>0)
+ const total=candidates.reduce((n,x)=>n+BigInt(x.weight),0n)
+ let running=0n,prior=0n
+ return candidates.map(({employee,number,weight})=>{
+ running+=BigInt(weight)
+ const cumulative=(running*BigInt(kobo)+total/2n)/total
+ const share=Number(cumulative-prior)
+ prior=cumulative
+ return {employee,number,details:{weight:String(weight),share:(share/100).toFixed(2)}}
+ })
+}

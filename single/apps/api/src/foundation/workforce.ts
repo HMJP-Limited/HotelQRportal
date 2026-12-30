@@ -1,4 +1,4 @@
-import { exceptions, staffingPlan } from './workforce-planning.js'
+import { allocate, exceptions, staffingPlan } from './workforce-planning.js'
 import { quote } from './treasury-rehearsal.js';
 import { commission } from './commission.js';
 import { calculateCycle } from './period-pay.js';
@@ -80,7 +80,7 @@ const gates: Data = {
   Leave: 'leave',
   Balance: 'leave',
   Adjustment: 'benefits',
-  Pool: 'servicePool',
+  Pool: 'servicePool',TeamPool:'servicePool',
   HireLink:'recruitment',
   Points: 'servicePool',
   Schedule: 'benefits',
@@ -121,6 +121,10 @@ function preview(rows: RecordRow[], period: string) {
     });
   }
   requireThat(lines.length, 'No eligible employees');
+  for(const pool of rows.filter(x=>x.kind==='TeamPool'&&x.fields.period===period)){
+ const awards=(pool as RecordRow).lines??[]
+ requireThat(awards.length&&awards.every(a=>lines.some(l=>l.employee===a.employee)),'Incentive recipient missing from payroll')
+ }
   for (const pool of rows.filter((x) => x.kind === 'Pool' && x.fields.period === period)) {
     const credits = rows.filter(
       (x) =>
@@ -274,7 +278,7 @@ export async function workforce(
   const modules: Data = {
     StationKey: 'Station',
     KioskEvent: 'Station',
-    SalesBonus: 'Hospitality',
+    SalesBonus: 'Hospitality',TeamPool:'Hospitality',
     Personnel: 'Personnel files',
     CandidateStage: 'Personnel files',
     StaffLetter: 'Personnel files',
@@ -323,7 +327,7 @@ export async function workforce(
     if (['Time', 'Leave', 'Duty', 'Cover'].includes(k))
       return teamScope(r.fields) || (!!me && me.id === r.fields.employee);
     if (k === 'Policy' || k === 'Grade' || k === 'Calendar') return admin || hr || pay || review;
-    if (['CyclePay','CycleReceipt','ExitEstimate','SalesBonus'].includes(k)) return pay || review;
+    if (['TeamPool','CyclePay','CycleReceipt','ExitEstimate','SalesBonus'].includes(k)) return pay || review;
     if (k === 'Run' || k === 'Supplement') return pay || review;
     if (
       [
@@ -359,7 +363,7 @@ export async function workforce(
       mine.some((a) => a.assignment === v.assignment)
     )
       return false;
-    if (['CyclePay','CycleReceipt','ExitEstimate','SalesBonus'].includes(r.kind)) return review;
+    if (['TeamPool','CyclePay','CycleReceipt','ExitEstimate','SalesBonus'].includes(r.kind)) return review;
     if (r.kind === 'FilingStage') return review;
     if (r.kind === 'Rehearsal') return review;
     if (settlementKinds.includes(r.kind)) return review && !treasury;
@@ -3328,6 +3332,15 @@ export async function workforce(
  const style=rows.find(x=>x.kind==='LetterDesign')
  if(style)lines=[{employee:v.employee,number:employees.find(x=>x.id===v.employee)!.fields.number,details:{heading:style.fields.heading,accent:style.fields.accent}}]
  if(deciding)requireThat(JSON.stringify(lines)===JSON.stringify(target!.lines),'Stationery changed. Prepare a new letter')
+ }
+  if(k==='TeamPool'){
+ permit(policy?.preview==='Enabled'&&hotel.currency==='NGN')
+ unique('period','outlet','incentive')
+ unique('reference')
+ requireThat(v.period<hotel.today.slice(0,7)&&!reconciled.some(x=>x.fields.period===v.period)&&amount(v.amount)>0,'Choose an open completed month and positive amount')
+ lines=allocate(rows,v,amount(v.amount))
+ requireThat(lines.length,'No approved shifts')
+ if(deciding)requireThat(JSON.stringify(lines)===JSON.stringify(target!.lines),'Attendance changed. Recalculate')
  }
   if (k === 'SalesBonus') {
     permit(

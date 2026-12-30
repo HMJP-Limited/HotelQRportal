@@ -172,6 +172,7 @@ function Input({ f, caption }: { f: Field; caption?: string }) {
 function Breakdown({ item }: { item: Item }) {
   const lines = item.lines;
   if (!lines) return null;
+ if(item.kind==='TeamPool')return <table><caption>Incentive shares · NGN</caption><thead><tr><th>Staff</th><th>Weight</th><th>Amount</th></tr></thead><tbody>{lines.map(l=><tr key={l.number}><td>{l.number}</td><td>{l.details.weight}</td><td>{l.details.share}</td></tr>)}</tbody></table>
   if (item.kind === 'ExitEstimate' || item.kind === 'StaffLetter' || item.kind === 'CyclePay' || item.kind === 'SalesBonus')
     return (
       <table>

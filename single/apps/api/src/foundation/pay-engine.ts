@@ -186,7 +186,10 @@ export function payslip(rows: Entry[], employee: string, period: string) {
       .filter((x) => x.kind === 'Overtime' && x.fields.period === period)
       .reduce((n, x) => n + ratio(amount(x.fields.hourlyRate), Number(x.fields.minutes), 60), 0);
   // Cumulative rounding distributes every kobo once in stable employee order.
-  let serviceShare = 0;
+  let serviceShare = rows.filter(x=>x.kind==='TeamPool'&&x.fields.period===period).reduce((n,x)=>{
+ const line=(x as Entry&{lines:{employee:string;details:Data}[]}).lines.find(l=>l.employee===employee)
+ return n+(line?amount(line.details.share):0)
+ },0);
   for (const pool of rows.filter((x) => x.kind === 'Pool' && x.fields.period === period)) {
     const assigned = rows.filter((x) => x.kind === 'Points' && x.fields.poolId === pool.id);
     const points = assigned.find((x) => x.fields.employee === employee);

@@ -1,8 +1,8 @@
 1 24 "setup.manifest"
 1 ICON "pos.ico"
 1 VERSIONINFO
-FILEVERSION 1,0,48,188
-PRODUCTVERSION 1,0,48,188
+FILEVERSION 1,0,48,189
+PRODUCTVERSION 1,0,48,189
 FILEOS 0x40004
 FILETYPE 1
 BEGIN
@@ -11,10 +11,10 @@ BEGIN
   BLOCK "040904b0"
   BEGIN
    VALUE "CompanyName", "Ternopil Dew Hotel and Suite"
-   VALUE "FileDescription", "HotelQR POS RC48.188 Legacy - Windows 7 SP1 Setup"
-   VALUE "FileVersion", "1.0.48.188"
+   VALUE "FileDescription", "HotelQR POS RC48.189 Legacy - Windows 7 SP1 Setup"
+   VALUE "FileVersion", "1.0.48.189"
    VALUE "ProductName", "HotelQR POS Legacy Setup"
-   VALUE "ProductVersion", "1.0.0-rc.48.188-legacy"
+   VALUE "ProductVersion", "1.0.0-rc.48.189-legacy"
   END
  END
  BLOCK "VarFileInfo"
