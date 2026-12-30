@@ -6,7 +6,7 @@ import { changes, estimate } from './payroll-lab.js';
 import { randomInt } from 'node:crypto';
 import QRCode from 'qrcode';
 import { propose } from './rota.js';
-import { directory, personnelPDF } from './personnel.js';
+import { directory, personnelPDF,cardSheet } from './personnel.js';
 import { comparison, mapping, providerFile, obligations } from './compliance.js';
 import { csv } from './annual.js';
 import { pensionDraft, filingPack, annualStatement, register, schedule } from './annual.js';
@@ -252,6 +252,7 @@ export async function workforce(
       .activation !== 'Paused';
   const modules: Data = {
     Personnel: 'Personnel files',
+    ContactRecord:'Personnel files',LifeEvent:'Personnel files',Revalidation:'Personnel files',
     QualificationRecord: 'Personnel files',
     ProbationReview: 'Personnel files',
     SharePage: 'My workspace',
@@ -348,6 +349,17 @@ export async function workforce(
   };
   const audit = async (action: string) =>
     tx.$executeRaw`insert into workforce_access(property_id,actor,action) values(${p},${who},${action})`;
+  if(input?.kind==='CardSheet'){
+    permit(hr&&enabled('Personnel files')&&tools?.documents==='Enabled')
+    const ids=input.fields.id.split(',')
+    const selected=employees.filter(e=>ids.includes(e.id)&&!rows.some(x=>x.kind==='Exit'&&x.fields.employee===e.id&&x.fields.day<hotel.today))
+    requireThat(selected.length>0&&selected.length===ids.length&&ids.length<=24,'Select up to 24 active employees')
+    await audit('Staff cards '+selected.length)
+    return {content:await cardSheet(selected,rows,async id=>{
+      const [photo]=await tx.$queryRaw<{sealed:string}[]>`select sealed from workforce_scans where property_id=${p} and record_id=${id}`
+      return photo?crypto.decrypt(photo.sealed):undefined
+    })}
+  }
   if (input && ['PersonnelPDF', 'StaffCard'].includes(input.kind)) {
     const employee = employees.find((x) => x.id === input!.fields.id);
     permit(enabled('Personnel files') && hr && employee && tools?.documents === 'Enabled');
@@ -357,6 +369,7 @@ export async function workforce(
         [
           'Profile',
           'Personnel',
+          'ContactRecord','LifeEvent','Revalidation',
           'QualificationRecord',
           'ProbationReview',
           'Contract',
@@ -2410,6 +2423,7 @@ export async function workforce(
       employees.some((x) => x.id === v.employee),
       'Unknown employee',
     );
+  if(['ContactRecord','LifeEvent','Revalidation'].includes(k))unique('employee','reference')
   if (v.login || v.supervisor)
     for (const id of [v.login, v.supervisor].filter(Boolean))
       permit(staff.some((x) => x.id === id));

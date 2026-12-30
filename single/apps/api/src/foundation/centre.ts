@@ -22,5 +22,19 @@ if(admin||hr||pay||review||treasury){
  ] as const
  add('Overview','Implementation readiness · indicative checks only',controls.map(([step,ok,action])=>({step,status:ok?'Recorded':'Needs review',action:ok?'Review evidence':action})))
 }
+if(hr){
+add('People','Staff files · completion and annual review',people.map(e=>{
+ const fields=['Contract','Induction','Personnel','QualificationRecord','Document','Revalidation']
+ const missing=fields.filter(k=>!own(e.id,k).length)
+ const next=own(e.id,'Revalidation')[0]?.fields.verifiedThrough??e.fields.verifiedThrough
+ return {staff:e.fields.number,employee:e.fields.legalName,complete:Math.round(100*(fields.length-missing.length)/fields.length)+'%',missing:missing.join(', ')||'None',nextReview:next,action:next<today?'Overdue':next<=dayOffset(today,30)?'Renew soon':'Current'}
+}))
+const norm=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,'')
+add('People','Possible duplicate files · verify before merging',people.flatMap(e=>{
+ const other=people.filter(t=>t.id!==e.id&&['legalName','contact'].some(k=>norm(t.fields[k]||'')&&norm(t.fields[k])===norm(e.fields[k]||'')))
+ return other.length?[{staff:e.fields.number,check:other.map(t=>t.fields.number).join(', ')}]:[]
+}))
+}
+
 return sheets
 }

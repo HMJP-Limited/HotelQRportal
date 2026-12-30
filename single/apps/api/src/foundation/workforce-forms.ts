@@ -796,6 +796,7 @@ const toggle: Record<string, string[]> = Object.fromEntries(
   features.map((k) => [k, ['Disabled', 'Enabled']]),
 );
 const choices: Record<string, string[]> = {
+  careerEvent:['Confirmation','Promotion','Transfer','Resignation','Termination','Retirement','Clearance'],
   featureName: [
     'Personnel files',
     'Roster planner',
@@ -865,6 +866,7 @@ const choices: Record<string, string[]> = {
   ),
   purpose: ['Final pay', 'Irregular bonus', 'Back pay', 'Supplemental pay'],
   documentType: [
+    'Identification','Guarantor evidence','Promotion letter','Clearance evidence',
     'Staff photograph',
     'Contract',
     'Training certificate',
@@ -1155,3 +1157,6 @@ form(
   'percent reference',
   'Flag reconciled employer costs above this share of revenue in Insights.',
 );
+form('ContactRecord','Additional contacts and references','People','hr','employee relationship legalName contact residence verifiedThrough reference','Verify consent and use a separate reference per contact.')
+form('LifeEvent','Employment changes and clearance','People','hr','employee careerEvent day department position instructions reference','Record the approved event and supporting evidence. Changes to salary or system access need separate approval.')
+form('Revalidation','Annual personnel verification','People','hr','employee verifiedThrough reference','Verify identity, addresses, emergency contacts and qualifications against supporting evidence.')

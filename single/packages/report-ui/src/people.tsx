@@ -398,6 +398,7 @@ export function People({
     [epoch, reload] = useState(0),
     [busy, wait] = useState(false),
     [error, fail] = useState(''),
+    [cards,setCards]=useState<string[]>([]),
     [area, choose] = useState(admin ? 'QR Admin' : 'Overview'),
     [subject, setSubject] = useState(''),
     [edit, editForm] = useState(''),
@@ -444,7 +445,7 @@ export function People({
       const [type, extension] =
         kind === 'PensionDraft'
           ? ['application/json', 'json']
-          : kind === 'PersonnelPDF' ||
+          : kind === 'CardSheet' || kind === 'PersonnelPDF' ||
               kind === 'StaffCard' ||
               kind === 'FilingPack' ||
               kind === 'TaxStatement' ||
@@ -780,6 +781,7 @@ export function People({
               ))}
             </div>
           )}
+          {area==='People'&&cards.length>0&&<button type="button" disabled={busy} onClick={()=>download('CardSheet',{id:cards.join(',')})}>Download {cards.length} staff cards</button>}
           {state.sheets
             ?.filter((s) => s.area === area && s.rows.length)
             .map((s) => (
@@ -1341,6 +1343,7 @@ export function People({
                                 >
                                   Staff ID card
                                 </button>
+                                <label><input type="checkbox" checked={cards.includes(r.id)} disabled={!cards.includes(r.id)&&cards.length>=24} onChange={()=>setCards(prev=>prev.includes(r.id)?prev.filter(id=>id!==r.id):[...prev,r.id])}/>Include in A4 sheet</label>
                               </>
                             )}
                           {r.kind === 'FilingImage' && r.decision !== 'Declined' && (
