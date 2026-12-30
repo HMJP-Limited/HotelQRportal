@@ -1,3 +1,4 @@
+import {posAttendance} from './workforce-planning.js';
 import {personnelReview} from './workforce-readiness.js';
 import { trialSettlement } from './workforce-audit.js';
 import { compensationExposure,budgets } from './workforce-audit.js';
@@ -1370,6 +1371,13 @@ export async function workforce(
         title: 'Independent pay checks and staff variances',
         rows: variances(rows),
       });
+    if(hr && policy?.timekeeping==='Enabled'&&enabled('Roster planner')){
+      const shifts=await tx.$queryRaw<Data[]>`select id shift,"userId" login,coalesce("outletId",'') outlet,
+        to_char("startsAt" at time zone ${hotel.tz},'YYYY-MM-DD"T"HH24:MI') arrival,
+        to_char("endsAt" at time zone ${hotel.tz},'YYYY-MM-DD"T"HH24:MI') departure
+        from staff_shifts where "propertyId"=${p} and status not in ('cancelled','voided') and "startsAt" between now()-interval '31 days' and now() order by "startsAt" desc`
+      sheets.push({area:'Attendance',title:'POS shifts and approved attendance · 31 days · excess requires review',rows:posAttendance(rows,shifts,hotel.now)})
+    }
     if (hr && policy?.timekeeping === 'Enabled' && enabled('Roster planner'))
       sheets.push({
         area: 'Attendance',

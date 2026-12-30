@@ -5,10 +5,10 @@ export function attendanceLab(v: Data): Data[] {
   const selected = devices.filter((m) => v.model === 'All' || v.model === m);
   requireThat(selected.length > 0, 'Choose a model');
   return selected.flatMap((model) =>
-    ['Normal', 'Overnight', 'Duplicate', 'Missing exit', 'Offline replay', 'Clock drift'].map(
+    ['Normal', 'Overnight', 'Duplicate', 'Missing exit', 'Offline replay', 'Clock drift','Late start','Extended shift'].map(
       (scenario) => {
-        const start = scenario === 'Overnight' ? '2026-05-01T21:00' : '2026-05-01T09:00';
-        const stop = scenario === 'Overnight' ? '2026-05-02T05:00' : '2026-05-01T17:00';
+        const start = scenario==='Late start'?'2026-05-01T09:30':scenario === 'Overnight' ? '2026-05-01T21:00' : '2026-05-01T09:00';
+        const stop = scenario==='Extended shift'?'2026-05-01T19:00':scenario === 'Overnight' ? '2026-05-02T05:00' : '2026-05-01T17:00';
         const punches = new Set<string>();
         let duplicate = 0,
           issue = '',
@@ -37,7 +37,7 @@ export function attendanceLab(v: Data): Data[] {
             break;
           }
         }
-        const expected = scenario === 'Missing exit' || scenario === 'Clock drift' ? 0 : 450;
+        const expected = scenario==='Late start'?420:scenario==='Extended shift'?570:scenario === 'Missing exit' || scenario === 'Clock drift' ? 0 : 450;
         return {
           model,
           scenario,
@@ -46,6 +46,8 @@ export function attendanceLab(v: Data): Data[] {
           result: issue || (worked ? 'Paired' : 'Review missing exit'),
           duplicates: String(duplicate),
           minutes: String(worked),
+          lateMinutes:scenario==='Late start'?'30':'0',
+          excessForReview:String(Math.max(0,worked-450)),
           expectedPay: money(expected * 1000),
           payAt600PerHour: money(worked * 1000),
           check:

@@ -227,3 +227,19 @@ export function attendanceReview(rows: Entry[], today: string): Data[] {
       };
     });
 }
+
+export function posAttendance(rows:Entry[],shifts:Data[],now:string):Data[]{
+ const times=rows.filter(r=>r.kind==='Time').map(r=>r.fields)
+ const scheduled=duties(rows)
+ const delta=(a:string,b:string)=>Math.round((Date.parse(a+'Z')-Date.parse(b+'Z'))/60000)
+ return shifts.map(s=>{
+ const member=rows.find(r=>r.kind==='Employee'&&r.fields.login===s.login)
+ const overlaps=(t:Data)=>!!member&&t.employee===member.id&&(!s.outlet||t.outlet===s.outlet)&&t.departure>s.arrival&&t.arrival<s.departure
+ const matches=times.filter(overlaps),plans=scheduled.filter(overlaps)
+ const a=matches.length===1?matches[0]:undefined,d=plans.length===1?plans[0]:undefined
+ return {staff:member?.fields.number||'Unlinked',outlet:s.outlet||'All',shift:s.shift,starts:s.arrival,ends:s.departure,
+ arrival:a?.arrival||'—',departure:a?.departure||'—',lateMinutes:a&&d?String(Math.max(0,delta(a.arrival,d.arrival))):'—',
+ excessMinutes:a&&d?String(Math.max(0,interval(a).minutes-interval(d).minutes)):'—',
+ review:!member?'Link staff file':s.departure>now?'In progress':!matches.length?'Missing attendance':!a?'Check split intervals':!d?'Check duty plan':a.arrival!==s.arrival||a.departure!==s.departure?'Verify POS window':'Matched'}
+ })
+}
