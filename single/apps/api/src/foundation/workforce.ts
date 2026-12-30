@@ -1,3 +1,4 @@
+import {centre} from './centre.js'
 import { insights } from './insights.js';
 import { operations } from './hospitality.js';
 import { rehearsal } from './treasury-rehearsal.js';
@@ -1040,6 +1041,7 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    sheets.push(...centre(rows,reconciled,hotel.today,{admin,hr,pay,review,treasury,team:team.map(e=>e.id),me:rights.self?me?.id:undefined,lead:admin||has('director')||has('accountant')}))
     if (enabled('Executive intelligence'))
       sheets.push(
         ...insights(

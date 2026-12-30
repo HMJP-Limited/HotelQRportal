@@ -643,6 +643,8 @@ export function People({
                 Setup and onboarding · {state.setup.filter((s) => s.status !== 'Complete').length}{' '}
                 to review
               </summary>
+              <progress style={{width:'100%'}} max={state.setup.length} value={state.setup.filter(s=>s.status==='Complete').length}/>
+              <button type="button" onClick={()=>sheetDownload('Implementation checklist',state.setup!.map(({task,status})=>({task,status})),'xlsx')}>Download checklist</button>
               <div className="pp-scroll">
                 <table>
                   <thead>
@@ -714,8 +716,7 @@ export function People({
                       reason: 'Reviewed spreadsheet import',
                     }),
                   });
-                  reset();
-                  notify('Batch submitted for independent review.');
+                  notify(rows.length+' submitted for independent review. Refresh to see new records.');
                 }}
               />
             ))}
