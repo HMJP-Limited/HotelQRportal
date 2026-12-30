@@ -193,3 +193,59 @@ export function Kiosk({
     </details>
   );
 }
+
+export function StationCode() {
+  const [pin, setPin] = useState('');
+  const [error, show] = useState('');
+  type Scanner = new (options: { formats: string[] }) => {
+    detect: (image: ImageBitmap) => Promise<{ rawValue: string }[]>;
+  };
+  const Detector = (globalThis as typeof globalThis & { BarcodeDetector?: Scanner })
+    .BarcodeDetector;
+  return (
+    <>
+      <label>
+        Station PIN (when required)
+        <input
+          name="station"
+          autoComplete="off"
+          value={pin}
+          onChange={(e) => setPin(e.target.value)}
+          inputMode="numeric"
+          pattern="[0-9]{8}"
+        />
+      </label>
+      {Detector && (
+        <label>
+          Scan station QR
+          <input
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              setPin('');
+              show('');
+              try {
+                if (file.size > 12000000) throw Error();
+                const image = await createImageBitmap(file);
+                try {
+                  const codes = await new Detector({ formats: ['qr_code'] }).detect(image);
+                  if (codes.length !== 1 || !/^\d{8}$/.test(codes[0]!.rawValue)) throw Error();
+                  setPin(codes[0]!.rawValue);
+                } finally {
+                  image.close();
+                }
+              } catch {
+                show('Could not read a station QR. Enter the eight-digit PIN.');
+              }
+            }}
+          />
+        </label>
+      )}
+      {error && <span role="alert">{error}</span>}
+    </>
+  );
+}

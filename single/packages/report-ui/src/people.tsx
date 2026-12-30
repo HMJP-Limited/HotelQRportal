@@ -1,7 +1,7 @@
 import {Lab} from './rehearsal';
 import { WorkforceChecks } from './workforce-checks';
 import {ReceiptImport} from './receipt-import';
-import { Kiosk } from './kiosk';
+import { Kiosk, StationCode } from './kiosk';
 import { zipSync, strToU8 } from 'fflate';
 import { Calendar } from './calendar';
 import { sheetDownload } from './spreadsheet';
@@ -1021,10 +1021,7 @@ export function People({
                   <form onSubmit={(e) => submit(e, 'ClockOut')}>
                     <input type="hidden" name="reference" value={state.clock.reference} />
                     <input type="hidden" name="reason" value="Employee clock-out" />
-                    <label>
-                      Station PIN (optional)
-                      <input name="station" inputMode="numeric" pattern="[0-9]{8}" />
-                    </label>
+                    <StationCode />
                     <label>
                       Unpaid break in minutes
                       <input
@@ -1053,10 +1050,7 @@ export function People({
               ) : (
                 <form onSubmit={(e) => submit(e, 'ClockIn')}>
                   <input type="hidden" name="reason" value="Employee clock-in" />
-                  <label>
-                    Station PIN (optional)
-                    <input name="station" inputMode="numeric" pattern="[0-9]{8}" />
-                  </label>
+                  <StationCode />
                   <button disabled={busy} className="pp-primary">
                     Clock in
                   </button>

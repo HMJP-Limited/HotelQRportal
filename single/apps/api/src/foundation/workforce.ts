@@ -232,8 +232,8 @@ export async function workforce(
       user.roles.some((r) => r.propertyId === p),
   );
   const [hotel] = await tx.$queryRaw<
-    { today: string; now: string; currency: string }[]
-  >`select (now() at time zone "timeZone")::date::text today,to_char(now() at time zone "timeZone",'YYYY-MM-DD"T"HH24:MI') as now,"baseCurrency" currency from properties where id=${p} and status='active'`;
+    { today: string; now: string; currency: string; tz: string }[]
+  >`select "timeZone" as tz,(now() at time zone "timeZone")::date::text today,to_char(now() at time zone "timeZone",'YYYY-MM-DD"T"HH24:MI') as now,"baseCurrency" currency from properties where id=${p} and status='active'`;
   const testUsers = await tx.user.findMany({
     where: { isTestAccount: true, roleAssignments: { some: { propertyId: p } } },
     select: { id: true },
@@ -2437,7 +2437,8 @@ export async function workforce(
               if (exit && !ref.some((x) => x.kind === 'Clearance'))
                 add('Complete exit clearance', exit.fields.day);
               if (exit && exit.fields.day < hotel.today) return tasks;
-              for(const r of onboarding([e,...ref],hotel.today,e.id)) add("Onboarding · "+r.step,r.deadline);
+              for (const r of onboarding([e, ...ref], hotel.today, e.id))
+                add('Onboarding · ' + r.step, r.deadline);
               if (
                 !ref.some(
                   (x) =>
@@ -3436,6 +3437,41 @@ export async function workforce(
     );
     requireThat(v.reference === (target?.id ?? input.id), 'Invalid reference');
     checkProof(station.fields, v, person.id);
+    const day = new Intl.DateTimeFormat('sv-SE', { timeZone: hotel.tz }).format(
+      new Date(+v.captured),
+    );
+    const work = rows
+      .filter(
+        (x) =>
+          ['Contract', 'Assignment'].includes(x.kind) &&
+          x.fields.employee === person.id &&
+          x.fields.start <= day &&
+          x.fields.end >= day,
+      )
+      .sort(
+        (a, b) =>
+          b.fields.start.localeCompare(a.fields.start) ||
+          Number(b.kind === 'Assignment') - Number(a.kind === 'Assignment'),
+      )[0];
+    requireThat(
+      work?.fields.outlet === station.fields.outlet &&
+        !rows.some(
+          (x) => x.kind === 'Exit' && x.fields.employee === person.id && x.fields.day < day,
+        ),
+      'Check assigned outlet on the capture date',
+    );
+    requireThat(
+      !all.some(
+        (x) =>
+          x.kind === 'KioskEvent' &&
+          x.author === (target?.author ?? who) &&
+          x.id !== (target?.id ?? input.id) &&
+          x.decision !== 'Declined' &&
+          v.direction === x.fields.direction &&
+          Math.abs(+v.captured - Number(x.fields.captured)) < 60000,
+      ),
+      'Repeated punch within one minute. Review saved evidence.',
+    );
   }
   if (k === 'StaffAppraisal') unique('employee', 'period');
   if (k === 'WelfareAward') {
