@@ -13,3 +13,25 @@ it('matches Nigerian contact formats privately and uses the latest correction', 
       .possibleDuplicates,
   ).toBe('None');
 });
+import { coverage } from './workforce-controls.js';
+
+it('counts distinct starts for targets and carries overnight coverage forward', () => {
+  const result = coverage(
+    [
+      r('Staffing', { day: today, outlet: 'a', units: '1' }),
+      r('Duty', {
+        arrival: '2026-12-29T23:00',
+        departure: today + 'T02:00',
+        employee: '1',
+        outlet: 'a',
+        reference: 'd',
+      }),
+    ],
+    today,
+    today,
+  );
+  expect(result[0]).toMatchObject({
+    shortfall: '1',
+    hourlyFromMidnight: expect.stringMatching(/^1 1 0/),
+  });
+});

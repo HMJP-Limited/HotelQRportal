@@ -45,3 +45,38 @@ export function fileReview(rows: Entry[], today: string): Data[] {
     };
   });
 }
+
+import { duties } from './rota.js';
+export function coverage(rows: Entry[], from: string, through: string, outlet?: string): Data[] {
+  const plan = duties(rows),
+    seen = new Set<string>(),
+    result: Data[] = [];
+  for (const { kind, fields: f } of rows) {
+    if (kind !== 'Staffing' || f.day < from || f.day > through || (outlet && f.outlet !== outlet))
+      continue;
+    const key = f.day + '|' + f.outlet;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const local = plan.filter((d) => d.outlet === f.outlet);
+    const booked = new Set(local.filter((d) => d.arrival.startsWith(f.day)).map((d) => d.employee))
+      .size;
+    const hours = Array.from(
+      { length: 24 },
+      (_, i) => f.day + 'T' + String(i).padStart(2, '0') + ':00',
+    );
+    const levels = hours.map(
+      (t) =>
+        new Set(local.filter((d) => d.arrival <= t && d.departure > t).map((d) => d.employee)).size,
+    );
+    result.push({
+      day: f.day,
+      outlet: f.outlet,
+      target: f.units,
+      booked: String(booked),
+      shortfall: String(Math.max(0, +f.units - booked)),
+      peakOnHour: String(Math.max(...levels)),
+      hourlyFromMidnight: levels.join(' '),
+    });
+  }
+  return result.sort((a, b) => a.day.localeCompare(b.day));
+}

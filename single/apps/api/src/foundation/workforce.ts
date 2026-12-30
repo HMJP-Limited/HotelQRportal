@@ -1,3 +1,4 @@
+import { coverage } from './workforce-controls.js';
 import { fileReview } from './workforce-controls.js';
 import { filingControl } from './compliance.js';
 import { outletPool } from './commission.js';
@@ -1171,6 +1172,13 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+
+    if (hr && policy?.timekeeping === 'Enabled' && enabled('Roster planner'))
+      sheets.push({
+        area: 'Roster',
+        title: 'Daily targets and hourly presence · midnight to 23:00 before breaks',
+        rows: coverage(rows, hotel.today, '9999-12-31'),
+      });
     if (hr && enabled('Personnel files'))
       sheets.push({
         area: 'People',
@@ -2966,6 +2974,12 @@ export async function workforce(
         +v.minutes <= 180 &&
         (v.activation !== 'Live' || (enabled('Station') && tools?.clock === 'Enabled')),
       'Enable stations and check tolerance (0–180 minutes)',
+    );
+  if (k === 'PublishDuty')
+    requireThat(
+      v.start <= v.end &&
+        coverage(rows, v.start, v.end, v.outlet).every((x) => x.shortfall === '0'),
+      'Resolve daily staffing shortfalls before publication',
     );
   if (k === 'PublishDuty' || k === 'Availability') unique('reference');
   if (k === 'Cycle') {
