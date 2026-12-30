@@ -202,3 +202,13 @@ it('provides an exercise for every launch gate without self-certifying', () => {
   expect(p.length).toBeGreaterThanOrEqual(9);
   expect(p.every((x) => x.proof !== 'Signed evidence' && x.next !== 'Complete')).toBe(true);
 });
+
+it('budgets a grade once per employee and flags missing hospitality rates', () => {
+  const c = row('Contract', { grade: 'A', employee: 'e', outlet: 'x' });
+  const x = audit.gradePlan(
+    [row('Grade', { code: 'A', basic: '200', housing: '40' }), c, c],
+    '2026-01-01',
+  )[0];
+  expect(x.beforeOverrides).toBe('240.00');
+  expect(x.outletsWithoutBothRates).toBe('1');
+});

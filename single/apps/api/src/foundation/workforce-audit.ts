@@ -520,3 +520,46 @@ export function trainingPack(rows: Entry[], today: string): Data[] {
     proof: guides[x.test]?.[1] || 'Signed evidence',
   }));
 }
+export function gradePlan(rows: Entry[], day: string): Data[] {
+  const live = rows
+    .filter(
+      (x) => (!x.fields.start || x.fields.start <= day) && (!x.fields.end || x.fields.end >= day),
+    )
+    .sort((a, b) => (b.fields.start || '').localeCompare(a.fields.start || ''));
+  const contracts = live.filter((x) => x.kind === 'Contract'),
+    grades = live.filter((x) => x.kind === 'Grade');
+  return Array.from(
+    new Set([...grades.map((x) => x.fields.code), ...contracts.map((x) => x.fields.grade)]),
+  ).map((code) => {
+    const g = grades.find((x) => x.fields.code === code)?.fields;
+    const pay = ['basic', 'housing', 'transport', 'other'].reduce(
+      (v, k) => v + amount(g?.[k] || '0'),
+      0,
+    );
+    const people = new Set(
+      contracts.filter((c) => c.fields.grade === code).map((x) => x.fields.employee),
+    );
+    const outlets = new Set(
+      contracts.filter((c) => c.fields.grade === code).map((x) => x.fields.outlet),
+    );
+    const gaps = [...outlets].filter(
+      (o) =>
+        !live.some((x) => x.kind === 'Premium' && x.fields.outlet === o) ||
+        !live.some((x) => x.kind === 'DutyPay' && x.fields.outlet === o),
+    );
+    return {
+      grade: code,
+      contracts: String(people.size),
+      monthlyDefault: money(pay),
+      beforeOverrides: money(pay * people.size),
+      outletsWithoutBothRates: String(gaps.length),
+      next: !g
+        ? 'Missing grade'
+        : pay < amount(g.floor || '0') || (g.ceiling && pay > amount(g.ceiling))
+          ? 'Review grade limits'
+          : gaps.length
+            ? 'Check weekend, night and holiday eligibility'
+            : 'Check individual overrides',
+    };
+  });
+}

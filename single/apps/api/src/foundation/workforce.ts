@@ -1,3 +1,4 @@
+import { gradePlan } from './workforce-audit.js';
 import { trainingPack } from './workforce-audit.js';
 import { recoveryAssurance } from './workforce-audit.js';
 import { dispatchScenarios } from './workforce-audit.js';
@@ -1480,6 +1481,12 @@ export async function workforce(
         area: 'QR Admin',
         title: 'Launch workbook · role demonstrations and evidence',
         rows: trainingPack(rows, hotel.today),
+      });
+    if ((pay || review) && policy?.preview === 'Enabled')
+      sheets.push({
+        area: 'Payroll',
+        title: 'Salary structure · current grade envelopes and allowance coverage',
+        rows: gradePlan(rows, hotel.today),
       });
     if (hr && enabled('Personnel files'))
       sheets.push({
