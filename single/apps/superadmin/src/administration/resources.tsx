@@ -308,7 +308,12 @@ export function Resources({ propertyId }: { propertyId: string }) {
             <span>Alerts in QR Admin at 80% · 90% · 95%</span>
           </div>
           <h3>Release capacity</h3>
-          <p>Space needed for another build · {size(Math.max(0, 6.5*2**30 - Math.min(disk.free,disk.scratch ?? disk.free)))} · Free after eligible retirements (estimate) · {size(Math.min(disk.total,disk.free+(disk.audit?.pending.bytes ?? 0)))}</p>
+          <p>
+            Space needed for another build ·{' '}
+            {size(Math.max(0, 6.5 * 2 ** 30 - Math.min(disk.free, disk.scratch ?? disk.free)))} ·
+            Free after eligible retirements (estimate) ·{' '}
+            {size(Math.min(disk.total, disk.free + (disk.audit?.pending.bytes ?? 0)))}
+          </p>
           <p>
             Packaging reserve ·{' '}
             {disk.free < 6.5 * 2 ** 30 || (disk.scratch ?? Infinity) < 6.5 * 2 ** 30
@@ -332,6 +337,26 @@ export function Resources({ propertyId }: { propertyId: string }) {
               </small>
             </>
           )}
+          <p role={disk.percent >= 85 ? 'alert' : 'status'}>
+            {disk.percent >= 90
+              ? 'Emergency · check verified cleanup and protect recovery files'
+              : disk.percent >= 85
+                ? 'Escalate to management and pause nonessential builds'
+                : disk.percent >= 80
+                  ? 'Accelerate archival of completed builds'
+                  : disk.percent >= 75
+                    ? 'Review preventive cleanup'
+                    : 'Routine monitoring'}
+          </p>
+          <p>
+            Last 24 hours ·{' '}
+            {size(
+              d.history
+                .filter((h) => h.at >= m.at - 86400)
+                .reduce((sum, h) => sum + (h.freed || 0), 0),
+            )}{' '}
+            reclaimed in recorded cleanup jobs · {size(total)} in current preview
+          </p>
           <p role="status">{forecast(d.samples, disk.free, disk.total)}</p>
           {d.samples.length > 1 && (
             <div className="host-samples">

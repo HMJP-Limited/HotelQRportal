@@ -1,7 +1,15 @@
 #!/bin/sh
 set -eu
-# Keep 5 GiB free after the anticipated 1.5 GiB packaging burst.
+# Always check the production disk, including when packaging uses tmpfs.
+check_space() {
+  free=$(df -Pk "$1" | awk 'END {print $4}')
+  [ "$free" -ge "$2" ] || { echo "Build suspended. Need $3 GiB available at $1" >&2; exit 1; }
+}
+check_space / 41943040 40
 for path do
-  free=$(df -Pk "$path" | awk 'END {print $4}')
-  [ "$free" -ge 6815744 ] || { echo "Build suspended. Need 6.5 GiB available at $path" >&2; exit 1; }
+  if [ "$(stat -c %d "$path")" = "$(stat -c %d /)" ]; then
+    check_space "$path" 43515904 41.5
+  else
+    check_space "$path" 6815744 6.5
+  fi
 done
