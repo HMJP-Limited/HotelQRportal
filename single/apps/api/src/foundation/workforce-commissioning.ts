@@ -112,3 +112,46 @@ export function onboarding(rows: Entry[], today: string, employee?: string): Dat
         withoutCurrentDocument: String(g.missing),
       }));
 }
+export function integrity(all: Row[], now: string): Data[] {
+  const rows = all.filter((x) => x.decision !== 'Declined');
+  const found: Data[] = [];
+  for (const e of rows.filter((x) => x.kind === 'Employee' && x.decision === 'Approved')) {
+    const own = rows.filter((x) => x.fields.employee === e.id);
+    const times = own
+      .filter((x) => x.kind === 'Time')
+      .sort((a, b) => a.fields.arrival.localeCompare(b.fields.arrival));
+    const flag = (x: Row, reason: string) =>
+      found.push({
+        number: e.fields.number,
+        outlet: x.fields.outlet,
+        start: x.fields.arrival,
+        end: x.fields.departure,
+        status: x.decision || 'Pending',
+        reason,
+        reference: x.fields.reference,
+      });
+    let last: Row | undefined;
+    for (const x of times) {
+      const f = x.fields;
+      if (last && last.fields.departure > f.arrival)
+        flag(x, last.fields.arrival === f.arrival ? 'Repeated arrival' : 'Overlapping time');
+      if (!last || last.fields.departure < f.departure) last = x;
+      const duration = (Date.parse(f.departure + 'Z') - Date.parse(f.arrival + 'Z')) / 60000;
+      if (duration > 960 || duration <= Number(f.breakMinutes))
+        flag(x, 'Check duration and breaks');
+    }
+    for (const d of own.filter(
+      (x) => x.kind === 'Duty' && x.decision === 'Approved' && x.fields.departure <= now,
+    )) {
+      const matched = times.filter(
+        (x) =>
+          x.fields.outlet === d.fields.outlet &&
+          x.fields.departure > d.fields.arrival &&
+          x.fields.arrival < d.fields.departure,
+      );
+      if (!matched.length) flag(d, 'Missing time · check leave or duty changes');
+      else if (!matched.some((x) => x.decision === 'Approved')) flag(d, 'Time awaiting approval');
+    }
+  }
+  return found;
+}

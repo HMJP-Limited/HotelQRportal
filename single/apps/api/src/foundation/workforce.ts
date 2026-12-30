@@ -1,3 +1,4 @@
+import { integrity } from './workforce-commissioning.js';
 import { onboarding } from './workforce-commissioning.js';
 import { commissioning } from './workforce-commissioning.js';
 import { sandbox, attendanceLab } from './rehearsal.js';
@@ -1259,6 +1260,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (hr && policy?.timekeeping === 'Enabled' && enabled('Roster planner'))
+      sheets.push({
+        area: 'Attendance',
+        title: 'Attendance exceptions for independent review',
+        rows: integrity(all, hotel.now),
+      });
     if (hr && enabled('Personnel files'))
       sheets.push({
         area: 'People',
