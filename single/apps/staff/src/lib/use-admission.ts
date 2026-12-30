@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 type Option = {
   room: string;
   number: string;
@@ -41,6 +41,7 @@ export function useAdmission(p: AdmissionProps) {
     [busy, wait] = useState(false),
     [note, say] = useState(''),
     [form, edit] = useState<Record<string, string>>({});
+  const pending = useRef<{ id: string; extra: object } | undefined>(undefined);
   const controls: Control[] = [];
   function button(label: string, run: () => void) {
     controls.push({ label, run });
@@ -53,12 +54,16 @@ export function useAdmission(p: AdmissionProps) {
     wait(true);
     say('');
     try {
+      if (op === 'admit' && pending.current?.extra !== extra)
+        pending.current = { id: p.uuid(), extra };
+      else if (op !== 'admit') pending.current = undefined;
       const response = await p.send({
         booking: p.booking,
         op,
-        ...(op === 'preview' ? {} : { id: p.uuid() }),
+        ...(op === 'preview' ? {} : { id: pending.current?.id ?? p.uuid() }),
         ...extra,
       });
+      pending.current = undefined;
       if (op === 'preview') set(response);
       else {
         set(undefined);
@@ -81,6 +86,8 @@ export function useAdmission(p: AdmissionProps) {
   }
   if (busy) return [{ label: 'Rechecking admission…' }] as Control[];
   if (note) controls.push({ label: note });
+  const retry = pending.current;
+  if (retry) button('Retry same check-in request', () => void perform('admit', retry.extra));
   button(
     (data ? 'Refresh admission' : 'Check admission') + ' · ' + p.reference,
     () => void perform('preview'),

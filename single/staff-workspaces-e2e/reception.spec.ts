@@ -350,7 +350,7 @@ test('rechecks the selected arrival and limits exceptions to reviewers', async (
       },
     }),
   );
-  let submitted = 0;
+  const submitted: string[] = [];
   await page.route('**/staff/reception/admission/*', (r) => {
     const x = r.request().postDataJSON();
     expect(x.booking).toBe(booking);
@@ -391,7 +391,8 @@ test('rechecks the selected arrival and limits exceptions to reviewers', async (
       registration: 'REG-1',
       accepted: true,
     });
-    submitted++;
+    submitted.push(x.id);
+    if (submitted.length === 1) return r.abort();
     return r.fulfill({ json: { message: 'Saved' } });
   });
   await page.goto('/reception');
@@ -409,6 +410,82 @@ test('rechecks the selected arrival and limits exceptions to reviewers', async (
       path: process.env.RECEPTION_SHOTS + '/admit-' + test.info().project.name + '.png',
     });
   await desk.getByText('Check in to room 102').click();
+  await desk.getByText('Retry same check-in request').click();
   await expect(desk.getByText(/Check-in recorded/)).toBeVisible();
-  expect(submitted).toBe(1);
+  expect(submitted).toHaveLength(2);
+  expect(submitted[0]).toBe(submitted[1]);
+});
+test('issues a minimal stay document and requests a controlled duplicate', async ({ page }) => {
+  await fixture(page, 'front_desk');
+  const booking = '22222222-2222-4222-8222-222222222222';
+  await page.route('**/staff/reception/workspace*', (r) =>
+    r.fulfill({
+      json: {
+        layout: '08',
+        property: propertyId,
+        operator: 'Tester',
+        operatorId: 'fixture-owner',
+        properties: [{ id: propertyId, name: 'Ternopil Dew Hotel' }],
+        now: '2026-12-30T12:00:00Z',
+        today: '2026-12-30',
+        manage: true,
+        bookings: [],
+        selected: {
+          id: booking,
+          number: '102',
+          reference: 'CASE-1',
+          state: 'In house',
+          arrival: '2026-12-30',
+          departure: '2026-12-31',
+        },
+      },
+    }),
+  );
+  let copy = 0;
+  const jobs: string[] = [];
+  await page.exposeFunction('recordPrint', (body: string) => jobs.push(body));
+  await page.addInitScript(() => {
+    window.print = () => {
+      void (window.parent as unknown as { recordPrint: (s: string) => void }).recordPrint(
+        document.body.innerText,
+      );
+    };
+  });
+  await page.route('**/staff/reception/stay-documents/*', (r) => {
+    const x = r.request().postDataJSON();
+    expect(x.booking).toBe(booking);
+    if (x.op === 'list')
+      return r.fulfill({
+        json: { options: [{ segment: booking, revision: 1, kind: 'card', copy }] },
+      });
+    expect(x.copy).toBe(copy);
+    if (copy) expect(x.reason).toBe('REP-01');
+    return r.fulfill({
+      json: {
+        lines: [
+          'Ternopil Dew Hotel',
+          'Registration card',
+          copy++ ? 'DUPLICATE' : 'ORIGINAL',
+          'Room 102',
+          'Reservation CASE-1',
+        ],
+      },
+    });
+  });
+  await page.goto('/reception');
+  const desk = page.getByRole('region', { name: 'Stay documents' });
+  await expect(page.getByText('Check admission · CASE-1')).toHaveCount(0);
+  await desk.getByText('Stay documents · CASE-1').click();
+  await desk.getByText('Issue registration card').click();
+  await expect.poll(() => jobs.length).toBe(1);
+  expect(jobs[0]).toContain('ORIGINAL');
+  await desk.getByText('Stay documents · CASE-1').click();
+  await desk.getByLabel('Reprint approval reference').fill('REP-01');
+  if (process.env.RECEPTION_SHOTS)
+    await desk.screenshot({
+      path: process.env.RECEPTION_SHOTS + '/document-' + test.info().project.name + '.png',
+    });
+  await desk.getByText('Reprint 1 · registration card').click();
+  await expect.poll(() => jobs.length).toBe(2);
+  expect(jobs[1]).toContain('DUPLICATE');
 });

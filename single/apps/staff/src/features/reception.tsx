@@ -1,3 +1,4 @@
+import { useStayDocuments, type IssueProps } from '../lib/use-stay-documents.js';
 import { useAdmission, type AdmissionProps } from '../lib/use-admission.js';
 import { useGuestRegister, type RegisterProps } from '../lib/use-guest-register.js';
 import { deskOutbox } from '../lib/desk-outbox.js';
@@ -236,6 +237,21 @@ function Desk({
         </button>
       </header>
       {data.layout && data.manage && continuity}
+      {visible && online && data.layout && data.manage && booking?.state === 'In house' && (
+        <StayDocuments
+          key={user + hotel + booking.id}
+          booking={booking.id}
+          reference={booking.reference}
+          uuid={() => crypto.randomUUID()}
+          send={(body) =>
+            api('/api/v1/staff/reception/stay-documents/' + data.property, {
+              method: 'POST',
+              cache: 'no-store',
+              body: JSON.stringify(body),
+            })
+          }
+        />
+      )}
       {visible &&
         online &&
         data.layout &&
@@ -673,6 +689,51 @@ function Admission(props: AdmissionProps) {
           <label key={i}>
             {c.label}
             <input autoComplete="off" value={c.value} onChange={(e) => c.set?.(e.target.value)} />
+          </label>
+        ) : (
+          <span key={i}>{c.label}</span>
+        ),
+      )}
+    </section>
+  );
+}
+function StayDocuments(props: Omit<IssueProps, 'print'>) {
+  const controls = useStayDocuments({
+    ...props,
+    print: async (lines) => {
+      const frame = document.createElement('iframe');
+      frame.title = 'Stay document print job';
+      frame.style.position = 'fixed';
+      frame.style.left = '-10000px';
+      document.body.appendChild(frame);
+      try {
+        const doc = frame.contentDocument!,
+          view = frame.contentWindow!;
+        doc.title = lines[1]!;
+        doc.body.style.cssText = 'padding:24px;font:16px/1.5 sans-serif;overflow-wrap:anywhere';
+        lines.forEach((line, i) => {
+          const el = doc.createElement(i === 1 ? 'h1' : i === 2 ? 'h2' : 'p');
+          el.textContent = line;
+          doc.body.append(el);
+        });
+        view.focus();
+        view.print();
+      } finally {
+        frame.remove();
+      }
+    },
+  });
+  return (
+    <section aria-label="Stay documents" className="rx-continuity">
+      {controls.map((c, i) =>
+        c.run ? (
+          <button type="button" key={i} onClick={c.run}>
+            {c.label}
+          </button>
+        ) : c.set ? (
+          <label key={i}>
+            {c.label}
+            <input value={c.value} autoComplete="off" onChange={(e) => c.set?.(e.target.value)} />
           </label>
         ) : (
           <span key={i}>{c.label}</span>

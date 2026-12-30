@@ -1906,7 +1906,7 @@ registry.registerPath({
   method: 'post',
   path: '/api/v1/admin/room-stays',
   tags: ['admin', 'pms'],
-  summary: 'Register a stay or refresh undated verification in an unmanaged room',
+  summary: 'Register a vacant room or acknowledge an identical active stay',
   security: adminSecurity,
   request: { body: { content: { 'application/json': { schema: SyncRoomStaySchema } } } },
   responses: {
@@ -1921,7 +1921,7 @@ registry.registerPath({
   tags: ['admin', 'pms'],
   summary: 'Close the active room stay and invalidate new room-charge verification',
   security: adminSecurity,
-  request: { params: z.object({ roomId: z.string().uuid() }) },
+  request: { params: z.object({ roomId: z.string().uuid() }), query:z.object({stayId:z.string().uuid()}) },
   responses: { 200: { description: 'Stay closed' }, 403: { description: 'Out of role scope' } },
 });
 

@@ -45,6 +45,19 @@ export async function admissionDesk(
   permit(c.access.front && (checkin || ['credit', 'move', 'early'].some(can)));
   const b = (await bookings(c)).find((v) => v.id === x.booking);
   permit(b);
+  if (x.op === 'admit') {
+    permit(checkin);
+    const [previous] = await tx.$queryRaw<{ matched: boolean }[]>`
+     select e.actor=${who} and e.operation='Arrival' and e.result->>'booking'=${b.id}
+      and e.result#>>'{admission,token}'=${x.token} and e.result#>>'{admission,room}'=${x.room}
+      and e.result->>'registration'=${x.registration}
+      and exists(select from stay_headers h join room_stays s on s.id=h.id where h.property_id=${p} and h.booking=${b.id} and s."guestNameDigest"=${crypto.blindIndex('room-charge-guest-name', x.guest)}) as matched
+     from hotel_evidence e where e.property_id=${p} and e.id=${x.id}`;
+    if (previous) {
+      current(previous.matched);
+      return { message: 'Already recorded', stay: b.id };
+    }
+  }
   const policy = rule(c, 'arrival');
   requireThat(
     policy.enabled && liveRegister(c),
@@ -93,7 +106,7 @@ export async function admissionDesk(
       option && option.room === x.room && b.partySize,
       'Refresh admission and verify the current room, price and approval.',
     );
-    return command(
+    const saved = await command(
       { ...c, admission: { room: x.room, token: x.token } },
       {
         kind: 'Arrival',
@@ -108,6 +121,7 @@ export async function admissionDesk(
         },
       },
     );
+    return { ...saved, stay: b.id };
   }
   if (x.op === 'wait') {
     permit(checkin);

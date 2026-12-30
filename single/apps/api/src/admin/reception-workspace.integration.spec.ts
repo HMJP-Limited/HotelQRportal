@@ -1111,3 +1111,90 @@ it('blocks direct PMS admission and preserves a reservation while a previous occ
   ).toEqual([{ room }, { room }]);
   expect((await db.roomStay.findUniqueOrThrow({ where: { id: old.id } })).checkedOutAt).toBeNull();
 });
+import { documentInput } from './stay-documents.js';
+it('recovers a lost admission acknowledgement without a second folio, occupant, night or posting', async () => {
+  const { p, booking, register, preview, run, admit, member, room } = await admissionFixture();
+  await register();
+  const [choice] = (await preview()).options;
+  const input = admit(choice);
+  await run(input);
+  expect(await run(input)).toMatchObject({ stay: booking, message: 'Already recorded' });
+  for (const invalid of [
+    { registration: 'OTHER' },
+    { guest: 'Wrong guest' },
+    { room: uuid() },
+    { token: '1'.repeat(64) },
+  ])
+    await expect(run({ ...input, ...invalid })).rejects.toThrow();
+  await expect(run(input, await member('group_admin'))).rejects.toThrow();
+  expect(
+    await db.$queryRaw`select h.stay,h.room,h.segment,h.folio_ref,h.business_day=b.arrival as valid from stay_segments h join hotel_bookings b on b.id=h.booking where h.property_id=${p} and h.booking=${booking}`,
+  ).toEqual([{ stay: booking, segment: booking, room, folio_ref: 'RES-001', valid: true }]);
+  expect(
+    await db.$queryRaw`select role from stay_occupants where property_id=${p} and stay=${booking}`,
+  ).toEqual([{ role: 'Lead' }]);
+  expect(
+    await db.$queryRaw`select room from hotel_nights where property_id=${p} and booking=${booking}`,
+  ).toEqual([{ room }, { room }]);
+  expect(
+    await db.$queryRaw`select id from hotel_evidence where property_id=${p} and operation='Arrival'`,
+  ).toEqual([{ id: input.id }]);
+  expect(await db.$queryRaw`select event from store_postings where property_id=${p}`).toEqual([]);
+});
+it('controls first issue, duplicate marking, expired instructions and privacy on committed stays only', async () => {
+  const { p, booking, owner, policy, desk, register, preview, run, admit, fields } =
+    await admissionFixture();
+  const doc = async (body: object, user = owner, step = 'verified') =>
+    registerDesk.stayDocument(user, p, documentInput.parse({ ...body, booking }), step);
+  const issue = (kind: string, copy = 0) => ({
+    id: uuid(),
+    op: 'issue',
+    kind,
+    copy,
+    segment: booking,
+    revision: 1,
+  });
+  await policy('stay-cards', { enabled: true, reprints: 1 });
+  await policy('room-keys', { enabled: true, reprints: 0, requiresCard: true });
+  await register();
+  await expect(doc(issue('card'))).rejects.toThrow();
+  await run(admit((await preview()).options[0]));
+  await expect(doc({ op: 'list' }, desk)).rejects.toThrow();
+  await expect(doc(issue('key'))).rejects.toThrow();
+  await expect(doc({ ...issue('card'), revision: 2 })).rejects.toThrow();
+  const results = await Promise.allSettled([doc(issue('card')), doc(issue('card'))]);
+  expect(results.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+  expect(JSON.stringify(results)).toContain('ORIGINAL');
+  for (const secret of Object.values(fields)) expect(JSON.stringify(results)).not.toContain(secret);
+  await expect(doc(issue('card', 1))).rejects.toThrow();
+  await expect(doc({ ...issue('card', 1), reason: 'REP-1' }, owner, 'expired')).rejects.toThrow();
+  const second = await doc({ ...issue('card', 1), reason: 'REP-1' });
+  expect(JSON.stringify(second)).toContain('DUPLICATE');
+  await expect(doc({ ...issue('card', 2), reason: 'REP-2' })).rejects.toThrow();
+  expect(JSON.stringify(await doc(issue('key')))).toContain('Key issuance instruction');
+  expect(await db.auditLog.count({ where: { propertyId: p, targetType: 'StayDocument' } })).toBe(3);
+  await db.roomStay.update({ where: { id: booking }, data: { checkedOutAt: new Date() } });
+  await expect(doc({ op: 'list' })).rejects.toThrow();
+});
+it('does not create a header after failed conversion and does not print a key for a blocked room', async () => {
+  const { p, booking, owner, policy, room, register, preview, run, admit } =
+    await admissionFixture();
+  const [choice] = (await preview()).options;
+  await expect(run(admit(choice))).rejects.toThrow();
+  expect(await db.$queryRaw`select id from stay_headers where booking=${booking}`).toEqual([]);
+  await register();
+  await run(admit(choice));
+  await policy('room-keys', { enabled: true, reprints: 0, requiresCard: false });
+  await db.$executeRaw`insert into hotel_controls(property_id,id,kind,code,data,author) values(${p},${uuid()},'RoomBlock',${room},'{"condition":"Maintenance"}',${owner.id})`;
+  await expect(
+    registerDesk.stayDocument(owner, p, {
+      op: 'issue',
+      booking,
+      segment: booking,
+      kind: 'key',
+      revision: 1,
+      copy: 0,
+      id: uuid(),
+    }),
+  ).rejects.toThrow();
+});

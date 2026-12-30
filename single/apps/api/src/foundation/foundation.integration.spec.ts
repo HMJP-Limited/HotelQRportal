@@ -2604,6 +2604,8 @@ it('shared diary moves a local folio once, preserves its window and rejects a co
   });
   const result = await folios.update(stay.id, owner, request);
   expect(await folios.update(stay.id, owner, request)).toEqual(result);
+  const segments=await db.$queryRaw<{segment:string,room:string,active:boolean}[]>`select segment,room,departed is null as active from stay_segments where property_id=${p} and stay=${stay.id} order by active`
+  expect(segments).toEqual([{segment:stay.id,room,active:false},{segment:result.id,room:destination,active:true}])
   const rooms = await folios.rooms(owner);
   expect(rooms.find((r) => r.id === room)?.stays).toHaveLength(0);
   expect(rooms.find((r) => r.id === destination)?.stays[0].window?.expectedDeparture).toEqual(
@@ -2630,20 +2632,22 @@ it('shared diary allows only one competing walk-in or manual channel claim', asy
   ).toBe(1);
 });
 
-it('shared diary keeps undated legacy verification but prevents silent replacement of dated stays', async () => {
+it('shared diary permits exact sync retries and rejects silent replacement of active stays', async () => {
   const { owner, room } = await fixture();
   const service = new RoomChargeService(
     db,
     new PhoneEncryptionService(new ConfigService()),
     new AuditService(db),
   );
-  const register = () =>
-    service.syncStay({ roomId: room, guestName: 'Legacy guest', folioRef: uuid() }, owner);
+  const folioRef=uuid()
+  const register = (ref=folioRef) =>
+    service.syncStay({ roomId: room, guestName: 'Legacy guest', folioRef: ref }, owner);
   const first = await register();
   const next = await register();
-  expect(
-    (await db.roomStay.findUniqueOrThrow({ where: { id: first.id } })).checkedOutAt,
-  ).toBeTruthy();
+  expect(next.id).toBe(first.id)
+  await expect(register(uuid())).rejects.toMatchObject({status:409})
+  await expect(service.checkout(room,owner,uuid())).rejects.toMatchObject({status:409})
+  expect((await db.roomStay.findUniqueOrThrow({where:{id:first.id}})).checkedOutAt).toBeNull()
   await new FolioController(db).update(next.id, owner, {
     action: 'departure',
     revision: 0,

@@ -3,6 +3,8 @@ import { guestPages, extras, guestLabels, type GuestPage } from '@hotelqr/contra
 import { ownerApi } from '../api.js';
 import './booking-inventory.css';
 const labels: Record<string, string> = {
+  reprints: 'Maximum additional copies per stay (0–20)',
+  requiresCard: 'Require a registration card before key instructions',
   depositPercent: 'Minimum verified deposit (% of agreed stay, 1–100)',
   creditLimit: 'Maximum unpaid balance on approved credit (₦, zero disables credit)',
   allowEarly: 'Permit independently approved early arrivals',
@@ -54,6 +56,13 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
   return (
     <section className="booking-register">
       <h2>{guestPages[page]}</h2>
+      {(page === 'room-keys' || page === 'stay-cards') && (
+        <p>
+          Only active registered stays qualify. Each issue and reprint is logged. A print
+          cancellation still counts as an issue. Key instructions require staff verification and
+          never unlock a door.
+        </p>
+      )}
       {page === 'arrival' && (
         <p>
           Activate guest registration first. Check-in uses the approved room arrival time and the

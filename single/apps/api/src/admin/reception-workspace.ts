@@ -1,3 +1,4 @@
+import { stayDocuments, documentInput } from './stay-documents.js';
 import { admissionDesk, admissionInput } from './admission-desk.js';
 import { register, registerAction, registerConfig, configAction } from './guest-register.js';
 import type { GuestPage } from '@hotelqr/contracts';
@@ -340,6 +341,25 @@ export class ReceptionWorkspaceController {
           message: 'Verify your identity to access protected registration controls.',
         },
       });
+  }
+  @Post('staff/reception/stay-documents/:propertyId')
+  @Header('Cache-Control', 'private, no-store')
+  stayDocument(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(documentInput)) input: z.infer<typeof documentInput>,
+    @Headers('x-step-up-token') step?: string,
+  ) {
+    if (input.op === 'issue' && input.copy) this.verifyRegister(step, user.id);
+    return this.db.$transaction(
+      async (tx) => {
+        await lock(tx, p);
+        const r = (await access(tx, user)).get(p);
+        permit(r?.manage && (await setting(tx, p)).layout);
+        return stayDocuments(await context(tx, p, user), r, input);
+      },
+      { timeout: 15000 },
+    );
   }
   @Post('staff/reception/admission/:propertyId')
   @Header('Cache-Control', 'private, no-store')

@@ -1,4 +1,6 @@
 export const guestPages = {
+  'stay-cards':'Registration cards',
+  'room-keys':'Room keys and electronic access',
   arrival: 'Arrival and keys',
   registration: 'Guest registration',
   visitors: 'Occupants and visitors',

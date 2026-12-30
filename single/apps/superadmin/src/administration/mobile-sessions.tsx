@@ -129,8 +129,8 @@ export function MobileSessions({
       {!desktop && propertyId && (
         <section className="staff-panel ops-plan">
           <h2>App updates &amp; diagnostics</h2>
-          <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot38-3.3.7.apk">
-            Download Android app · Pilot 38
+          <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot39-3.3.8.apk">
+            Download Android app · Pilot 39
           </a>
           <p>
             Manage release versions, device assignments and update history in Software &amp;

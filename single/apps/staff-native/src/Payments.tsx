@@ -963,7 +963,7 @@ export function Folios() {
               fields={[{ key: 'roomId', items: rooms.filter((r: any) => !r.stays.length) }]}
               body={(v) => ({ ...v, action: 'move' })}
             />
-            <Action path={'/admin/room-stays/' + id} title="Check out" danger method="DELETE" />
+            <Action path={'/admin/room-stays/' + id+'?stayId='+stay.id} title="Check out" danger method="DELETE" />
             {charges.status}
             {charges.data?.map((r: any) => (
               <View key={r.id} style={s.card}>

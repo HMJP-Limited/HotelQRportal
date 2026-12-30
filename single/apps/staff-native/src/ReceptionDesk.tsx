@@ -1,3 +1,6 @@
+import {useStayDocuments,type IssueProps} from '../../staff/src/lib/use-stay-documents'
+import {systemPrint} from './systemPrint'
+import {printToFileAsync} from 'expo-print'
 import {useAdmission,type AdmissionProps} from '../../staff/src/lib/use-admission'
 import {useGuestRegister,type RegisterProps} from '../../staff/src/lib/use-guest-register'
 import * as Picker from 'expo-image-picker'
@@ -175,6 +178,7 @@ export function ReceptionDeskScreen({
         {retry}
       </View>
       {data.layout && data.manage && continuity}
+      {data.layout&&data.manage&&b?.state==='In house'&&<StayDocuments key={client.user.id+o.propertyId+b.id} booking={b.id} reference={b.reference} uuid={randomUUID} send={body=>client.api('/staff/reception/stay-documents/'+o.propertyId,body,'POST')}/>}
       {data.layout && data.manage && b && ["Held","Confirmed"].includes(b.state) && <Admission key={client.user.id+o.propertyId+b.id+b.state} reference={b.reference} booking={b.id} today={data.today} uuid={randomUUID} refresh={()=>bump(v=>v+1)} send={body=>client.api("/staff/reception/admission/"+o.propertyId,body,"POST")}/>}
       {data.layout && data.manage && b && <GuestRegister key={client.user.id+o.propertyId+b.id} selecting={selecting} booking={b.id} send={body=>client.api("/staff/reception/register/"+o.propertyId,body,"POST")}/>}
       {data.layout && data.manage && quote ? (
@@ -463,4 +467,15 @@ c.upload?.(r.assets.map(a=>a.base64!))
 function Admission(props:AdmissionProps){
 const controls=useAdmission(props)
 return <View style={s.card}>{controls.map((c,i)=>c.run?<Button key={i} light title={c.label} onPress={c.run}/>:c.set?<Field key={i} label={c.label} value={c.value} autoCorrect={false} onChangeText={c.set}/>:<Text key={i}>{c.label}</Text>)}</View>
+}
+function StayDocuments(props:Omit<IssueProps,'print'>){
+const controls=useStayDocuments({...props,print:async lines=>{
+ const html='<html><head><meta charset="utf-8"></head><body style="padding:24px;font:16px/1.5 sans-serif;overflow-wrap:anywhere">'+lines.map((line,i)=>{
+ const tag=i===1?'h1':i===2?'h2':'p'
+ return '<'+tag+'>'+line.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')+'</'+tag+'>'
+ }).join('')+'</body></html>'
+ const file=new File((await printToFileAsync({html,width:595,height:842})).uri)
+ try{await systemPrint(file.uri)}finally{if(file.exists)file.delete()}
+}})
+return <View style={s.card}>{controls.map((c,i)=>c.run?<Button key={i} light title={c.label} onPress={c.run}/>:c.set?<Field key={i} label={c.label} value={c.value} onChangeText={c.set}/>:<Text key={i}>{c.label}</Text>)}</View>
 }

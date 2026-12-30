@@ -1,4 +1,13 @@
-import { Body, Controller, Delete, Param, Post, UseGuards } from '@nestjs/common';
+import {
+  Query,
+  ParseUUIDPipe,
+  Body,
+  Controller,
+  Delete,
+  Param,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { SyncRoomStaySchema, type SyncRoomStay } from '@hotelqr/contracts';
 import { CurrentUser } from '../common/decorators/request.decorators.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
@@ -24,7 +33,11 @@ export class RoomStayController {
 
   @Delete(':roomId')
   @Roles('front_desk', 'manager', 'property_admin', 'group_admin')
-  checkout(@Param('roomId') roomId: string, @CurrentUser() user: StaffUserData) {
-    return this.roomCharges.checkout(roomId, user);
+  checkout(
+    @Param('roomId') roomId: string,
+    @Query('stayId', ParseUUIDPipe) stayId: string,
+    @CurrentUser() user: StaffUserData,
+  ) {
+    return this.roomCharges.checkout(roomId, user, stayId);
   }
 }

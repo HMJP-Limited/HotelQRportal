@@ -57,6 +57,10 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
         'Check the confirmed arrival date.',
       );
       checkRevision(booking, v);
+      const [claim] = await tx.$queryRaw<
+        { complete: boolean }[]
+      >`select count(*)=(${booking.departure}::date-${booking.arrival}::date) as complete from hotel_nights where property_id=${p} and booking=${booking.id} and room=${booking.room} and night>=${booking.arrival}::date and night<${booking.departure}::date`;
+      requireThat(claim.complete, 'Reconcile missing reservation nights before admission.');
       const admission = await enforceAdmission(c, booking, +v.guests);
       await tx.$queryRaw`select id from rooms where id=${booking.room} and "propertyId"=${p} for update`;
       requireThat(

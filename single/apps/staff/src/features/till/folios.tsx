@@ -328,7 +328,7 @@ export function Folios() {
             }
             onClick={() => {
               if (window.confirm('Check out this stay and stop room charging?'))
-                void send('/api/v1/admin/room-stays/' + roomId, 'DELETE');
+                void send('/api/v1/admin/room-stays/' + roomId+'?stayId='+stay.id, 'DELETE');
             }}
           >
             Check out stay

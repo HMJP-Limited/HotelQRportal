@@ -74,20 +74,27 @@ export class RoomChargeService {
       const end = input.expectedDeparture
         ? await expectedDeparture(tx, user, room.propertyId, input.expectedDeparture)
         : null;
-      // Keep the original undated verification sync for unregistered PMS rooms.
-      // Managed rooms and stays with an agreed end require explicit checkout.
-      if (!end) {
-        const [legacy] = await tx.$queryRaw<
-          unknown[]
-        >`select room from booking_room_status where room=${room.id} and occupied and legacy_id is null
-         and not exists(select from booking_stay_windows w join room_stays s on s.id=w.stay where s."roomId"=${room.id} and s."checkedOutAt" is null)`;
-        if (legacy) {
-          await this.unresolved(tx, room.id);
-          await tx.roomStay.updateMany({
-            where: { roomId: room.id, checkedOutAt: null },
-            data: { checkedOutAt: now },
-          });
-        }
+      // Legacy sync may acknowledge the same active segment. A different
+      // identity, folio or interval requires an explicit checkout or change.
+      const active = await tx.roomStay.findFirst({
+        where: { roomId: room.id, checkedOutAt: null },
+      });
+      if (active) {
+        const [window] = await tx.$queryRaw<
+          { at: Date }[]
+        >`select expected_at as at from booking_stay_windows where stay=${active.id}`;
+        if (
+          active.source === 'local_ledger' &&
+          active.folioRef === input.folioRef &&
+          active.guestNameDigest ===
+            this.encryption.blindIndex('room-charge-guest-name', input.guestName) &&
+          (!input.checkedInAt || active.checkedInAt.getTime() === start.getTime()) &&
+          window?.at.getTime() === end?.getTime()
+        )
+          return active;
+        throw new ConflictException(
+          'An active guest already occupies this room. Refresh and check out the current stay explicitly.',
+        );
       }
       await guardDiary(tx, room.propertyId, room.id, start, end);
       const registered = await tx.roomStay.create({
@@ -121,13 +128,18 @@ export class RoomChargeService {
     return this.publicStay(stay);
   }
 
-  async checkout(roomId: string, user: StaffUserData) {
+  async checkout(roomId: string, user: StaffUserData, expectedStay?: string) {
     const room = await this.prisma.room.findUnique({ where: { id: roomId } });
     if (!room) throw new NotFoundException('Room not found');
     this.permit(room.propertyId, user);
     const now = new Date();
     const result = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM rooms WHERE id=${room.id} FOR UPDATE`;
+      if (
+        expectedStay &&
+        !(await tx.roomStay.findFirst({ where: { id: expectedStay, roomId, checkedOutAt: null } }))
+      )
+        throw new ConflictException('Room occupancy changed. Refresh before checkout.');
       await this.unresolved(tx, room.id);
       const changed = await tx.roomStay.updateMany({
         where: { roomId, checkedOutAt: null },
