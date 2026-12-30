@@ -223,3 +223,67 @@ export function departmentScores(rows: Entry[]): Data[] {
     };
   });
 }
+export function ledgerBridge(rows: Entry[], runs: Run[]): Data[] {
+  const statements = of(rows, 'LedgerCheck');
+  const periods = new Set([
+    ...statements.map((f) => f.period),
+    ...runs.map((r) => r.fields.period),
+  ]);
+  const data = [...periods].sort().map((period) => {
+    const book = statements.find((f) => f.period === period),
+      run = runs.find((r) => r.fields.period === period);
+    const sum = (key: string) => (run?.lines ?? []).reduce((n, l) => n + amount(l.details[key]), 0);
+    const cost = sum('employerCost'),
+      net = sum('net');
+    const delta = book ? amount(book.employerCost) - cost : 0,
+      variance = book ? amount(book.net) - net : 0;
+    return {
+      period,
+      cost,
+      net,
+      delta,
+      variance,
+      source: book?.reference ?? '—',
+      next: !run
+        ? 'Await reconciliation'
+        : !book
+          ? 'Enter signed ledger balances'
+          : delta || variance
+            ? 'Investigate differences'
+            : 'Complete',
+    };
+  });
+  const output: Data[] = [];
+  for (const year of new Set(data.map((r) => r.period.slice(0, 4)))) {
+    const months = data.filter((r) => r.period.startsWith(year));
+    const total = (key: 'cost' | 'net' | 'delta' | 'variance') =>
+      months.reduce((a, b) => a + b[key], 0);
+    for (const m of [
+      ...months,
+      {
+        period: year + ' total',
+        source: months.length + ' months',
+        cost: total('cost'),
+        net: total('net'),
+        delta: total('delta'),
+        variance: total('variance'),
+        next:
+          months.length === 12 && months.every((x) => x.next === 'Complete')
+            ? 'Complete'
+            : 'Open year',
+      },
+    ]) {
+      const ready = m.next === 'Complete' || m.next === 'Investigate differences';
+      output.push({
+        period: m.period,
+        employerCost: money(m.cost),
+        net: money(m.net),
+        costDifference: ready ? money(m.delta) : '—',
+        netDifference: ready ? money(m.variance) : '—',
+        source: m.source,
+        next: m.next,
+      });
+    }
+  }
+  return output;
+}

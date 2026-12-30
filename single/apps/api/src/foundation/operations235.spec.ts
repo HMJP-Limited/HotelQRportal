@@ -71,3 +71,18 @@ it('scores time and sales in opposite directions', () => {
   );
   expect(departmentScores(data).map((s) => s.next)).toEqual(['Review with Lead', 'Complete']);
 });
+import { ledgerBridge } from './workforce-launch.js';
+it('keeps a year open on a net difference even when expense agrees', () => {
+  const period = '2026-03';
+  const b = ledgerBridge(
+    [row('LedgerCheck', { period, net: '5', employerCost: '10' })],
+    [
+      {
+        ...row('Run', { period }),
+        lines: [{ employee: 'e', number: '1', details: { net: '6', employerCost: '10' } }],
+      },
+    ],
+  );
+  expect(b[0].next).toContain('Investigate');
+  expect(b[1].next).toBe('Open year');
+});

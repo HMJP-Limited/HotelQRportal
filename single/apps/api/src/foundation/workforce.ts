@@ -1,3 +1,4 @@
+import { ledgerBridge } from './workforce-launch.js';
 import { departmentScores, departmentMetrics } from './workforce-launch.js';
 import { myAgenda } from './workforce-launch.js';
 import { comparePeriod } from './workforce-launch.js';
@@ -87,6 +88,7 @@ const gates: Data = {
   DutyPreference: 'timekeeping',
   CloseTrial: 'preview',
   ParallelLedger: 'preview',
+  LedgerCheck: 'preview',
   ParallelSignoff: 'preview',
   CostCentre: 'preview',
   Recurring: 'preview',
@@ -320,6 +322,7 @@ export async function workforce(
     TeamPool: 'Hospitality',
     DepartmentResult: 'Hospitality',
     LabourPlan: 'Executive intelligence',
+    LedgerCheck: 'Executive intelligence',
     CloseTrial: 'Executive intelligence',
     CostCentre: 'Executive intelligence',
     RestRule: 'Roster planner',
@@ -381,6 +384,7 @@ export async function workforce(
     if (
       [
         'LabourPlan',
+        'LedgerCheck',
         'CloseTrial',
         'ParallelLedger',
         'CostCentre',
@@ -432,6 +436,7 @@ export async function workforce(
     if (
       [
         'LabourPlan',
+        'LedgerCheck',
         'CloseTrial',
         'ParallelLedger',
         'CostCentre',
@@ -1214,6 +1219,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if ((pay || review) && enabled('Executive intelligence') && policy?.preview === 'Enabled')
+      sheets.push({
+        area: 'Payroll',
+        title: 'Payroll to general ledger · monthly and annual controls',
+        rows: ledgerBridge(rows, reconciled),
+      });
     if (hr && enabled('Hospitality'))
       sheets.push({
         area: 'Hospitality',
@@ -3090,6 +3101,14 @@ export async function workforce(
       'Unknown employee',
     );
   if (k === 'Incident') unique('reference');
+  if (k === 'LedgerCheck') {
+    unique('reference');
+    requireThat(
+      amount(v.net) <= amount(v.employerCost) &&
+        reconciled.some((x) => x.fields.period === v.period),
+      'Check expense and reconcile the payroll first',
+    );
+  }
   if (k === 'DepartmentResult') {
     requireThat(
       departmentMetrics[v.serviceTeam]?.includes(v.serviceMetric),

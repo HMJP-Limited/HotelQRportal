@@ -1699,3 +1699,11 @@ form(
   'serviceTeam outlet period serviceMetric units goalUnits owner reference',
   'Use the approved department register. Enter amounts in NGN, accuracy and satisfaction as percentages. Review missed targets before separate incentive approval.',
 );
+form(
+  'LedgerCheck',
+  'Ledger control totals',
+  'Payroll',
+  'pay',
+  'period employerCost net reference',
+  'From the signed trial balance enter payroll expense including employer obligations and the net salary accrued before payments. Submit a new reference for a correction. No posting is made.',
+);
