@@ -171,6 +171,34 @@ export function Batch({ form, post }: { form: Form; post: (rows: Fields[]) => Pr
             value={search}
             onChange={(e) => filter(e.target.value)}
           />
+          <button
+            type="button"
+            disabled={busy || lines.length >= 500}
+            onClick={() => {
+              const used = new Set(lines.map((line) => line.split('\t')[keys.indexOf('login')]));
+              const selected = logins
+                .filter(
+                  ([id, n]) => !used.has(id) && n.toLowerCase().includes(search.toLowerCase()),
+                )
+                .slice(0, 500 - lines.length);
+              if (!selected.length) return fail('No additional matching accounts');
+              set(
+                [
+                  ...lines,
+                  ...selected.map(([id, n]) =>
+                    keys
+                      .map((k) =>
+                        k === 'login' ? id : k === 'legalName' ? n.replace(/[\t\r\n]/g, ' ') : '',
+                      )
+                      .join('\t'),
+                  ),
+                ].join('\n'),
+              );
+              fail('');
+            }}
+          >
+            Draft matching accounts · up to 500
+          </button>
           <div style={{ maxHeight: 168, overflow: 'auto' }}>
             {logins
               .filter(([, n]) => n.toLowerCase().includes(search.toLowerCase()))

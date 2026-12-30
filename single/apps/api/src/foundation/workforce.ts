@@ -1,3 +1,4 @@
+import { commissioning } from './workforce-commissioning.js';
 import { sandbox, attendanceLab } from './rehearsal.js';
 import { journalControl, readiness } from './workforce-readiness.js';
 import { acceptance } from './workforce-launch.js';
@@ -1257,6 +1258,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if (hr && enabled('Personnel files'))
+      sheets.push({
+        area: 'People',
+        title: 'Account commissioning and payroll gaps',
+        rows: commissioning(all, staff, hotel.today),
+      });
     if (hr && enabled('Personnel files'))
       sheets.push({
         area: 'People',
