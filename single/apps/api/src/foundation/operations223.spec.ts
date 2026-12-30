@@ -86,3 +86,19 @@ it('ranks only comparable outlet measures', () => {
   ]);
   expect(r[1]).toMatchObject({ rank: '2', teamMean: '7.00', attainment: '50.0%' });
 });
+import { departmentBudget } from './workforce-operations.js';
+it('does not assume a missing payroll is zero', () => {
+  const rows = [
+    row('Employee', { department: 'A' }),
+    row('CostCentre', { period: '2026-06', department: 'A', value: '45', budget: '50' }),
+  ];
+  expect(departmentBudget(rows, [])[0].actual).toBe('—');
+  expect(
+    departmentBudget(rows, [
+      {
+        ...row('Run', { period: '2026-06' }),
+        lines: [{ employee: 'e', number: 'A', details: { employerCost: '7' } }],
+      },
+    ])[0].remaining,
+  ).toBe('-2.00');
+});

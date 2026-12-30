@@ -1595,3 +1595,11 @@ choices.requestType.push(
   'Service charge enquiry',
   'Private grievance follow-up',
 );
+form(
+  'CostCentre',
+  'Department cost plan',
+  'Payroll',
+  'pay',
+  'department period budget value reference',
+  'Use the staff file department exactly. Enter the total approved budget and non-payroll expenditure in Value. Compare with reconciled employer cost. No duplicate journal is posted.',
+);

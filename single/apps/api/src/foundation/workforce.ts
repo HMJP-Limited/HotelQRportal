@@ -1,3 +1,4 @@
+import { departmentBudget } from './workforce-operations.js';
 import { teamProductivity } from './workforce-operations.js';
 import { myChanges } from './workforce-operations.js';
 import { parallelLedger } from './workforce-operations.js';
@@ -306,6 +307,7 @@ export async function workforce(
     SalesBonus: 'Hospitality',
     TeamPool: 'Hospitality',
     LabourPlan: 'Executive intelligence',
+    CostCentre: 'Executive intelligence',
     RestRule: 'Roster planner',
     Personnel: 'Personnel files',
     CandidateStage: 'Personnel files',
@@ -1192,6 +1194,12 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if ((pay || review) && enabled('Executive intelligence') && policy?.preview === 'Enabled')
+      sheets.push({
+        area: 'Payroll',
+        title: 'Department variance · reconciled pay at staff file department',
+        rows: departmentBudget(rows, reconciled),
+      });
     if (hr && enabled('Hospitality'))
       sheets.push({
         area: 'Hospitality',
@@ -3008,6 +3016,13 @@ export async function workforce(
       'Unknown employee',
     );
   if (k === 'Incident') unique('reference');
+  if (k === 'CostCentre') {
+    unique('period', 'department');
+    requireThat(
+      employees.some((e) => e.fields.department === v.department),
+      'Use a registered department',
+    );
+  }
 
   if (k === 'Request' && v.requestType === 'Payslip acknowledgement')
     requireThat(

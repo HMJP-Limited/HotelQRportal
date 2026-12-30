@@ -134,3 +134,27 @@ export function teamProductivity(rows: Entry[]): Data[] {
         +a.rank - +b.rank,
     );
 }
+export function departmentBudget(rows: Entry[], runs: Run[]): Data[] {
+  return of(rows, 'CostCentre').map((f) => {
+    const run = runs.find((r) => r.fields.period === f.period);
+    const salary = run?.lines
+      ?.filter((l) => rows.find((e) => e.id === l.employee)?.fields.department === f.department)
+      .reduce((sum, l) => sum + amount(l.details.employerCost), 0);
+    const actual = salary === undefined ? undefined : salary + amount(f.value);
+    return {
+      period: f.period,
+      department: f.department,
+      budget: f.budget,
+      otherSpend: f.value,
+      labour: salary === undefined ? '—' : money(salary),
+      actual: actual === undefined ? '—' : money(actual),
+      remaining: actual === undefined ? '—' : money(amount(f.budget) - actual),
+      next:
+        actual === undefined
+          ? 'Reconcile payroll'
+          : actual > amount(f.budget)
+            ? 'Review excess'
+            : 'Complete',
+    };
+  });
+}
