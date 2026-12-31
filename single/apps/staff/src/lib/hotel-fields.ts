@@ -123,6 +123,8 @@ signature?:{ticket:string;at:string;digest:string};adjustments?:{source:string;d
       prepayments?: Data[];
       payroll?: Data[];
       comparison?: Data[];
+      movements?: Data[];
+      dispatch?: Data[];
       cashflow?: Data[];
       aging?: Data[];
       counterparties?: Data[];

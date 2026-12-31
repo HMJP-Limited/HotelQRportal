@@ -147,6 +147,8 @@ function Accounts({
                 ['Delivered dishes · daily line prices before order adjustments and recipe cost', f.management.recipeCoverage ?? []],
                 ['Month to date by department', f.management.profit],
                 ['Payroll and departmental budgets', f.management.comparison ?? []],
+                ['Department movements · month to date · net changes', f.management.movements ?? []],
+                ['Webhook deliveries · created this month through report date', f.management.dispatch ?? []],
                 ['Payroll ledger · last 12 months by posting location', f.management.payroll ?? []],
                 ['Month to date cash flow by counter-account', f.management.cashflow ?? []],
                 ['Prepaid expenses', f.management.prepayments ?? []],
