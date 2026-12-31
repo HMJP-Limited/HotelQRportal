@@ -51,7 +51,10 @@ export async function signInStaff(page: Page) {
   const recoveryConfirmation = page.getByRole('button', {
     name: 'I have stored these safely',
   });
-  const welcome = page.getByRole('heading', { name: /Welcome|Operations overview/ });
+  const welcome = page.getByRole('heading', {
+    level: 1,
+    name: /^(Hotel Operations Dashboard|Operations overview)$/,
+  });
   // MFA enrollment renders recovery codes asynchronously after the confirm
   // response. Wait for either valid post-authentication state before deciding
   // whether the one-time acknowledgement is required.

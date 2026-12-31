@@ -164,7 +164,7 @@ test('V1 guest can reopen the last menu offline without caching private flows @o
 
 test('M-1 staff can authenticate and open the catalog workspace', async ({ page }) => {
   await signInStaff(page);
-  await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Hotel Operations Dashboard' })).toBeVisible();
   await openStaffWorkspace(page, 'Outlet Management');
   await expect(page.getByRole('heading', { level: 1, name: 'Outlet Management' })).toBeVisible();
   const property = page.getByRole('combobox', { name: 'Property', exact: true });
