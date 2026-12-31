@@ -1,4 +1,4 @@
-import { Launch, type OpenTask } from './launch334';
+import { MyDesk, Launch, type OpenTask } from './launch334';
 import {SalaryScenario} from './salary-scenario'
 import {Commission} from './commission';
 import { Practice } from './practice';
@@ -742,6 +742,7 @@ export function People({
           {area==='People'&&unlinked.length>0&&<details className="pp-batch"><summary>Accounts without a staff file · {unlinked.length}</summary>
           <p>Confirm identity and number before creating a file. Existing roles stay unchanged.</p>
           <table><thead><tr><th>Staff login</th><th>Identity check</th><th>Action</th></tr></thead><tbody>{unlinked.map(([id,name])=><tr key={id}><td>{name} · {id.slice(-6)}</td><td>{unlinked.filter(x=>x[1]===name).length>1?'Same name · verify account':'Check staff number'}</td><td><button type="button" onClick={()=>{editForm('Employee');setSubject(id);requestAnimationFrame(()=>document.querySelector('.pp-fields')?.scrollIntoView({block:'center'}))}}>Prepare file</button></td></tr>)}</tbody></table></details>}
+          {area==='Self service'&&<MyDesk forms={forms} open={openTask} rows={state.sheets?.find(s=>s.title==='My renewals')?.rows??[]} requests={forms.find(x=>x.kind==='Request')?.fields.find(f=>f.key==='requestType')?.options??[]}/>}
           {(area==='Overview'||area==='QR Admin')&&<Launch rows={state.sheets?.find(s=>s.title==='Payroll launch centre')?.rows??[]} forms={forms} open={openTask}/>}
           {(area==='Overview'||area==='QR Admin'||area==='People')&&<Commission key={url} records={records} forms={forms} open={(f,id)=>{choose(f.area);editForm(f.kind);setSubject(id);requestAnimationFrame(()=>document.querySelector('.pp-fields')?.scrollIntoView({block:'center'}))}}/>}
           {(area==='Overview'||area==='QR Admin') && state.controls && <WorkforceChecks checks={state.controls} open={(a,title)=>{choose(a);editForm('');search('');view('');notify(''); requestAnimationFrame(()=>document.getElementById('check-'+title)?.focus());}}/>}

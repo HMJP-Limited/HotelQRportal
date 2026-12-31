@@ -1,3 +1,4 @@
+import * as rollout from './operations334.js'
 import * as ops from './operations324.js';
 import {posAttendance} from './workforce-planning.js';
 import {personnelReview,specialistRisks} from './workforce-readiness.js';
@@ -1302,6 +1303,7 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if(me&&rights.self&&enabled('My workspace')&&enabled('Personnel files'))sheets.push({area:'Self service',title:'My renewals',rows:rollout.renewals(rows,me.id,hotel.today)})
     if (admin) sheets.push({area:'QR Admin',title:'Specialist access expiry and incident review',rows:ops.accessReview(rows,staff,hotel.today)});
     if ((pay||review)&&!!latest) sheets.push({area:'Payroll',title:'Pre-payment exceptions · latest reconciled period',rows:ops.variance(rows.filter(x=>x.kind!=="Run"||reconciled.includes(x)),latest!)});
     if (hr && enabled('Roster planner')) sheets.push({area:'Roster',title:'Occupancy coverage, leave conflicts and relief needed',rows:ops.coverage(rows)});

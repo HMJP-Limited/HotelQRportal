@@ -23,3 +23,11 @@ export function Launch({rows,forms,open}:{rows:Row[],forms:Form[],open:OpenTask}
  <button type="button" disabled={i>=rows.length-1} onClick={()=>pick(rows[i+1]!.step)}>Next stage</button>
  </section>
 }
+export function MyDesk({forms,open,rows,requests}:{forms:Form[],open:OpenTask,rows:Row[],requests:string[]}){
+ return <section className="pp-batch"><h2>My HR desk</h2>
+ <p>Check deadlines and send a dated request for review. Keep account numbers and identity documents out of the reference.</p>
+ {rows.map(r=><p key={r.item}><strong>{r.item}</strong> · {r.status} · {r.due}</p>)}
+ {forms.some(f=>f.kind==='MyContacts')&&<button onClick={()=>open('MyContacts')}>Update profile</button>}
+ {['Document renewal','Employment verification letter','Payslip correction','Payslip acknowledgement','Roster acknowledgement','Policy acknowledgement','Attendance dispute','Missed shift'].filter(x=>requests.includes(x)).map(x=><button key={x} onClick={()=>open('Request',{requestType:x})}>{x}</button>)}
+ </section>
+}
