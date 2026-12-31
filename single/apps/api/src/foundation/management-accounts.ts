@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import {
   type Control,
   type Ctx,
@@ -76,6 +77,14 @@ export function invoices(controls: Control[], day: string) {
     });
 }
 export async function managementBook(c: Book, day: string, names: Account[]) {
+  if (
+    typeof day !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
+    !Number.isFinite(Date.parse(day)) ||
+    dayOffset(day, 0) !== day
+  )
+    throw new BadRequestException('Enter one valid report date.');
+  const reportingMonth = day.substring(0, 7);
   const { tx, p, zone } = c;
   const rollForward = await tx.$queryRaw<Data[]>`
 with movement as (
@@ -150,7 +159,7 @@ select coalesce(l."nameI18n"->>'en',o."outletId") outlet,m."baseNameI18n"->>'en'
         if (types.get(key) === 'Expense') cost += n;
       }
     }
-    const budget = lookup(c, 'OperatingBudget', location + '/' + day.slice(0, 7))?.data.total;
+    const budget = lookup(c, 'OperatingBudget', location + '/' + reportingMonth)?.data.total;
     return {
       department: (locations.find((l) => l.id === location)?.nameI18n as Data)?.en ?? location,
       revenue: normal(income),
@@ -257,7 +266,7 @@ from store_effective24 where property_id=${p} and (created at time zone ${zone})
     const cost = history
       .filter(
         (h) =>
-          h.month === day.slice(0, 7) &&
+          h.month === reportingMonth &&
           ((locations.find((l) => l.id === h.location)?.nameI18n as Data)?.en ?? h.location) ===
             x.department,
       )

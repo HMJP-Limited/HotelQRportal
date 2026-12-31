@@ -281,12 +281,15 @@ export class HotelOperations {
   reviewMatches(
     @Param('propertyId', ParseUUIDPipe) p: string,
     @CurrentUser() a: Actor,
-    @Query('order') order = '',
+    @Query('order') order: unknown,
   ) {
+    if (typeof order !== 'string' || order.length > 72 || !order.trim())
+      throw new BadRequestException('Enter one order number of up to 72 characters.');
+    const number = order.trim();
     return this.db.$transaction(async (tx) => {
-      allow(lead(await access(tx, p, a)) && order.trim().length > 0 && order.length <= 72);
+      allow(lead(await access(tx, p, a)));
       const source = await tx.order.findFirst({
-        where: { propertyId: p, number: order.trim(), isSynthetic: false, retiredBatchId: null },
+        where: { propertyId: p, number, isSynthetic: false, retiredBatchId: null },
         select: repeatSelection,
       });
       if (!source) return null;

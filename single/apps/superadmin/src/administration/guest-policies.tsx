@@ -134,7 +134,8 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
     [reason, note] = useState(''),
     [busy, wait] = useState(false),
     [message, say] = useState('');
-  const path = '/api/v1/admin/reception-register/' + property + '/' + page;
+  const propertySegment = encodeURIComponent(property);
+  const path = '/api/v1/admin/reception-register/' + propertySegment + '/' + page;
   useEffect(() => {
     let live = true;
     ownerApi<Policy>(path)
@@ -159,7 +160,7 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
         <>
           <p>
             Share this{' '}
-            <a href={'/api/v1/direct/' + property} target="_blank" rel="noreferrer">
+            <a href={'/api/v1/direct/' + propertySegment} target="_blank" rel="noreferrer">
               booking page
             </a>{' '}
             only after approval. Use a verified Paystack merchant for deposits. Disabling sales
@@ -186,7 +187,7 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
                 onClick={async () => {
                   try {
                     const person = await ownerApi<{ name: string; email: string }>(
-                      '/api/v1/admin/direct-contact/' + property,
+                      '/api/v1/admin/direct-contact/' + propertySegment,
                       { method: 'POST', body: JSON.stringify({ reference: w.reference }) },
                     );
                     window.alert(person.name + ' · ' + person.email);
@@ -286,7 +287,7 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
                 wait(true);
                 try {
                   const record = await ownerApi<unknown>(
-                    '/api/v1/admin/reception-continuity/' + property + '/export',
+                    '/api/v1/admin/reception-continuity/' + propertySegment + '/export',
                     { method: 'POST', body: JSON.stringify({ revision: data.revision }) },
                   );
                   const link = document.createElement('a');

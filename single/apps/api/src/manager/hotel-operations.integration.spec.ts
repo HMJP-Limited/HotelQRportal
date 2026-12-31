@@ -261,6 +261,9 @@ it('separates general manager reads, assigned tasks, financial approval and veri
     }),
   ).resolves.toMatchObject({ issue: expect.any(String) });
   await expect(api.reviewMatches(p, worker, 'missing')).rejects.toThrow();
+  for (const invalid of [undefined, '', '  ', ['a', 'b'], { number: 'a' }, 'x'.repeat(73)]) {
+    expect(() => api.reviewMatches(p, gm, invalid)).toThrow('Enter one order number');
+  }
   await expect(api.reviewMatches(p, gm, 'missing')).resolves.toBeNull();
   await db.$disconnect();
 });

@@ -1551,6 +1551,13 @@ it('allocates trade balances, rejects excess payments and accrues once per calen
       await db.$transaction(async (tx) => invoices((await context(tx, p, owner)).controls, today))
     )[0].outstanding,
   ).toBe('80.00');
+  for (const invalid of [[today, today], { day: today }, '2026-02-30']) {
+    await expect(
+      db.$transaction(async (tx) =>
+        managementBook(await context(tx, p, owner), invalid as unknown as string, []),
+      ),
+    ).rejects.toThrow('Enter one valid report date');
+  }
   const book = await db.$transaction(async (tx) =>
     managementBook(await context(tx, p, owner), today, []),
   );
