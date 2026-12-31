@@ -1,4 +1,5 @@
 export const guestPages = {
+  'direct-booking':'Direct website bookings',
   'business-date':'Lodging business date',
   'night-audit':'Night audit controls',
   'night-audit-exceptions':'Night audit exceptions',

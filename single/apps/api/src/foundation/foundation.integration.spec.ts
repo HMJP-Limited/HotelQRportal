@@ -3956,3 +3956,87 @@ it('pilot continuity: serialises competing switches and rolls back capture with 
   await download(4);
   await change(4, 'fallback');
 });
+
+import * as web from './direct.js';
+async function webHotel(percent=50){
+ const {p,admin,room,post,today,desk}=await fixture();
+ await post(admin,'RoomType',{room,type:'DLX',capacity:'2'});
+ await seedApproved(p,room);
+ await post(admin,'Rate',{code:'FLEX',type:'DLX',start:today,end:dayOffset(today,30),nightly:'20000'});
+ const query={start:dayOffset(today,3),end:dayOffset(today,5),guests:2,category:'DLX'};
+ const search=()=>db.$transaction(async tx=>web.search(await web.site(tx,p),query));
+ await expect(search()).rejects.toThrow();
+ await db.$executeRaw`insert into pilot_writers(property_id,mode) values(${p},'reception') on conflict(property_id) do update set mode='reception'`;
+ const config={enabled:true,publicPlans:'FLEX',publicRooms:'21',webMinutes:15,poolLimit:1,webDeposit:percent,emailNotices:true,cancellationText:'Cancellation policy',privacyText:'Privacy notice'};
+ await db.$executeRaw`insert into hotel_controls(property_id,id,kind,code,data,author) values(${p},${uuid()},'GuestPolicy','direct-booking',${JSON.stringify({json:JSON.stringify(config)})}::jsonb,${admin.id})`;
+ const [offer]=await search();
+ expect(offer.price.total).toBe(4000000);
+ expect(offer.deposit).toBe(40000*percent);
+ const q=web.order.parse({...query,offer:offer.offer,until:offer.until,secret:'a'.repeat(64),name:'Test Guest',email:'guest@example.invalid',accepted:true});
+ const hold=(data=q)=>db.$transaction(tx=>web.reserve(tx,p,data,()=> 'encrypted'));
+ const readWeb=()=>web.status(db,p,q.secret);
+ return {p,room,desk,post,hold,q,readWeb,search};
+}
+it('direct web rechecks terms, rejects stale access and confirms one verified advance under replay',async()=>{
+ const {p,hold,q,readWeb,search}=await webHotel();
+ await expect(hold({...q,until:0})).rejects.toThrow();
+ await expect(hold({...q,guests:1})).rejects.toThrow();
+ await Promise.all([hold(),hold()]);
+ await expect(hold({...q,name:'Another Guest'})).rejects.toThrow();
+ await expect(web.status(db,p,'b'.repeat(64))).rejects.toThrow();
+ await expect(web.status(db,uuid(),q.secret)).rejects.toThrow();
+ expect(await search()).toEqual([]);
+ const {ref,due}=await web.attempt(db,p,q.secret);
+ const verify=(reference=ref)=>db.$transaction(tx=>web.settle(tx,p,ref,{reference,id:ref,amount:due,status:'success',currency:'NGN',channel:'card',paid_at:new Date().toISOString()}));
+ await expect(verify('other')).rejects.toThrow();
+ expect((await readWeb()).state).toBe('Held');
+ await Promise.all([verify(),verify()]);
+ expect(await readWeb()).toMatchObject({state:'Confirmed',payment:'Paid',paid:due});
+ expect(await db.$queryRaw`select kind from folio_entries where property_id=${p}`).toEqual([{kind:'advance'}]);
+ expect(await db.$queryRaw`select kind from direct_messages where property_id=${p} order by kind`).toEqual([{kind:'Confirmation'},{kind:'Receipt'},{kind:'Reminder'}]);
+});
+it.each(['expired','mismatch'])('direct web routes %s funds to review without a credit',async mode=>{
+ const {p,hold,q,readWeb,search}=await webHotel();
+ await hold();
+ const {ref,due}=await web.attempt(db,p,q.secret);
+ if(mode==='expired')await db.$executeRaw`update hotel_bookings set expires=now()-interval '1 minute' where property_id=${p}`;
+ await db.$transaction(tx=>web.settle(tx,p,ref,{reference:ref,id:ref,amount:mode==='expired'?due:1,status:'success',currency:'NGN',channel:'card',paid_at:new Date().toISOString()}));
+ expect(await readWeb()).toMatchObject({payment:'Review',paid:0});
+ expect(await db.$queryRaw`select kind from folio_entries where property_id=${p}`).toEqual([]);
+ if(mode==='expired')expect(await search()).toHaveLength(1);
+});
+it('direct web and the desk cannot both claim the last room',async()=>{
+ const {q,p,room,hold,post,desk}=await webHotel(0);
+ const results=await Promise.allSettled([hold(),post(desk,'Hold',{room,plan:'FLEX',guests:'2',reference:'DESK',minutes:'15',start:q.start,end:q.end})]);
+ expect(results.filter(x=>x.status==='fulfilled')).toHaveLength(1);
+ expect(await db.$queryRaw`select count(distinct booking)::int n from hotel_nights where property_id=${p}`).toEqual([{n:1}]);
+});
+
+import { DirectController } from './direct.controller.js';
+it('direct web at-hotel confirmation sends no payment and tracks failed delivery, amendments and cancellation',async()=>{
+ const {p,hold,readWeb}=await webHotel(0);
+ await hold();
+ expect(await readWeb()).toMatchObject({state:'Confirmed',payment:'At hotel',paid:0});
+ const controller=new DirectController(db,{} as never,{} as never,new ConfigService());
+ await db.$executeRaw`update hotel_bookings set revision=revision+1 where property_id=${p}`;
+ const [m]=await db.$queryRaw<{property_id:string;booking:string;kind:string;revision:number;attempts:number}[]>`update direct_messages set state='Sending',attempts=3 where property_id=${p} and kind='Amendment' returning *`;
+ await controller.deliver(m);
+ expect(await db.$queryRaw`select state from direct_messages where property_id=${p} and kind='Amendment'`).toEqual([{state:'Failed'}]);
+ await db.$executeRaw`update hotel_bookings set state='Cancelled',revision=revision+1 where property_id=${p}`;
+ expect(await db.$queryRaw`select kind from direct_messages where property_id=${p} and state='Queued' and kind in ('Cancellation','Reminder')`).toEqual([{kind:'Cancellation'}]);
+});
+it('direct web initializes checkout once, supplies server amount and rejects staff confirmation while pending',async()=>{
+ const {p,q,desk,post}=await webHotel();
+ const config=new ConfigService();
+ const calls:unknown[]=[];
+ const gw={call:async(path:string,body:{reference:string})=>{calls.push({path,body});return {reference:body.reference,authorization_url:'https://checkout.paystack.com/example'}}};
+ const controller=new DirectController(db,new PhoneEncryptionService(config),{folioGateway:async()=>gw} as never,config);
+ await controller.reserve(p,q);
+ const [b]=await db.$queryRaw<{id:string}[]>`select id from hotel_bookings where property_id=${p}`;
+ await expect(post(desk,'Confirm',{booking:b.id})).rejects.toThrow(/website deposit/);
+ const key={secret:q.secret};
+ await controller.pay(p,key);
+ expect(await controller.pay(p,key)).toEqual({url:'https://checkout.paystack.com/example'});
+ expect(calls).toEqual([{path:'transaction/initialize',body:{amount:2000000,currency:'NGN',reference:expect.stringMatching(/^HQW-/),email:q.email}}]);
+ expect((await controller.status(p,key)).payment).toBe('Pending');
+});

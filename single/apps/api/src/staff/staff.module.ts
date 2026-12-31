@@ -1,3 +1,4 @@
+import {DirectController} from '../foundation/direct.controller.js';
 import { NightScheduler } from '../foundation/night-scheduler.js';
 import { ClockBridge } from '../foundation/time-bridge.js';
 import { HoldExpiry } from '../foundation/hold-expiry.js';
@@ -29,6 +30,7 @@ import { ConfigService } from '@nestjs/config';
   controllers: [
     ClockBridge,
     FoundationController,
+    DirectController,
     DeskController,
     BackupSettingsController,
     ResourcesController,

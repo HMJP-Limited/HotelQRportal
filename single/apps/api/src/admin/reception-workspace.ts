@@ -4,7 +4,7 @@ import { exportContinuity } from '../foundation/pilot-continuity.js';
 import { checkoutDocuments, checkoutInput } from './checkout-documents.js';
 import { CollectionsService } from '../payment/collections.service.js';
 import type { Verified } from '../payment/collection-gateway.js';
-import { rule } from '../foundation/registration-gate.js';
+import { policies, rule } from '../foundation/registration-gate.js';
 import { folioDesk, folioInput } from './folio-desk.js';
 import { residence, changeInput } from './residence.js';
 import { stayDocuments, documentInput } from './stay-documents.js';
@@ -37,7 +37,7 @@ import { CurrentUser, type StaffUserData } from '../common/decorators/request.de
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { myTasks } from '../staff/tasks.js';
 import { lock } from '../foundation/finance.js';
-import { context, current, permit, save, type Tx, type Control } from '../foundation/model.js';
+import { context, current, permit, requireThat, save, type Tx, type Control } from '../foundation/model.js';
 import { receptionWork } from './reception-queues.js';
 import { deskQueues, defaultDeskTiming, deskSections, type DeskBooking } from '@hotelqr/contracts';
 const query = z.strictObject({
@@ -365,7 +365,32 @@ export class ReceptionWorkspaceController {
     return this.db.$transaction(async (tx) => {
       await lock(tx, p);
       permit((await access(tx, user)).get(p)?.configure);
+      if(page==='direct-booking'){
+        const settings=policies[page].safeParse(input.value);
+        if(settings.success && settings.data.enabled){
+          if(settings.data.webDeposit)requireThat(await this.collections?.folioGateway(p),'Configure the approved Paystack merchant first.');
+          if(settings.data.emailNotices){
+            const ch=await tx.reportEmailChannel.findUnique({where:{propertyId:p}});
+            requireThat(ch?.enabled && ch.testedAt && ch.revision===ch.testedRevision,'Test the hotel email channel first.');
+          }
+        }
+      }
       return registerConfig(await context(tx, p, user), page, input);
+    });
+  }
+  @Post('admin/direct-contact/:propertyId')
+  @Header('Cache-Control','private, no-store')
+  directContact(@CurrentUser() user:StaffUserData,@Param('propertyId',ParseUUIDPipe) p:string,
+    @Body(new ZodValidationPipe(z.strictObject({reference:z.string().regex(/^WEB-[A-F0-9]{16}$/)}))) q:{reference:string},
+    @Headers('x-step-up-token') step?:string){
+    this.verifyRegister(step,user.id);
+    return this.db.$transaction(async tx=>{
+      const r=(await access(tx,user)).get(p);
+      permit(r?.configure && (r.admin||r.tasks.includes('reception.register.inspect')));
+      const [w]=await tx.$queryRaw<{contact:string;booking:string}[]>`select w.contact,w.booking from direct_web w join hotel_bookings b on w.property_id=b.property_id and w.booking=b.id where w.property_id=${p} and b.reference=${q.reference}`;
+      current(w);
+      await tx.auditLog.create({data:{propertyId:p,actorType:'staff',actorId:user.id,targetType:'DirectBooking',targetId:w.booking,action:'direct.contact.inspect',reason:'Website reservation follow-up'}});
+      return JSON.parse(this.encryption.decrypt(w.contact)) as {name:string;email:string};
     });
   }
   @Post('admin/reception-continuity/:propertyId/export')

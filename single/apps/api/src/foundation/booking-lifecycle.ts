@@ -50,7 +50,7 @@ export async function bookings(c: Ctx) {
     where b.property_id=${c.p} order by b.arrival desc,b.reference`;
 }
 
-async function claim(c: Ctx, id: string, room: string, start: string, end: string) {
+async function claim(c: Pick<Ctx,'tx'|'p'>, id: string, room: string, start: string, end: string) {
   const count = await c.tx.$executeRaw`insert into hotel_nights(property_id,room,night,booking)
     select ${c.p},${room},${start}::date+i,${id}
     from generate_series(0,${end}::date-${start}::date-1) i on conflict(room,night) do nothing`;
@@ -58,7 +58,7 @@ async function claim(c: Ctx, id: string, room: string, start: string, end: strin
 }
 
 export async function newBooking(c: Ctx, k: string, v: Data, id: string) {
-  const { tx, p, who } = c;
+  const { tx, p } = c;
   const enquiry = k === 'Enquiry';
   // An enquiry is a price indication for a preferred room. It makes no claim.
   if (!enquiry) await expireHolds(tx, p);
@@ -76,6 +76,12 @@ export async function newBooking(c: Ctx, k: string, v: Data, id: string) {
     'Create an enquiry for independent eligibility review.',
   );
   if (v.quoteVersion || (!enquiry && offer.managed)) current(v.quoteVersion === offer.quoteVersion);
+  return storeOffer(c,v,id,offer,enquiry);
+}
+
+// Call only after rechecking the chosen price under the property and room locks.
+export async function storeOffer(c:Pick<Ctx,'tx'|'p'> & {who:string|null},v:Data,id:string,offer:ReturnType<typeof pricedRooms>[number],enquiry=false){
+  const {tx,p,who}=c;
   const state = enquiry ? 'Enquiry' : 'Held';
   requireThat(
     await tx.$executeRaw`

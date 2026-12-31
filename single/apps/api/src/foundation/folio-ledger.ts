@@ -32,7 +32,7 @@ export async function entries(c: Ctx, b: string) {
   return rows;
 }
 export async function append(
-  c: Ctx,
+  c: Pick<Ctx,'p'|'tx'|'today'|'currency'|'who'>,
   b: string,
   kind: Kind,
   n: number,

@@ -3,6 +3,14 @@ import { guestPages, extras, guestLabels, type GuestPage } from '@hotelqr/contra
 import { ownerApi } from '../api.js';
 import './booking-inventory.css';
 const labels: Record<string, string> = {
+  publicPlans:'Approved public rate codes, separated by commas',
+  publicRooms:'Verified room numbers, separated by commas',
+  webMinutes:'Payment hold in minutes (5–60)',
+  poolLimit:'Maximum simultaneous unpaid website holds (1–100)',
+  webDeposit:'Deposit percentage (0 for payment at the hotel)',
+  cancellationText:'Approved cancellation and refund terms',
+  privacyText:'Approved privacy notice and contact',
+  emailNotices:'Send transactional booking emails through the tested hotel channel',
   allowTransfer:'Permit independently approved pending bank transfers',
   transferLimit:'Maximum per transfer in naira',
   resolveHours:'Resolution deadline in hours (1–72)',
@@ -106,6 +114,7 @@ type Profile = {
   services: string[];
 };
 type Policy = {
+  web?: {reference:string;gateway:string;payment:string;due:number;received:number|null;state:string;delivery:string|null}[];
   pilot?:{mode:string;changes:number;issues:number;canExport:boolean;canChange:boolean};
   staff?: { name: string; id: string }[];
   revision: number;
@@ -138,6 +147,17 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
   return (
     <section className="booking-register">
       <h2>{guestPages[page]}</h2>
+      {page==='direct-booking' && <>
+        <p>Share this <a href={'/api/v1/direct/'+property} target="_blank" rel="noreferrer">booking page</a> only after approval. Use a verified Paystack merchant for deposits. Disabling sales keeps existing references available.</p>
+        <h3>Payment and email activity</h3>
+        <p>Review items first, then recent bookings (up to 100). Reconcile late or mismatched funds against the gateway reference before any refund or rebooking. Never restore an expired claim automatically.</p>
+        {data.web?.map(w=><p key={w.reference}><strong>{w.reference} · {w.state} · {w.payment}</strong> · ₦{(w.due/100).toFixed(2)} due · {w.received==null?'No verified receipt':'₦'+(w.received/100).toFixed(2)+' verified'} · {w.gateway} · {w.delivery||'No email events'} <button type="button" onClick={async()=>{
+          try{
+            const person=await ownerApi<{name:string;email:string}>('/api/v1/admin/direct-contact/'+property,{method:'POST',body:JSON.stringify({reference:w.reference})});
+            window.alert(person.name+' · '+person.email);
+          }catch{say('Contact unavailable. Check your inspection rights and authentication.')}
+        }}>View contact</button></p>)}
+      </>}
       {page === 'debtors' && (
         <p>
           Use the account code already used by Accounts. Copy registered lead guest IDs from the
@@ -462,7 +482,7 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
                 ? 'Permit marked copies with identity verification'
                 : labels[k]}
               {['idTypes', 'recipients', 'checklist'].includes(k) ? ' · separate with commas' : ''}
-              {k === 'mappings' || k === 'drawers' ? (
+              {['publicPlans','publicRooms','privacyText','cancellationText','mappings','drawers'].includes(k) ? (
                 <textarea rows={8} value={String(v)} onChange={(e) => change(k, e.target.value)} />
               ) : typeof v === 'boolean' ? (
                 <input type="checkbox" checked={v} onChange={(e) => change(k, e.target.checked)} />
