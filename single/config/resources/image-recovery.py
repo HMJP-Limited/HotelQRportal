@@ -30,6 +30,10 @@ def batch(image):
                 src.seek(0)
                 dest='TernopilDew/HotelQR-POS-Archive/recovery/image-'+digest+'.age'
                 sp.run(['bash',BOX,'dd','of='+dest,'bs=1048576'],stdin=src,timeout=1200,check=True)
+            # Check the remote encrypted bytes before admitting a job for restoration.
+            with sp.Popen(['bash',BOX,'cat',dest],stdout=sp.PIPE) as proc:
+                fetched=hashlib.file_digest(proc.stdout,'sha256').hexdigest()
+                if proc.wait()!=0 or fetched!=digest:raise ValueError('Offsite read-back failed')
             store(record,dict(restoredId=image,sha256=digest,offsite=dest))
     req=json.loads(record.read_text())
     if not WORKER.exists():return

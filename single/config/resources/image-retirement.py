@@ -9,6 +9,20 @@ def eligible(tag,meta,protected,age):
     if not match or meta['Id'] in protected or age<7*86400:return False
     rev=(meta['Config'].get('Labels') or {}).get('org.opencontainers.image.revision','')
     return len(rev)==40 and rev.startswith(match[3]) and meta['RepoTags']==[tag]
+def verified(image,now):
+    name=image[7:]+'.json'
+    files=[state/folder/name for folder in ('recovery-queue','verified-images')]
+    try:
+        for f in files:
+            if not f.is_file() or f.resolve()!=f or f.stat().st_uid or f.stat().st_mode&0o022:return False
+        request,result=[json.loads(f.read_text()) for f in files]
+        digest=request['sha256']
+        return (bool(re.fullmatch('[a-f0-9]{64}',digest)) and request['restoredId']==image and
+          request['offsite']=='TernopilDew/HotelQR-POS-Archive/recovery/image-'+digest+'.age' and
+          all(result[k]==request[k] for k in ('restoredId','sha256','offsite')) and
+          type(result['verifiedAt']) is int and 0<=now-result['verifiedAt']<86400)
+    except (ValueError,OSError,KeyError,TypeError):return False
+
 def run(apply,queue=None):
     if not queue and not (state/"verified-images").is_dir():return
     policy=json.loads((state/'state.json').read_text())['settings']
@@ -24,16 +38,16 @@ def run(apply,queue=None):
             if not eligible(tag,info,keep,age):continue
             base=root/('people'+tag.split(':people')[1].split('-')[0])
             if (base/'HOLD').exists() or (root/'HOLD').exists():continue
+            restored=verified(info['Id'],time.time())
             if queue:
+                if restored:continue
                 record=state/"recovery-queue"/(info["Id"][7:]+".json")
                 if record.exists() and not Path("/etc/hotelqr-image-recovery/worker").exists():continue
                 queue(info["Id"])
                 return
             # Independent archive verifier supplies one receipt per immutable image.
-            receipt=state/'verified-images'/(info['Id'].split(':')[1]+'.json')
-            if not receipt.is_file() or receipt.resolve()!=receipt or receipt.stat().st_uid or receipt.stat().st_mode&0o022:continue
-            evidence=json.loads(receipt.read_text())
-            if evidence.get('restoredId')!=info['Id'] or not evidence.get('offsite') or not 0<=time.time()-evidence.get('verifiedAt',0)<86400:continue
+            if not restored:continue
+            if (base/'HOLD').exists() or (root/'HOLD').exists():continue
             if apply and docker('image','inspect','-f','{{.Id}}',tag)==info['Id']:
                 docker('image','rm','--no-prune',tag)
             print(json.dumps(dict(at=int(time.time()),tag=tag,image=info['Id'],applied=apply)),flush=True)
