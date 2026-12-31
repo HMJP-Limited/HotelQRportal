@@ -1,6 +1,6 @@
 # HotelQR POS for Windows x64
 
-RC48.365 includes shift corrections, housekeeping turnover, and order and payment times on staff views and receipts.
+RC48.366 shows each stock movement with the responsible staff member and time. Items Sold reports show net receipts after corrections, physical count and variance. Shift summaries include breakfast sales for the local date the shift began.
 
 RC48.127 adds Supervisor and Stock Keeper dashboards with scoped duty queues and independent correction controls.
 
