@@ -446,6 +446,137 @@ function Board({ p, uid }: { p: string; uid: string }) {
             </section>
             <section>
               <h2>Department readiness</h2>
+              <nav>
+                <button
+                  onClick={() =>
+                    exportRows('Internal catalogue', [
+                      [
+                        'SKU',
+                        'Name',
+                        'Department',
+                        'Pack size',
+                        'Base unit',
+                        'Unit cost NGN',
+                        'Basis',
+                        'Barcode',
+                      ],
+                      ...x.items.map((i) => [
+                        i.sku,
+                        i.name,
+                        name(i.location),
+                        String(i.pack),
+                        i.unit,
+                        i.cost ? String(i.cost / 100) : '',
+                        i.method,
+                        i.barcode,
+                      ]),
+                    ])
+                  }
+                >
+                  Catalogue
+                </button>
+                <button
+                  onClick={() =>
+                    exportRows('Fixed asset register', [
+                      [
+                        'Tag',
+                        'Name',
+                        'Department',
+                        'Room',
+                        'Template',
+                        'Serial',
+                        'Custodian',
+                        'Condition',
+                        'Cost NGN',
+                      ],
+                      ...x.assets.map((i) => [
+                        i.tag,
+                        i.name,
+                        name(i.location),
+                        i.room,
+                        i.template,
+                        i.serial,
+                        i.custodian,
+                        i.condition,
+                        String(i.cost / 100),
+                      ]),
+                    ])
+                  }
+                >
+                  Asset register
+                </button>
+                <button
+                  onClick={() =>
+                    exportRows('Room checks', [
+                      [
+                        'Room',
+                        'Template',
+                        'Asset tag',
+                        'Description',
+                        'Condition',
+                        'Present',
+                        'Notes',
+                      ],
+                      ...x.rooms.flatMap((room) => {
+                        const assigned = x.assets.filter((i) => i.room === room);
+                        return assigned.length
+                          ? assigned.map((i) => [
+                              room,
+                              i.template,
+                              i.tag,
+                              i.name,
+                              i.condition,
+                              '',
+                              '',
+                            ])
+                          : [[room, '', '', '', '', '', '']];
+                      }),
+                    ])
+                  }
+                >
+                  Room check sheets
+                </button>
+                <button
+                  onClick={() =>
+                    exportRows('Authorized stock movements', [
+                      [
+                        'Posted WAT',
+                        'Type',
+                        'Source',
+                        'Destination',
+                        'Reference',
+                        'SKU',
+                        'Item',
+                        'Change',
+                        'Room',
+                        'Purpose',
+                        'Signers',
+                      ],
+                      ...x.docs
+                        .filter((r) => r.body.state === 'Posted')
+                        .flatMap(({ body: b }) =>
+                          b.lines
+                            .filter((l) => l.adjustment && !l.asset)
+                            .map((l) => [
+                              time(b.posted!),
+                              b.type,
+                              name(l.location),
+                              b.destination ? name(b.destination) : '',
+                              b.reference,
+                              l.sku,
+                              l.name,
+                              String(l.adjustment),
+                              b.room,
+                              b.instructions,
+                              b.signatures.map((s) => s.name).join(', '),
+                            ]),
+                        ),
+                    ])
+                  }
+                >
+                  Posted changes
+                </button>
+              </nav>
               <div className="grid">
                 {sites.map((s) => {
                   const q = x.items.filter((i) => i.location === s.id);
@@ -587,7 +718,7 @@ function Board({ p, uid }: { p: string; uid: string }) {
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     if (f)
-                      stockFile(f)
+                      stockFile(f, true)
                         .then(fill)
                         .catch((e) => say(e.message));
                   }}
@@ -610,7 +741,7 @@ function Board({ p, uid }: { p: string; uid: string }) {
                           supplier,
                           minimum,
                           expiry,
-                        ] = line.split(/[\t;,]/);
+                        ] = line.split(line.includes('\t') ? '\t' : /[;,]/);
                         return {
                           sku,
                           name,
@@ -692,6 +823,19 @@ function Board({ p, uid }: { p: string; uid: string }) {
               key={type}
               onSubmit={(e) => {
                 const { v, many } = form(e);
+                const metered = type === 'Issue' && Boolean(v('meterStart') || v('meterEnd'));
+                if (
+                  metered &&
+                  (!v('meterStart') ||
+                    !v('meterEnd') ||
+                    +v('meterStart') >= +v('meterEnd') ||
+                    +v('meterEnd') - +v('meterStart') !== +v('units'))
+                ) {
+                  say(
+                    'Enter both meter readings in base units. Their difference must match the issue quantity.',
+                  );
+                  return;
+                }
                 const cutoff = new Date(
                   (type === 'Annual' ? v('year') + '-12-31T23:59:59.999' : v('cutoff')) + '+01:00',
                 ).toISOString();
@@ -701,7 +845,9 @@ function Board({ p, uid }: { p: string; uid: string }) {
                     title: v('title'),
                     locations: movement || type === 'Single' ? [loc] : many('sites'),
                     officers: many('officers'),
-                    instructions: v('info'),
+                    instructions:
+                      (metered ? 'Meter ' + v('meterStart') + ' → ' + v('meterEnd') + ' · ' : '') +
+                      v('info'),
                     cutoff,
                     item: v('item') || undefined,
                     destination: v('to') || undefined,
@@ -779,6 +925,13 @@ function Board({ p, uid }: { p: string; uid: string }) {
                 <>
                   {field('Base units', 'units', 'number')}
                   {field('Unique source or voucher reference', 'ref')}
+                  {type === 'Issue' && (
+                    <details className="wide">
+                      <summary>Fuel or metered issue</summary>
+                      {field('Opening reading in base units', 'meterStart', 'number', false)}
+                      {field('Closing reading in base units', 'meterEnd', 'number', false)}
+                    </details>
+                  )}
                 </>
               )}
               {['Issue', 'Assets'].includes(type) && (
@@ -1039,10 +1192,12 @@ function Board({ p, uid }: { p: string; uid: string }) {
                             if (!file) return;
                             e.target.value = '';
                             try {
-                              const costs = (await stockFile(file))
+                              const costs = (await stockFile(file, true))
                                 .split('\n')
                                 .map((line) => {
-                                  const [sku, location, cost] = line.split(/[\t;,]/);
+                                  const [sku, location, cost] = line.split(
+                                    line.includes('\t') ? '\t' : /[;,]/,
+                                  );
                                   const key = d.lines.find(
                                     (l) => l.sku === sku && l.location === location,
                                   )?.key;
@@ -1386,6 +1541,20 @@ function Certificate({
       <nav>
         <button onClick={() => exportRows(d.title, rows)}>Excel</button>
         <button onClick={() => exportRows(d.title, rows, true)}>CSV</button>
+        <button
+          onClick={() =>
+            exportRows(d.title + ' discrepancies', [
+              rows[0],
+              ...rows.slice(1).filter((_, i) => {
+                const l = d.lines[i],
+                  c = l.recount ?? l.count;
+                return !!(l.adjustment || c?.expired || c?.damaged || !l.cost);
+              }),
+            ])
+          }
+        >
+          Exceptions
+        </button>
         <select value={thermal} onChange={(e) => width(e.target.value)}>
           <option>A4</option>
           <option>80mm</option>
@@ -1403,6 +1572,23 @@ function Certificate({
             movements remain in the ledger.
           </p>
         )}
+        <h3>Department valuation</h3>
+        {d.locations.map((id) => {
+          const lines = d.lines.filter((l) => l.location === id);
+          const amount = (assets: boolean) =>
+            lines
+              .filter((l) => !!l.asset === assets)
+              .reduce(
+                (sum, l) => sum + Math.round((l.net ?? l.cost) * (l.closing ?? d.units ?? 0)),
+                0,
+              );
+          return (
+            <p key={id}>
+              <b>{name(id)}</b> · Stock {fmt(amount(false))} · Fixed assets {fmt(amount(true))} ·{' '}
+              {lines.filter((l) => !l.cost).length} missing costs
+            </p>
+          );
+        })}
         <div className="scroll">
           <table>
             <thead>

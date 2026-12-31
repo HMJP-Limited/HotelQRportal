@@ -1,6 +1,6 @@
 import { unzipSync, strFromU8 } from 'fflate';
 
-function sheet(bytes: Uint8Array) {
+function sheet(bytes: Uint8Array, wide = false) {
   let size = 0;
   const data = unzipSync(bytes, {
     filter: (f) => {
@@ -24,8 +24,8 @@ function sheet(bytes: Uint8Array) {
     const cells: string[] = [];
     for (const c of r.querySelectorAll('c')) {
       const ref = c.getAttribute('r') || '';
-      if (!/^[A-E]\d+$/.test(ref)) {
-        if (c.textContent) throw Error('Use columns A to E');
+      if (!(wide ? /^[A-J]\d+$/ : /^[A-E]\d+$/).test(ref)) {
+        if (c.textContent) throw Error(wide ? 'Use columns A to J' : 'Use columns A to E');
         continue;
       }
       if (c.querySelector('f')) throw Error('Paste values instead of formulas');
@@ -33,18 +33,46 @@ function sheet(bytes: Uint8Array) {
       const value = c.getAttribute('t') === 's' ? labels[Number(raw)] : raw;
       const col = ref.charCodeAt(0) - 65;
       cells[col] =
-        col === 4 && /^\d{5}$/.test(value)
+        col === (wide ? 9 : 4) && /^\d{5}$/.test(value)
           ? new Date((+value - 25569) * 86400000).toISOString().slice(0, 10)
           : value;
     }
-    return cells.join(',');
+    return cells.join(wide ? '\t' : ',');
   });
 }
-export async function stockFile(file: File) {
+export async function stockFile(file: File, wide = false) {
   if (file.size > 1_000_000) throw Error('Limit file size to 1 MB');
   const lines = file.name.toLowerCase().endsWith('.xlsx')
-    ? sheet(new Uint8Array(await file.arrayBuffer()))
+    ? sheet(new Uint8Array(await file.arrayBuffer()), wide)
     : (await file.text()).split(/\r?\n/);
+  if (wide) {
+    const rows = lines
+      .filter((line) => line.trim())
+      .map((line) => {
+        if (line.includes('\t')) return line;
+        const delimiter = line.includes(';') ? ';' : ',';
+        let quoted = false,
+          cell = '';
+        const fields: string[] = [];
+        for (let i = 0; i < line.length; i++) {
+          const c = line[i];
+          if (c === '"') {
+            if (quoted && line[i + 1] === '"') {
+              cell += '"';
+              i++;
+            } else quoted = !quoted;
+          } else if (c === delimiter && !quoted) {
+            fields.push(cell);
+            cell = '';
+          } else cell += c;
+        }
+        if (quoted) throw Error('Check CSV quotation marks');
+        return [...fields, cell].join('\t');
+      });
+    if (/^sku\t/i.test(rows[0]?.trim() ?? '')) rows.shift();
+    if (!rows.length || rows.length > 500) throw Error('Use 1 to 500 rows');
+    return rows.join('\n');
+  }
   const rows = lines.map((l) => l.replaceAll('"', '').trim()).filter(Boolean);
   if (/^sku[,;\t]/i.test(rows[0])) rows.shift();
   if (!rows.length || rows.length > 500) throw Error('Use 1 to 500 rows');
