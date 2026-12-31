@@ -742,6 +742,7 @@ export function People({
             ))}
           </nav>
           {area==='Payroll'&&<Certification rows={state.sheets?.find(s=>s.title.startsWith('Payroll migration ·'))?.rows??[]}/>}
+          {area==='People'&&state.sheets?.find(s=>s.title==='Renewal escalations')?.rows.filter(x=>x.priority!=='Within 30 days').map(x=><p className="pp-batch" key={x.employee+x.kind+x.check}><strong>{x.priority} · {x.number} · {x.check}</strong> · {x.owner} · {x.due} {forms.some(f=>f.kind===x.kind)&&<button onClick={()=>openTask(x.kind,{employee:x.employee,...(x.kind==='Document'?{documentType:x.check}:x.kind==='JoinCheck'?{joinStep:x.check}:{})})}>{x.action}</button>}</p>)}
           {area==='People'&&forms.some(f=>f.kind==='Employee')&&<MigrationDesk key={url} open={openTask} rows={state.sheets?.find(s=>s.title==='Staff migration register')?.rows??[]}/>}
           {area==='People'&&unlinked.length>0&&<details className="pp-batch"><summary>Accounts without a staff file · {unlinked.length}</summary>
           <p>Confirm identity and number before creating a file. Existing roles stay unchanged.</p>

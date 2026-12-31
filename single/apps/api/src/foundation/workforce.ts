@@ -1,3 +1,4 @@
+import * as review364 from './review364.js';
 import * as rollout344 from './operations344.js'
 import * as rollout from './operations334.js'
 import * as ops from './operations324.js';
@@ -1319,6 +1320,7 @@ export async function workforce(
         : undefined;
     const sheets: Sheet[] = [];
     if(hr&&enabled('Personnel files')){
+      sheets.push({area:'People',title:'Renewal escalations',rows:review364.renewals(rows,hotel.today)})
       sheets.push({area:'People',title:'Staff migration register',rows:Array.from(new Map(staff.map(s=>[s.id,s])).values()).map(s=>{
         const e=all.find(x=>x.kind==='Employee'&&x.decision!=='Declined'&&x.fields.login===s.id);
         const invite=rows.filter(x=>x.kind==='StaffInvite'&&x.fields.login===s.id).sort((a,b)=>b.fields.verifiedThrough.localeCompare(a.fields.verifiedThrough))[0];
