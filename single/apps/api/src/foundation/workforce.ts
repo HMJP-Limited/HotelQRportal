@@ -1303,6 +1303,7 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if(hr&&policy?.timekeeping==='Enabled')sheets.push({area:'Attendance',title:'Duty and punch exceptions · approved evidence',rows:rollout.attendanceAudit(rows.filter(x=>x.kind!=='KioskEvent'||enabled('Station')),hotel.now,hotel.tz)})
     if(me&&rights.self&&enabled('My workspace')&&enabled('Personnel files'))sheets.push({area:'Self service',title:'My renewals',rows:rollout.renewals(rows,me.id,hotel.today)})
     if (admin) sheets.push({area:'QR Admin',title:'Specialist access expiry and incident review',rows:ops.accessReview(rows,staff,hotel.today)});
     if ((pay||review)&&!!latest) sheets.push({area:'Payroll',title:'Pre-payment exceptions · latest reconciled period',rows:ops.variance(rows.filter(x=>x.kind!=="Run"||reconciled.includes(x)),latest!)});
