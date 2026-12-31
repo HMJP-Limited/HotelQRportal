@@ -25,5 +25,6 @@ class Lifecycle(unittest.TestCase):
  def test_budget(self):
     with tempfile.TemporaryDirectory() as tmp:
         execute=module('build-budget')['execute']
+        (Path(tmp)/'output').write_bytes(b'x'*10000)
         self.assertEqual(execute([sys.executable,'-c','pass'],tmp,1000000),0)
         self.assertEqual(execute([sys.executable,'-c','pass'],tmp,0),75)
