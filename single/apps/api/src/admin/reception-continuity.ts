@@ -293,15 +293,13 @@ export async function exchange(
       start: x.start,
       end: x.end,
       guests: x.guests,
-      offers: offers
-        .slice(0, 200)
-        .map((o) => ({
-          room: o.room,
-          number: o.number,
-          plan: o.plan,
-          total: o.price.total,
-          quoteVersion: o.quoteVersion,
-        })),
+      offers: offers.slice(0, 200).map((o) => ({
+        room: o.room,
+        number: o.number,
+        plan: o.plan,
+        total: o.price.total,
+        quoteVersion: o.quoteVersion,
+      })),
     };
     if (b) {
       permit(value.emergency && allowed(r, 'admit'));

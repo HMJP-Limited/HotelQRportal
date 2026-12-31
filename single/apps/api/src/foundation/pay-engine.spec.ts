@@ -1,4 +1,4 @@
-import {correction} from './review364.js';
+import { correction } from './review364.js';
 import { estimate } from './payroll-lab.js';
 import { describe, it, expect } from 'vitest';
 import { annualTax, interval, payslip, type Entry } from './pay-engine.js';
@@ -150,8 +150,12 @@ it('handles prior arrears and recoveries in the target month only', () => {
     entry('Correction', { ...fields, treatment: 'Arrears' }),
     entry('Correction', { ...fields, treatment: 'Recovery' }),
   ];
-  expect(correction(inputs,revisions[0].fields).find(x=>x.metric==='gross')?.change).toBe('1000.00');
-  expect(correction(inputs,revisions[1].fields).find(x=>x.metric==='net')?.change).toBe('-1000.00');
+  expect(correction(inputs, revisions[0].fields).find((x) => x.metric === 'gross')?.change).toBe(
+    '1000.00',
+  );
+  expect(correction(inputs, revisions[1].fields).find((x) => x.metric === 'net')?.change).toBe(
+    '-1000.00',
+  );
   expect(preview(revisions)).toMatchObject({ gross: '301000.00', recovery: '1000.00' });
   expect(payslip([...revisions, ...inputs], employee, '2026-05').gross).toBe('300000.00');
 });

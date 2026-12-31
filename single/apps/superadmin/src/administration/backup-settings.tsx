@@ -1,4 +1,4 @@
-import {incidents} from './recovery364';
+import { incidents } from './recovery364';
 import { useState, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -38,10 +38,10 @@ type Config = Record<string, string>;
 type Plan = { frequency: string; day: number; time: string; enabled: boolean };
 type Job = { action: string; provider: string; actor: string; started: string };
 type Entry = { config: Config; tested: string | null };
-type DbPlan = Plan & { retention: number; weeks?: number; months?:number };
+type DbPlan = Plan & { retention: number; weeks?: number; months?: number };
 type Copy = { at: string; name: string; sha256: string; bytes: number; key: string };
 type DbStatus = {
-  rehearsal?: {at:string;passed:boolean;seconds?:number;snapshot?:string}|null;
+  rehearsal?: { at: string; passed: boolean; seconds?: number; snapshot?: string } | null;
   plan: DbPlan;
   revision: number;
   next: string | null;
@@ -398,8 +398,11 @@ function DatabasePanel({
     tell('');
   };
   const latest = db.latest;
-  const stale=!latest||Date.now()-Date.parse(latest.at)>({daily:26,weekly:170,monthly:770}[db.plan.frequency]??26)*3600000;
-  const tested=db.rehearsal?.passed && Date.now()-Date.parse(db.rehearsal.at)<8*86400000;
+  const stale =
+    !latest ||
+    Date.now() - Date.parse(latest.at) >
+      ({ daily: 26, weekly: 170, monthly: 770 }[db.plan.frequency] ?? 26) * 3600000;
+  const tested = db.rehearsal?.passed && Date.now() - Date.parse(db.rehearsal.at) < 8 * 86400000;
   const failed = db.history.find((event) => event.ok !== undefined);
   return (
     <section className="bk-db" aria-label="Database backups">
@@ -409,22 +412,78 @@ function DatabasePanel({
             <Database size={20} /> Database backups
           </h2>
           <p>Hotel records · PostgreSQL · Hetzner Storage Box</p>
-          <details><summary>Server loss rehearsal and recovery checklist</summary>
-          <p>Last isolated database restore · {db.rehearsal?.seconds!=null?db.rehearsal.seconds+' seconds':'Awaiting timing'} · Latest offsite snapshot age · {latest?Math.floor((Date.now()-Date.parse(latest.at))/60000)+' minutes':'Unknown'}</p>
-          <ol><li>Notify the recovery lead and freeze dispatch, transfers and webhook retries.</li>
-          <li>Record the last verified snapshot time and independent key custodian. Restore the encrypted copy on an isolated replacement host.</li>
-          <li>Verify image IDs and configuration against the recovery inventory. Keep outbound providers disabled.</li>
-          <li>Compare order IDs, payment amounts and statuses, cash totals and pending queues. Reconcile external settlements before replay.</li>
-          <li>Test staff access and receipts. Record independent approval, actual downtime and the last recovered transaction before switching traffic.</li></ol>
-          <p>Automated rehearsal covers an isolated database copy. Whole-host failover requires independent evidence.</p></details>
-          <p role={stale||!tested?'alert':'status'}>{stale?'Backup overdue':'Backup within schedule'} · {tested?'Local restore verified':'Local restore needs review'} · {db.rehearsal?.at??'No rehearsal recorded'}</p>
-          <button type="button" onClick={()=>{
-            const a=document.createElement('a')
-            a.href=URL.createObjectURL(new Blob([JSON.stringify({report:'LadyLynx POS database recovery',generated:new Date(),latestOffsite:latest,escrowTest:db.restore,localRehearsal:db.rehearsal,overdue:stale,plan:db.plan},null,2)],{type:'application/json'}))
-            a.download='LadyLynx-recovery-evidence.json'
-            a.click()
-            setTimeout(()=>URL.revokeObjectURL(a.href),1000)
-          }}>Download recovery evidence</button>
+          <details>
+            <summary>Server loss rehearsal and recovery checklist</summary>
+            <p>
+              Last isolated database restore ·{' '}
+              {db.rehearsal?.seconds != null
+                ? db.rehearsal.seconds + ' seconds'
+                : 'Awaiting timing'}{' '}
+              · Latest offsite snapshot age ·{' '}
+              {latest
+                ? Math.floor((Date.now() - Date.parse(latest.at)) / 60000) + ' minutes'
+                : 'Unknown'}
+            </p>
+            <ol>
+              <li>Notify the recovery lead and freeze dispatch, transfers and webhook retries.</li>
+              <li>
+                Record the last verified snapshot time and independent key custodian. Restore the
+                encrypted copy on an isolated replacement host.
+              </li>
+              <li>
+                Verify image IDs and configuration against the recovery inventory. Keep outbound
+                providers disabled.
+              </li>
+              <li>
+                Compare order IDs, payment amounts and statuses, cash totals and pending queues.
+                Reconcile external settlements before replay.
+              </li>
+              <li>
+                Test staff access and receipts. Record independent approval, actual downtime and the
+                last recovered transaction before switching traffic.
+              </li>
+            </ol>
+            <p>
+              Automated rehearsal covers an isolated database copy. Whole-host failover requires
+              independent evidence.
+            </p>
+          </details>
+          <p role={stale || !tested ? 'alert' : 'status'}>
+            {stale ? 'Backup overdue' : 'Backup within schedule'} ·{' '}
+            {tested ? 'Local restore verified' : 'Local restore needs review'} ·{' '}
+            {db.rehearsal?.at ?? 'No rehearsal recorded'}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              const a = document.createElement('a');
+              a.href = URL.createObjectURL(
+                new Blob(
+                  [
+                    JSON.stringify(
+                      {
+                        report: 'LadyLynx POS database recovery',
+                        generated: new Date(),
+                        latestOffsite: latest,
+                        escrowTest: db.restore,
+                        localRehearsal: db.rehearsal,
+                        overdue: stale,
+                        plan: db.plan,
+                      },
+                      null,
+                      2,
+                    ),
+                  ],
+                  { type: 'application/json' },
+                ),
+              );
+              a.download = 'LadyLynx-recovery-evidence.json';
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+            }}
+          >
+            Download recovery evidence
+          </button>
         </div>
         <div className="bk-actions">
           <button onClick={refresh} disabled={blocked} aria-label="Refresh database backups">
@@ -500,7 +559,9 @@ function DatabasePanel({
           onSubmit={async (e) => {
             e.preventDefault();
             if (
-              (p.retention < db.plan.retention || (p.weeks??0)<(db.plan.weeks??0)||(p.months??0)<(db.plan.months??0)) &&
+              (p.retention < db.plan.retention ||
+                (p.weeks ?? 0) < (db.plan.weeks ?? 0) ||
+                (p.months ?? 0) < (db.plan.months ?? 0)) &&
               !confirm(
                 'Shorten retention? Older copies may be deleted after the next verified upload.',
               )
@@ -581,10 +642,24 @@ function DatabasePanel({
             </label>
           </div>
           <small>
-            Keep the latest available copy per week or month beyond normal retention. Zero disables that tier.
+            Keep the latest available copy per week or month beyond normal retention. Zero disables
+            that tier.
           </small>
-          <div className="bk-db-fields">{(['weeks','months'] as const).map(k=><label key={k}>Additional {k}
-          <input type="number" min={0} max={k==='weeks'?104:120} disabled={locked} value={p[k]??0} onChange={e=>update({[k]:Number(e.target.value)})}/></label>)}</div>
+          <div className="bk-db-fields">
+            {(['weeks', 'months'] as const).map((k) => (
+              <label key={k}>
+                Additional {k}
+                <input
+                  type="number"
+                  min={0}
+                  max={k === 'weeks' ? 104 : 120}
+                  disabled={locked}
+                  value={p[k] ?? 0}
+                  onChange={(e) => update({ [k]: Number(e.target.value) })}
+                />
+              </label>
+            ))}
+          </div>
           <small>
             Cleanup follows a verified upload and keeps at least three copies. It leaves manual
             recovery archives and signing backups untouched.
@@ -747,22 +822,46 @@ export function BackupSettings({ propertyId }: { propertyId: string }) {
       {data.database && (
         <section>
           <h2>Recovery follow-up</h2>
-          <ul>{incidents(data.database,!!(data.replica&&data.mirrorVerified)).map(x=><li role={x.startsWith('Critical')?'alert':undefined} key={x}>{x}</li>)}</ul>
-          <p>After an incident, verify the backup checksum, rehearse restoration in isolation, reconcile order and payment counts, and obtain an independent signature.</p>
+          <ul>
+            {incidents(data.database, !!(data.replica && data.mirrorVerified)).map((x) => (
+              <li role={x.startsWith('Critical') ? 'alert' : undefined} key={x}>
+                {x}
+              </li>
+            ))}
+          </ul>
+          <p>
+            After an incident, verify the backup checksum, rehearse restoration in isolation,
+            reconcile order and payment counts, and obtain an independent signature.
+          </p>
           <h2>Secondary database copy</h2>
-          <button type="button" onClick={()=>{
-            const db=data.database!
-            const rows=['LadyLynx POS · Recovery evidence',new Date().toISOString(),
-              'Primary snapshot '+(db.latest?.at??'Missing'),'Snapshot SHA-256 '+(db.latest?.sha256??'Unknown'),
-              'Secondary copy '+(data.replica&&data.mirrorVerified?'Verified':'Unverified'),
-              'Restore drill '+(db.rehearsal?.at??'Missing'),'Drill result '+(db.rehearsal?.passed?'Passed':'Unverified or failed'),
-              'Restore seconds '+(db.rehearsal?.seconds??'Unknown'),'Restored tables on last recorded restore '+(db.restore?.tables??'Unknown'),
-              ...incidents(db,!!(data.replica&&data.mirrorVerified)),
-              'Incident owner __________ Due __________ Evidence __________',
-              'Restore start __________ Finish __________ Orders checked ______ Payments checked ______',
-              'Independent reviewer ___________________  Date ___________']
-            const a=document.createElement('a');a.download='recovery-evidence.txt';a.href='data:text/plain;charset=utf-8,'+encodeURIComponent(rows.join('\n'));a.click()
-          }}>Download recovery verification record</button>
+          <button
+            type="button"
+            onClick={() => {
+              const db = data.database!;
+              const rows = [
+                'LadyLynx POS · Recovery evidence',
+                new Date().toISOString(),
+                'Primary snapshot ' + (db.latest?.at ?? 'Missing'),
+                'Snapshot SHA-256 ' + (db.latest?.sha256 ?? 'Unknown'),
+                'Secondary copy ' +
+                  (data.replica && data.mirrorVerified ? 'Verified' : 'Unverified'),
+                'Restore drill ' + (db.rehearsal?.at ?? 'Missing'),
+                'Drill result ' + (db.rehearsal?.passed ? 'Passed' : 'Unverified or failed'),
+                'Restore seconds ' + (db.rehearsal?.seconds ?? 'Unknown'),
+                'Restored tables on last recorded restore ' + (db.restore?.tables ?? 'Unknown'),
+                ...incidents(db, !!(data.replica && data.mirrorVerified)),
+                'Incident owner __________ Due __________ Evidence __________',
+                'Restore start __________ Finish __________ Orders checked ______ Payments checked ______',
+                'Independent reviewer ___________________  Date ___________',
+              ];
+              const a = document.createElement('a');
+              a.download = 'recovery-evidence.txt';
+              a.href = 'data:text/plain;charset=utf-8,' + encodeURIComponent(rows.join('\n'));
+              a.click();
+            }}
+          >
+            Download recovery verification record
+          </button>
           <p>
             Save and test Hetzner Object Storage below. Keep Storage Box active for signing. Every
             15 minutes the worker checks for an encrypted database snapshot to copy, newest first.

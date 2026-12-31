@@ -127,13 +127,17 @@ Run `python3 compact-assets.py` for a preview. With `--apply` the tool shares st
 Use `consolidate-edge.sh BASE_IMAGE PUBLIC_TREE REVISION NEW_IMAGE` with a fixed, tested Caddy image and a staging tree containing staff and superadmin assets. Include prior cached chunks needed by active clients and retain the download mounts. The new image adds one layer to the base even after repeated releases. Verify its asset hashes and production health before retiring the previous image. This limits layer growth. It does not reclaim retained images or replace external backup storage.
 
 ### Idle API builds
+
 Run `python3 archive-builds.py` for the candidate list. With `--apply` the job serialises with deployments, archives idle untracked API build outputs older than two days in each release root and checks the archive against the original files before removal. Restore with `tar -xzf archived-api-build.tar.gz` in an empty recovery directory. Storage monitoring uses a 30 GiB target. A blocked scheduled sweep retries after two minutes.
 
 ### Compact web releases
 
 For every portal release build a clean base from the exact running image using
 `edge-runtime.Dockerfile` with RUNTIME set to that image. Compare the Caddy
-binary and module list with the live server. Refresh this Dockerfile when
+binary and module list with the live server. The compact image runs as UID and GID 10001. Before switching an existing site, stage private copies of its data and
+config volumes with that ownership, verify certificate access and test the
+listeners in isolation. Keep the original volumes with the rollback image.
+Static files must be readable and parent directories traversable by UID 10001. Refresh this Dockerfile when
 the pinned runtime changes. Use `compact-edge.py CONTAINER NEW_DIRECTORY RECEIPT...`
 with the configured number of previous sealed release manifests. It reads
 only the listed assets and public download sidecars. Overlay the two new

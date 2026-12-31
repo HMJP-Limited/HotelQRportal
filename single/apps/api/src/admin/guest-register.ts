@@ -113,11 +113,15 @@ export async function registerConfig(c: Ctx, page: GuestPage, x?: z.infer<typeof
     return {
       revision,
       value: rule(c, page),
-      ...(page === 'direct-booking' ? {web:await tx.$queryRaw`
+      ...(page === 'direct-booking'
+        ? {
+            web: await tx.$queryRaw`
        select b.reference,w.gateway_ref as gateway,w.payment,w.due,w.received,b.state,
        (select string_agg(m.kind||' '||m.state,', ' order by m.updated desc) from direct_messages m where m.property_id=w.property_id and m.booking=w.booking) as delivery
        from direct_web w join hotel_bookings b on b.property_id=w.property_id and b.id=w.booking
-       where w.property_id=${p} order by (w.payment='Review') desc,w.created desc limit 100`} : {}),
+       where w.property_id=${p} order by (w.payment='Review') desc,w.created desc limit 100`,
+          }
+        : {}),
       ...(page === 'continuity' ? await continuity(c) : {}),
       ...(page === 'debtors'
         ? { staff: c.staff.filter((s) => !s.outlet).map((s) => ({ id: s.id, name: s.name })) }
@@ -132,14 +136,30 @@ export async function registerConfig(c: Ctx, page: GuestPage, x?: z.infer<typeof
   current(x.revision === revision);
   const result = policies[page].safeParse(x.value);
   requireThat(result.success, 'Check the approved rules, required values and effective date.');
-  if(page==='direct-booking'){
-    const q=policies[page].parse(result.data);
-    if(q.enabled){
-      const list=(s:string)=>s.split(',').map(x=>x.trim());
-      requireThat(list(q.publicPlans).every(code=>lookup(c,'Rate',code)), 'Check the public rate codes.');
-      const rooms=await tx.room.findMany({where:{propertyId:p},select:{id:true,number:true}});
-      requireThat(list(q.publicRooms).every(n=>rooms.some(r=>r.number===n && lookup(c,'RoomType',r.id))), 'Check each approved room number and category.');
-      requireThat(c.currency==='NGN' && c.zone==='Africa/Lagos' && rule(c,'continuity').writer==='reception','Activate approved reception inventory in Nigeria before enabling sales.');
+  if (page === 'direct-booking') {
+    const q = policies[page].parse(result.data);
+    if (q.enabled) {
+      const list = (s: string) => s.split(',').map((x) => x.trim());
+      requireThat(
+        list(q.publicPlans).every((code) => lookup(c, 'Rate', code)),
+        'Check the public rate codes.',
+      );
+      const rooms = await tx.room.findMany({
+        where: { propertyId: p },
+        select: { id: true, number: true },
+      });
+      requireThat(
+        list(q.publicRooms).every((n) =>
+          rooms.some((r) => r.number === n && lookup(c, 'RoomType', r.id)),
+        ),
+        'Check each approved room number and category.',
+      );
+      requireThat(
+        c.currency === 'NGN' &&
+          c.zone === 'Africa/Lagos' &&
+          rule(c, 'continuity').writer === 'reception',
+        'Activate approved reception inventory in Nigeria before enabling sales.',
+      );
     }
   }
   if (page === 'continuity') await switchWriter(c, result.data, revision);

@@ -491,8 +491,23 @@ form(
   'Approve reopening the latest locked period in Store & Inventory before correcting its sources.',
   true,
 );
-form('CloseIssue','Assign reconciliation discrepancy','Accounts','finance','reference day caseOwner deadline evidence','Give the source control or order reference, discrepancy, owner and deadline. An open issue holds the review date.');
-form('ResolveIssue','Resolve reconciliation discrepancy','Accounts','finance','caseCode evidence','Independent review of the resolution evidence is required. Correct source records separately.',true);
+form(
+  'CloseIssue',
+  'Assign reconciliation discrepancy',
+  'Accounts',
+  'finance',
+  'reference day caseOwner deadline evidence',
+  'Give the source control or order reference, discrepancy, owner and deadline. An open issue holds the review date.',
+);
+form(
+  'ResolveIssue',
+  'Resolve reconciliation discrepancy',
+  'Accounts',
+  'finance',
+  'caseCode evidence',
+  'Independent review of the resolution evidence is required. Correct source records separately.',
+  true,
+);
 form(
   'BankIssue',
   'Log a bank exception',
@@ -649,7 +664,7 @@ export function validate(c: Ctx, k: string, v: Data) {
         field + ' must be between ' + min + ' and ' + max,
       );
     }
-    if (['start', 'end', 'day','deadline'].includes(field))
+    if (['start', 'end', 'day', 'deadline'].includes(field))
       requireThat(
         z.iso.date().safeParse(x).success && x >= '1900-01-01' && x < '2200-01-01',
         'Check date',

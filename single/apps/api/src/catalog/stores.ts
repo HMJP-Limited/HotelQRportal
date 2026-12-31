@@ -1,4 +1,4 @@
-import {authority,configured} from '../auth/business-policy.js'
+import { authority, configured } from '../auth/business-policy.js';
 import { supplyRows } from '../foundation/registration-gate.js';
 import { planStock, type Demand } from './stock-planning.js';
 import { builtins } from '../foundation/accounts.js';
@@ -647,9 +647,14 @@ async function context(tx: Tx, p: string, user: StaffUserData, grant: boolean) {
   return {
     roomRight,
     correction,
-    configured:await configured(tx,p,['Stores','Purchasing']),
-    delegatedApproval:!!authority(user,p),
-    executive: !user.lockedStation && !user.mcpGrantId && !!user.familyId && !!user.mfaAt && (global('group_admin') || (global('director') && global('property_admin'))),
+    configured: await configured(tx, p, ['Stores', 'Purchasing']),
+    delegatedApproval: !!authority(user, p),
+    executive:
+      !user.lockedStation &&
+      !user.mcpGrantId &&
+      !!user.familyId &&
+      !!user.mfaAt &&
+      (global('group_admin') || (global('director') && global('property_admin'))),
     staffId: user.id,
     admin,
     duties,
@@ -4431,13 +4436,28 @@ function highValue(c: Context, loc: string, item: string, delta: number) {
   const cost = c.products.find((i) => i.id === item)?.costPriceMinor;
   return limit > 0 && delta !== 0 && (cost == null || Math.abs(delta) * cost >= limit * 100);
 }
-function allowed(c: Context, d: Doc, who: string,write=false) {
-  if((c.executive||c.delegatedApproval||(!write&&c.configured)) && c.admin){
-    if(d.kind==='Adjustment'&&d.state==='Approved')return ['PostAdjustment']
-    if(d.kind==='Stocktake'&&d.state==='Review')return ['Complete','Reopen','Cancel']
-    if(['Count','Loss','Transfer','Purchase','Adjustment','Order','Shipment','Issue','Receipt'].includes(d.kind)&&d.state==='Requested')return ['Approve','Reject',...(d.author===who?['Cancel']:[])]
-    if(['Count','Loss','Transfer'].includes(d.kind)&&d.state==='Review')return ['Approve','Reject']
-    if(['Order','Purchase'].includes(d.kind)&&d.state==='Matched')return ['Post']
+function allowed(c: Context, d: Doc, who: string, write = false) {
+  if ((c.executive || c.delegatedApproval || (!write && c.configured)) && c.admin) {
+    if (d.kind === 'Adjustment' && d.state === 'Approved') return ['PostAdjustment'];
+    if (d.kind === 'Stocktake' && d.state === 'Review') return ['Complete', 'Reopen', 'Cancel'];
+    if (
+      [
+        'Count',
+        'Loss',
+        'Transfer',
+        'Purchase',
+        'Adjustment',
+        'Order',
+        'Shipment',
+        'Issue',
+        'Receipt',
+      ].includes(d.kind) &&
+      d.state === 'Requested'
+    )
+      return ['Approve', 'Reject', ...(d.author === who ? ['Cancel'] : [])];
+    if (['Count', 'Loss', 'Transfer'].includes(d.kind) && d.state === 'Review')
+      return ['Approve', 'Reject'];
+    if (['Order', 'Purchase'].includes(d.kind) && d.state === 'Matched') return ['Post'];
   }
   if (d.kind === 'Adjustment') {
     if (d.state === 'Requested')
@@ -5312,7 +5332,7 @@ export async function storeWrite(
             await tx.$executeRaw`insert into store_alerts27(property_id,staff,document,revision) values(${p},${user.id},${target.id},${target.revision}) on conflict(property_id,staff,document) do update set revision=excluded.revision,acknowledged=now()`;
             return { id: target.id, state: target.state };
           }
-          if (!allowed(c, target, user.id,true).includes(b.action)) throw new ForbiddenException();
+          if (!allowed(c, target, user.id, true).includes(b.action)) throw new ForbiddenException();
           if (
             target.kind === 'Adjustment' &&
             ['Approve', 'Reject', 'PostAdjustment'].includes(b.action) &&
@@ -5334,7 +5354,7 @@ export async function storeWrite(
             targetType: 'store_document',
             targetId: d.id,
             action: 'store.' + b.action.toLowerCase(),
-            after: {executive:c.executive, request: b.request, kind: d.kind, state: d.state },
+            after: { executive: c.executive, request: b.request, kind: d.kind, state: d.state },
           },
         });
         if (b.evidence)
@@ -9445,21 +9465,42 @@ export async function storeReviews(
     });
 }
 
-async function dispatchStocktakeMail(db:PrismaClient){
-const mail=new ReportMail(db,new ReportCrypto(new ConfigService({privacy:{encryptionKey:process.env.PII_ENCRYPTION_KEY},nodeEnv:process.env.NODE_ENV})))
-for(let i=0;i<10;i++){
- const [job]=await db.$queryRaw<{property_id:string;recipient:string;document:string;version:number}[]>`update hotel_count_mail set state='Sending' where (property_id,document,version,recipient)=(select property_id,document,version,recipient from hotel_count_mail where state='Queued' order by created limit 1 for update skip locked) returning *`
- if(!job)return
- const {property_id:p,document,version,recipient}=job
- let state='Skipped'
- try{
- const channel=await db.reportEmailChannel.findUnique({where:{propertyId:p}})
- const [target]=await db.$queryRaw<{email:string;status:string}[]>`select u.email,h.body->>'state' as status from users u join hotel_count_history h on h.property_id=${p} and h.document=${document} and h.version=${version} where u.id=${recipient} and u.status='active' and not exists(select 1 from hotel_count_history where property_id=h.property_id and document=h.document and version>h.version) and exists(select 1 from role_assignments r where r."userId"=u.id and r."propertyId"=h.property_id and r."outletId" is null and coalesce(r.scope,'')<>'unassigned' and r.role in ('accountant','hotel_manager','stock_keeper','director','group_admin','property_admin'))`
- if(target&&channel?.enabled&&channel.testedRevision===channel.revision){
- await mail.send(channel,target.email,'HotelQR stocktaking · '+target.status,'Sign in to HotelQR and open Stocktaking & approvals. Record '+document+' is ready. No reply is required.')
- state='Sent'
- }
- }catch{state='Check delivery'}
- await db.$executeRaw`update hotel_count_mail set state=${state} where property_id=${p} and document=${document} and version=${version} and recipient=${recipient}`
-}
+async function dispatchStocktakeMail(db: PrismaClient) {
+  const mail = new ReportMail(
+    db,
+    new ReportCrypto(
+      new ConfigService({
+        privacy: { encryptionKey: process.env.PII_ENCRYPTION_KEY },
+        nodeEnv: process.env.NODE_ENV,
+      }),
+    ),
+  );
+  for (let i = 0; i < 10; i++) {
+    const [job] = await db.$queryRaw<
+      { property_id: string; recipient: string; document: string; version: number }[]
+    >`update hotel_count_mail set state='Sending' where (property_id,document,version,recipient)=(select property_id,document,version,recipient from hotel_count_mail where state='Queued' order by created limit 1 for update skip locked) returning *`;
+    if (!job) return;
+    const { property_id: p, document, version, recipient } = job;
+    let state = 'Skipped';
+    try {
+      const channel = await db.reportEmailChannel.findUnique({ where: { propertyId: p } });
+      const [target] = await db.$queryRaw<
+        { email: string; status: string }[]
+      >`select u.email,h.body->>'state' as status from users u join hotel_count_history h on h.property_id=${p} and h.document=${document} and h.version=${version} where u.id=${recipient} and u.status='active' and not exists(select 1 from hotel_count_history where property_id=h.property_id and document=h.document and version>h.version) and exists(select 1 from role_assignments r where r."userId"=u.id and r."propertyId"=h.property_id and r."outletId" is null and coalesce(r.scope,'')<>'unassigned' and r.role in ('accountant','hotel_manager','stock_keeper','director','group_admin','property_admin'))`;
+      if (target && channel?.enabled && channel.testedRevision === channel.revision) {
+        await mail.send(
+          channel,
+          target.email,
+          'HotelQR stocktaking · ' + target.status,
+          'Sign in to HotelQR and open Stocktaking & approvals. Record ' +
+            document +
+            ' is ready. No reply is required.',
+        );
+        state = 'Sent';
+      }
+    } catch {
+      state = 'Check delivery';
+    }
+    await db.$executeRaw`update hotel_count_mail set state=${state} where property_id=${p} and document=${document} and version=${version} and recipient=${recipient}`;
+  }
 }

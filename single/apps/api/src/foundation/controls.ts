@@ -1,4 +1,4 @@
-import {evidence as authorizeReview} from '../auth/business-policy.js'
+import { evidence as authorizeReview } from '../auth/business-policy.js';
 import { step } from './night-review.js';
 import { calendar, prepareNight, lockNight, finishNight, nightRight } from './lodging-date.js';
 import { drawerForms, drawerCommand } from './drawers.js';
@@ -46,8 +46,13 @@ async function tickets(c: Ctx, id?: string) {
     Ticket[]
   >`select id,kind,author,data,note,state,endorser,policy,due::text,due<now() overdue,reviewer,decision from hotel_requests where property_id=${c.p} and (${id ?? ''}='' or id=${id ?? ''}) order by (state in ('Pending','Endorsed')) desc, due desc`;
 }
-function canDecide(c: Ctx, t: Ticket,display=false) {
- if(['Pending','Endorsed'].includes(t.state)&& (c.access.owner||((c.authorization||(display&&c.approvalConfigured))&&qualified(c,c.who,t.kind))))return true
+function canDecide(c: Ctx, t: Ticket, display = false) {
+  if (
+    ['Pending', 'Endorsed'].includes(t.state) &&
+    (c.access.owner ||
+      ((c.authorization || (display && c.approvalConfigured)) && qualified(c, c.who, t.kind)))
+  )
+    return true;
   if (
     !['Pending', 'Endorsed'].includes(t.state) ||
     [t.author, t.endorser].includes(c.who) ||
@@ -90,7 +95,7 @@ function revision(c: Ctx, k: string, v: Data) {
             (x) =>
               (x.kind === 'Policy' && x.code === forms[k].area) ||
               (x.kind === 'Mapping' && x.code === v.ledger) ||
-              (k==='ResolveIssue'&&x.kind==='CloseIssue'&&x.code===v.caseCode)||
+              (k === 'ResolveIssue' && x.kind === 'CloseIssue' && x.code === v.caseCode) ||
               (k === 'FiscalDecision' && x.kind === 'FiscalStatus' && x.code === v.code) ||
               (k === 'CreditBill' && x.kind === 'GuestPolicy' && x.code === 'fiscal') ||
               (x.kind === 'Centre' && x.data.code === v.code),
@@ -181,10 +186,16 @@ export async function command(c: Ctx, request: Input) {
           : !c.authorization && t.policy.two === 'yes' && !t.endorser
             ? 'Endorsed'
             : 'Approved';
-    if(k!=='Withdraw'&&[t.author,t.endorser].includes(who)){
-      await authorizeReview(tx,p,who,'hotel_requests',t.id,c.authorization)
-      if(k==='Approve'&&t.kind==='Night'&&t.author===who&&rule(c,'business-date').enabled){
-       for(const dest of ['lodging_reports','lodging_runs'])await authorizeReview(tx,p,who,dest,t.id,c.authorization)
+    if (k !== 'Withdraw' && [t.author, t.endorser].includes(who)) {
+      await authorizeReview(tx, p, who, 'hotel_requests', t.id, c.authorization);
+      if (
+        k === 'Approve' &&
+        t.kind === 'Night' &&
+        t.author === who &&
+        rule(c, 'business-date').enabled
+      ) {
+        for (const dest of ['lodging_reports', 'lodging_runs'])
+          await authorizeReview(tx, p, who, dest, t.id, c.authorization);
       }
     }
     if (k === 'Approve') {
@@ -292,9 +303,10 @@ export async function command(c: Ctx, request: Input) {
           'This closing snapshot is already certified',
         );
         requireThat(
-          c.authorization || c.staff.some(
-            (s) => s.role === 'accountant' && !s.outlet && (s.id === who || eligible.has(s.id)),
-          ),
+          c.authorization ||
+            c.staff.some(
+              (s) => s.role === 'accountant' && !s.outlet && (s.id === who || eligible.has(s.id)),
+            ),
           'Assign a property accountant as submitter or independent reviewer',
         );
       }
@@ -362,7 +374,7 @@ export async function read(c: Ctx, date?: string) {
     .filter((t) => canSee(c, t.kind))
     .map((t) => ({
       ...t,
-      canDecide: canDecide(c, t,true),
+      canDecide: canDecide(c, t, true),
       canWithdraw: t.author === who && ['Pending', 'Endorsed'].includes(t.state),
     }));
   const work = rooms && rights.queue ? await roomWork(c) : [];
@@ -556,7 +568,9 @@ export async function read(c: Ctx, date?: string) {
           }
         : null,
     periods: financial ? await periods(tx, p) : [],
-    caseOwners:access.finance?Array.from(new Map(c.staff.map(s=>[s.id,{id:s.id,name:s.name}])).values()):[],
+    caseOwners: access.finance
+      ? Array.from(new Map(c.staff.map((s) => [s.id, { id: s.id, name: s.name }])).values())
+      : [],
     finance: financial ? await overview(c, day) : null,
   };
 }

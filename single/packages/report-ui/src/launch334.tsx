@@ -28,7 +28,12 @@ export function Launch({ rows, forms, open }: { rows: Row[]; forms: Form[]; open
       <progress aria-label="Verified stages" max={rows.length} value={done} />
       <nav aria-label="Setup stages">
         {rows.map((r, j) => (
-          <button key={r.step} type="button" aria-pressed={i === j} onClick={() => pick(r.step)}>
+          <button
+            key={r.step}
+            type="button"
+            aria-pressed={i === j}
+            onClick={() => pick(r.step ?? '')}
+          >
             {j + 1}. {r.step} {r.next === 'Complete' ? '✓' : ''}
           </button>
         ))}
@@ -64,7 +69,10 @@ export function Launch({ rows, forms, open }: { rows: Row[]; forms: Form[]; open
         <p>Ask the responsible department to supply source evidence.</p>
       )}
       {forms.some((f) => f.kind === 'LaunchStep') && (
-        <button type="button" onClick={() => open('LaunchStep', { launchTask: current.step })}>
+        <button
+          type="button"
+          onClick={() => open('LaunchStep', { launchTask: current.step ?? '' })}
+        >
           Record evidence
         </button>
       )}
@@ -73,7 +81,11 @@ export function Launch({ rows, forms, open }: { rows: Row[]; forms: Form[]; open
           Review activation
         </button>
       )}
-      <button type="button" disabled={i >= rows.length - 1} onClick={() => pick(rows[i + 1]!.step)}>
+      <button
+        type="button"
+        disabled={i >= rows.length - 1}
+        onClick={() => pick(rows[i + 1]?.step ?? '')}
+      >
         Next stage
       </button>
     </section>
@@ -155,9 +167,9 @@ export function FollowUp({ rows, open }: { rows: Row[]; open: OpenTask }) {
             type="button"
             onClick={() =>
               open('ActionCase', {
-                issueCode: r.code,
-                owner: r.owner === 'Unassigned' ? '' : r.owner,
-                securitySeverity: r.priority,
+                issueCode: r.code ?? '',
+                owner: r.owner === 'Unassigned' ? '' : (r.owner ?? ''),
+                securitySeverity: r.priority ?? '',
               })
             }
           >
@@ -171,16 +183,25 @@ export function FollowUp({ rows, open }: { rows: Row[]; open: OpenTask }) {
     </section>
   );
 }
-const exercises:Record<string,string>={
- 'HR file review':'Use two sample employees with the same name. Verify identifiers, expiry warnings and restricted document access.',
- 'Accountant parallel payroll':'Import a reference pay run. Include offsetting variances and check each exception before signing.',
- 'Supervisor attendance':'Compare an overnight duty, missing clock-out and overtime request. Check approved minutes before payroll.',
- 'Manager operations':'Match the signed daily summary to the register. Check both split directions and assign one discrepancy.',
- 'Director oversight':'Trace a disputed exception to the owner, deadline and independent decision in history.',
- 'QR Admin recovery':'Review key escrow and backup dates. Record escalation and owner for an overdue drill.',
- 'Year-end reconciliation':'Match gross, deductions, net and employer cost across the final month and next opening balances.',
- 'Transfer interruption':'Simulate a lost acknowledgement. Verify the original reference before retry and confirm a single payment.',
- 'Backup restore':'Restore an encrypted sample to an isolated database. Compare record counts and sign the evidence.'
+const exercises: Record<string, string> = {
+  'HR file review':
+    'Use two sample employees with the same name. Verify identifiers, expiry warnings and restricted document access.',
+  'Accountant parallel payroll':
+    'Import a reference pay run. Include offsetting variances and check each exception before signing.',
+  'Supervisor attendance':
+    'Compare an overnight duty, missing clock-out and overtime request. Check approved minutes before payroll.',
+  'Manager operations':
+    'Match the signed daily summary to the register. Check both split directions and assign one discrepancy.',
+  'Director oversight':
+    'Trace a disputed exception to the owner, deadline and independent decision in history.',
+  'QR Admin recovery':
+    'Review key escrow and backup dates. Record escalation and owner for an overdue drill.',
+  'Year-end reconciliation':
+    'Match gross, deductions, net and employer cost across the final month and next opening balances.',
+  'Transfer interruption':
+    'Simulate a lost acknowledgement. Verify the original reference before retry and confirm a single payment.',
+  'Backup restore':
+    'Restore an encrypted sample to an isolated database. Compare record counts and sign the evidence.',
 };
 export function Acceptance({ rows, open }: { rows: Row[]; open: OpenTask }) {
   const [team, set] = useState('');
@@ -190,8 +211,19 @@ export function Acceptance({ rows, open }: { rows: Row[]; open: OpenTask }) {
   return (
     <section className="pp-batch">
       <h2>Department training and acceptance</h2>
-      <progress aria-label="Current department checks" value={list.filter(r=>r.status==='Verified').length} max={list.length}/>
-      <details><summary>Practice guide · {selected}</summary>{list.map(r=><p key={r.trialArea}><strong>{r.trialArea}</strong> · {exercises[r.trialArea]}</p>)}</details>
+      <progress
+        aria-label="Current department checks"
+        value={list.filter((r) => r.status === 'Verified').length}
+        max={list.length}
+      />
+      <details>
+        <summary>Practice guide · {selected}</summary>
+        {list.map((r) => (
+          <p key={r.trialArea}>
+            <strong>{r.trialArea}</strong> · {r.trialArea && exercises[r.trialArea]}
+          </p>
+        ))}
+      </details>
       <select
         aria-label="Department to verify"
         value={selected}

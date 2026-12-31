@@ -129,7 +129,15 @@ export function menuOrder(names: string[], role = '') {
       'Catalogue',
     ],
     'Shift Supervisor': [
-      'Duty','Shifts & team','My shift','Split Orders','Transaction Centre','Outlet stock','Team & service','Operations','Orders & payments',
+      'Duty',
+      'Shifts & team',
+      'My shift',
+      'Split Orders',
+      'Transaction Centre',
+      'Outlet stock',
+      'Team & service',
+      'Operations',
+      'Orders & payments',
     ],
     'Hotel Manager': ['Operations', 'Sales & collections', 'Shifts & team'],
     Accounting: [

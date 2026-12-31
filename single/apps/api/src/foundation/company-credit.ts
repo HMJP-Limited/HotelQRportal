@@ -1,4 +1,4 @@
-import {evidence} from '../auth/business-policy.js'
+import { evidence } from '../auth/business-policy.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
@@ -126,8 +126,13 @@ export async function creditPanel(
     holds: rows
       .filter((r) => r.booking === b.id)
       .map((r) => {
-        const nominated = c.authorization==='Executive MFA'||profiles.some((t) => t.code === r.company && t.approvers.includes(c.who));
-        const reviewer = finance && can('underwrite') && (c.access.owner||c.approvalConfigured||r.requester !== c.who);
+        const nominated =
+          c.authorization === 'Executive MFA' ||
+          profiles.some((t) => t.code === r.company && t.approvers.includes(c.who));
+        const reviewer =
+          finance &&
+          can('underwrite') &&
+          (c.access.owner || c.approvalConfigured || r.requester !== c.who);
         return {
           id: r.id,
           company: r.company,
@@ -204,7 +209,8 @@ export async function decideCredit(
         ),
       );
   }
-  if(x.approve&&(who===row.requester||c.authorization==='Executive MFA'))await evidence(tx,p,who,'reception_credit',row.id,c.authorization)
+  if (x.approve && (who === row.requester || c.authorization === 'Executive MFA'))
+    await evidence(tx, p, who, 'reception_credit', row.id, c.authorization);
   const state = x.approve ? 'approved' : 'released';
   current(
     await tx.$executeRaw`update reception_credit set state=${state},reviewer=${!x.approve && who === row.requester ? null : who} where property_id=${p} and id=${row.id} and state=${row.state}`,
@@ -229,7 +235,12 @@ export async function billCompanies(c: Ctx, b: Booking, rows: Row[], limits: Lim
         t &&
         r.state === 'approved' &&
         r.reviewer &&
-        (t.approvers.includes(r.reviewer) || (await c.tx.$queryRaw<{id:string}[]>`select id from hotel_direct_decisions where property_id=${c.p} and target='reception_credit' and reference=${r.id} and actor=${r.reviewer} and basis='Executive MFA'`).length>0) &&
+        (t.approvers.includes(r.reviewer) ||
+          (
+            await c.tx.$queryRaw<
+              { id: string }[]
+            >`select id from hotel_direct_decisions where property_id=${c.p} and target='reception_credit' and reference=${r.id} and actor=${r.reviewer} and basis='Executive MFA'`
+          ).length > 0) &&
         guest === r.guest &&
         t.travellers.includes(guest),
       'Resolve company approval or eligibility before checkout.',

@@ -21,7 +21,7 @@ export function draftNumbers(
   return lines.map((line) => {
     const cells = line.split('\t');
     if (!cells[column]?.trim()) {
-      let candidate = '';
+      let candidate: string;
       do {
         candidate = prefix.toUpperCase() + String(n++).padStart(first.length, '0');
       } while (used.has(candidate));

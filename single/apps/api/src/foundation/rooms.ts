@@ -172,9 +172,11 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
     checkRevision(booking, v);
     requireThat(k === 'Confirm' && booking.state === 'Held', 'Select an unexpired hold.');
     checkWalkIn(c, booking);
-    const [pendingWeb] = await tx.$queryRaw<unknown[]>`select 1 from direct_web where property_id=${p} and booking=${booking.id} and payment in ('Pending','Review')`;
-    requireThat(!pendingWeb,'A website deposit must be verified before confirmation.');
-    requireThat(await confirmClaim(c,booking),'Hold expired or changed. Refresh availability.');
+    const [pendingWeb] = await tx.$queryRaw<
+      unknown[]
+    >`select 1 from direct_web where property_id=${p} and booking=${booking.id} and payment in ('Pending','Review')`;
+    requireThat(!pendingWeb, 'A website deposit must be verified before confirmation.');
+    requireThat(await confirmClaim(c, booking), 'Hold expired or changed. Refresh availability.');
     return { before: booking.state, after: 'Confirmed', booking: v.booking };
   }
   await lockRooms(c, [v.room]);
@@ -340,19 +342,22 @@ export async function postDeposit(
   return { booking: booking.id, before: booking.deposit, after: String(next), event };
 }
 
-export async function confirmClaim(c:Pick<Ctx,'tx'|'p'|'today'> & {who:string|null},booking:{id:string;room:string;arrival:string;departure:string}){
-const {tx,p,who}=c;
-    await lockRooms(c, [booking.room]);
-    const free = await availableRooms(
-      c,
-      booking.arrival,
-      booking.departure,
-      booking.room,
-      booking.id,
-    );
-    if(!free.length) return false;
-    // Do not confirm an expired, partially released or displaced claim.
-    const confirmed = await tx.$executeRaw`
+export async function confirmClaim(
+  c: Pick<Ctx, 'tx' | 'p' | 'today'> & { who: string | null },
+  booking: { id: string; room: string; arrival: string; departure: string },
+) {
+  const { tx, p, who } = c;
+  await lockRooms(c, [booking.room]);
+  const free = await availableRooms(
+    c,
+    booking.arrival,
+    booking.departure,
+    booking.room,
+    booking.id,
+  );
+  if (!free.length) return false;
+  // Do not confirm an expired, partially released or displaced claim.
+  const confirmed = await tx.$executeRaw`
         update hotel_bookings b set state='Confirmed', expires=null,responsible=${who},revision=revision+1
         where b.id=${booking.id} and b.property_id=${p} and b.state='Held'
           and b.expires>statement_timestamp()
@@ -360,5 +365,5 @@ const {tx,p,who}=c;
             select count(*) from hotel_nights n where n.booking=b.id and n.property_id=b.property_id
             and n.room=b.room and n.night>=b.arrival and n.night<b.departure
           )`;
-    return confirmed===1;
+  return confirmed === 1;
 }

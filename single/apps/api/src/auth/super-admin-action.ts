@@ -24,7 +24,7 @@ export function requiresActionProof(method: string, path: string, query?: Record
 export type Proof = { sub: string; type?: string; fid?: string; jti?: string; exp: number };
 // Only the actor instance authenticated by this request can consume the proof.
 const verifiedActions = new WeakSet<StaffUserData>();
-export const hasActionProof=(actor:StaffUserData)=>verifiedActions.has(actor);
+export const hasActionProof = (actor: StaffUserData) => verifiedActions.has(actor);
 export function consumeAdminAction(actor: StaffUserData) {
   return verifiedActions.delete(actor);
 }

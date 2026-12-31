@@ -171,7 +171,10 @@ export const configurationGroups = [
       ),
       setting('notifications/channels', 'Review the email, SMS and webhook delivery channels.'),
       setting('notifications/email', 'Configure email providers, senders and verification.'),
-      setting('notifications/greetings','Approve staff and guest greetings and prepare WhatsApp cards.'),
+      setting(
+        'notifications/greetings',
+        'Approve staff and guest greetings and prepare WhatsApp cards.',
+      ),
       setting('notifications/sms', 'Configure SMS providers and verify the sender connection.'),
       setting('notifications/webhooks', 'Manage signed outbound event endpoints and delivery.'),
       setting(

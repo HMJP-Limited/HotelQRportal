@@ -4,7 +4,13 @@ import { OutletAmounts, type SharedBill } from './shared-bill.js';
 
 const money = (value: number) => '₦' + (value / 100).toLocaleString('en-NG');
 const portion = (outlet: string, net: number) => ({
-  outlet, net, due: 0, code: '', section: '', voided: false, items: [],
+  outlet,
+  net,
+  due: 0,
+  code: '',
+  section: '',
+  voided: false,
+  items: [],
 });
 
 describe('Order list outlet amounts', () => {

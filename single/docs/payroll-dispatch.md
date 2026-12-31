@@ -6,12 +6,12 @@ Existing checkout credentials do not enable payroll. Provision a separate mercha
 
 The API reads LADYLYNX_PAYOUTS from the server secret store as a JSON object keyed first by property ID and then by exact provider name. Each entry requires a secret, a positive integer limitMinor in kobo and a boolean live flag. Do not store secrets in guides, approval records, client settings or Git.
 
-| Provider | Additional fields | Verification |
-| --- | --- | --- |
-| Paystack | Transfer secret in secret | Verify by reference and match the recipient |
-| Monnify | apiKey and source account number in source | Query the single disbursement summary |
-| Flutterwave | v3 secret key in secret | Find the reference and query the unique transfer ID |
-| CoralPay | Fast Channel username in apiKey, password in secret, merchant ID in source and merchant-confirmed HTTPS FastChannel API base in endpoint | NameEnquiry, SinglePost and TransactionQuery |
+| Provider    | Additional fields                                                                                                                        | Verification                                        |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| Paystack    | Transfer secret in secret                                                                                                                | Verify by reference and match the recipient         |
+| Monnify     | apiKey and source account number in source                                                                                               | Query the single disbursement summary               |
+| Flutterwave | v3 secret key in secret                                                                                                                  | Find the reference and query the unique transfer ID |
+| CoralPay    | Fast Channel username in apiKey, password in secret, merchant ID in source and merchant-confirmed HTTPS FastChannel API base in endpoint | NameEnquiry, SinglePost and TransactionQuery        |
 
 The Fast Channel document gives a test host. Confirm the production host with CoralPay. Bank Link is for inbound payments. Never substitute its credentials. Use a single dedicated merchant session per property. Complete any required provider-side verification independently.
 
@@ -45,14 +45,14 @@ A Payroll preparer or independent reviewer with exports enabled can download fro
 4. Reconcile housing, compensation, health and training amounts to the current assessment. Keep employer registration, applicable exemption evidence, staff schedules, receipts and any additional supporting statements requested by the authority.
 5. The authorised officer submits through the appropriate portal. Record the receipt in Settlement and the official acknowledgement against the correct calendar entry in Filing evidence. Verify both independently before close. A timeout requires a lookup with the authority before trying again.
 
-| Record | Submission route |
-| --- | --- |
+| Record                                            | Submission route                                                                                                          |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | PAYE monthly schedules and annual employer return | Applicable state or FCT revenue service, for example [Lagos](https://etax.lirs.net/) or [FCT](https://fctirs.gov.ng/faq/) |
-| Pension | [PenCom PCRS](https://www.pencom.gov.ng/wp-content/uploads/2025/11/PCRS.pdf) through an approved provider |
-| NHF | [FMBN employer service](https://ibank.fmbn.gov.ng/) |
-| Employee compensation | [NSITF ECS](https://ecsonline.nsitf.gov.ng/) |
-| Training | [ITF employer service](https://www.itf.gov.ng/employer_reg/) |
-| Health | [NHIA](https://www.nhia.gov.ng/faq/) or the applicable scheme administrator |
+| Pension                                           | [PenCom PCRS](https://www.pencom.gov.ng/wp-content/uploads/2025/11/PCRS.pdf) through an approved provider                 |
+| NHF                                               | [FMBN employer service](https://ibank.fmbn.gov.ng/)                                                                       |
+| Employee compensation                             | [NSITF ECS](https://ecsonline.nsitf.gov.ng/)                                                                              |
+| Training                                          | [ITF employer service](https://www.itf.gov.ng/employer_reg/)                                                              |
+| Health                                            | [NHIA](https://www.nhia.gov.ng/faq/) or the applicable scheme administrator                                               |
 
 These routes require employer access. Direct filing needs the authority's current schema, an authorised integration account, a test submission and an independent acknowledgement check before activation.
 

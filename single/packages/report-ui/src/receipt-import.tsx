@@ -24,10 +24,10 @@ export function ReceiptImport({ bank }: { bank: boolean }) {
                 const keys = ['calendar', 'channelName', 'response', 'day', 'reference'];
                 if (lines.length !== 2 || lines[0] !== keys.join(','))
                   throw Error('Expected the header below and exactly one receipt');
-                const cells = lines[1].split(',').map((v) => v.trim());
+                const cells = lines[1]!.split(',').map((v) => v.trim());
                 if (cells.length !== 5 || !cells.every((v) => v && v.length <= 180))
                   throw Error('Check the five receipt fields');
-                keys.forEach((k, i) => (fields[k] = cells[i]));
+                keys.forEach((k, i) => (fields[k] = cells[i]!));
               }
               const edits = Object.entries(fields).map(([k, value]) => {
                 const control = form.elements.namedItem(k);

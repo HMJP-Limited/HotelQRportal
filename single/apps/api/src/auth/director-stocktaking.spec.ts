@@ -11,8 +11,13 @@ describe('Hotel Director business actions', () => {
       { ...director, outletId: 'bar' },
       { ...director, scope: 'unassigned' },
       { role: 'director' },
-    ]) expect(() => checkDirectorRequest([assignment], 'POST', path)).toThrow();
-    for (const url of ['/api/v1/superadmin/updates', '/api/v1/admin/users', '/api/v1/admin/credentials'])
+    ])
+      expect(() => checkDirectorRequest([assignment], 'POST', path)).toThrow();
+    for (const url of [
+      '/api/v1/superadmin/updates',
+      '/api/v1/admin/users',
+      '/api/v1/admin/credentials',
+    ])
       expect(() => checkDirectorRequest([director], 'POST', url)).toThrow();
   });
 });

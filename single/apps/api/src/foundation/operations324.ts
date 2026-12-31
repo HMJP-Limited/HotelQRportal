@@ -12,12 +12,12 @@ export function caseCheck(rows: Entry[], v: Data) {
   requireThat(
     !prev ||
       (prev.employee === v.employee &&
-        (prev.personnelStage||prev.caseType) === (v.personnelStage||v.caseType) &&
+        (prev.personnelStage || prev.caseType) === (v.personnelStage || v.caseType) &&
         prev.day <= v.day &&
         !['Completed', 'Waived'].includes(prev.milestoneStatus)),
     'Use a new case reference or review the latest decision',
   );
-  if ((v.personnelStage||v.caseType) === 'Final clearance' && v.milestoneStatus === 'Completed') {
+  if ((v.personnelStage || v.caseType) === 'Final clearance' && v.milestoneStatus === 'Completed') {
     const steps = rows.filter((x) => x.kind === 'ExitStep' && x.fields.employee === v.employee);
     requireThat(
       [

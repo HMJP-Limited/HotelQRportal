@@ -77,38 +77,79 @@ export function journalControl(rows: Entry[], runs: Run[]): Data[] {
   });
 }
 
-export function personnelReview(rows: Entry[],staff: Member[],today:string):Data[]{
- const files=readiness(rows,staff,today)
- const due=new Date(Date.parse(today)+30*86400000).toISOString().slice(0,10)
- const names=rows.filter(r=>r.kind==='Employee').map(r=>r.fields.legalName?.toLowerCase().replace(/\s+/g,' ').trim())
- return files.map((f,i)=>{
- const employee=rows.find(r=>r.kind==='Employee'&&r.fields.number===f.number)!
- const expiries=rows.filter(r=>r.kind==='Document'&&r.fields.employee===employee.id&&!rows.some(n=>n.kind==='Document'&&n.fields.employee===employee.id&&n.fields.documentType===r.fields.documentType&&n.fields.verifiedThrough>r.fields.verifiedThrough)&&r.fields.verifiedThrough<=due)
- const group=files.filter(x=>x.department===f.department)
- return {...f,departmentComplete:group.filter(x=>x.coverage==='100%').length+'/'+group.length,identity:names[i]&&names.filter(n=>n===names[i]).length>1?'Check same name against employee number':'—',renewals:expiries.map(r=>r.fields.documentType+' · '+r.fields.verifiedThrough+(r.fields.verifiedThrough<today?' overdue':' due soon')).join(', ')||'—'}
- })
+export function personnelReview(rows: Entry[], staff: Member[], today: string): Data[] {
+  const files = readiness(rows, staff, today);
+  const due = new Date(Date.parse(today) + 30 * 86400000).toISOString().slice(0, 10);
+  const names = rows
+    .filter((r) => r.kind === 'Employee')
+    .map((r) => r.fields.legalName?.toLowerCase().replace(/\s+/g, ' ').trim());
+  return files.map((f, i) => {
+    const employee = rows.find((r) => r.kind === 'Employee' && r.fields.number === f.number)!;
+    const expiries = rows.filter(
+      (r) =>
+        r.kind === 'Document' &&
+        r.fields.employee === employee.id &&
+        !rows.some(
+          (n) =>
+            n.kind === 'Document' &&
+            n.fields.employee === employee.id &&
+            n.fields.documentType === r.fields.documentType &&
+            n.fields.verifiedThrough > r.fields.verifiedThrough,
+        ) &&
+        r.fields.verifiedThrough <= due,
+    );
+    const group = files.filter((x) => x.department === f.department);
+    return {
+      ...f,
+      departmentComplete: group.filter((x) => x.coverage === '100%').length + '/' + group.length,
+      identity:
+        names[i] && names.filter((n) => n === names[i]).length > 1
+          ? 'Check same name against employee number'
+          : '—',
+      renewals:
+        expiries
+          .map(
+            (r) =>
+              r.fields.documentType +
+              ' · ' +
+              r.fields.verifiedThrough +
+              (r.fields.verifiedThrough < today ? ' overdue' : ' due soon'),
+          )
+          .join(', ') || '—',
+    };
+  });
 }
 
-export function specialistRisks(rows:Entry[],staff:Member[]):Data[]{
- const assignments=new Map(staff.map(s=>[s.assignment,s]))
- const seen=new Set<string>()
- const byLogin=new Map<string,Set<string>>()
- const issues:Data[]=[]
- for(const {fields:f,kind} of rows){
- if(kind!=='Grant')continue
- const key=f.assignment+'|'+f.duty
- if(seen.has(key))continue
- seen.add(key)
- if(f.action!=='Grant')continue
- const member=assignments.get(f.assignment)
- if(!member||member.outlet){issues.push({check:'Payroll access · '+f.assignment.slice(-6),status:'Review missing or scoped assignment'});continue}
- const grants=byLogin.get(member.id)??new Set<string>()
- grants.add(f.duty)
- byLogin.set(member.id,grants)
- }
- for(const [login,grants] of byLogin){
- const members=staff.filter(m=>m.id===login)
- if(grants.size>1||members.some(m=>m.duty==='Payroll'))issues.push({check:'Financial separation · '+members[0].name,status:'Review incompatible duties · '+[...grants].join(', ')})
- }
- return issues
+export function specialistRisks(rows: Entry[], staff: Member[]): Data[] {
+  const assignments = new Map(staff.map((s) => [s.assignment, s]));
+  const seen = new Set<string>();
+  const byLogin = new Map<string, Set<string>>();
+  const issues: Data[] = [];
+  for (const { fields: f, kind } of rows) {
+    if (kind !== 'Grant') continue;
+    const key = f.assignment + '|' + f.duty;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (f.action !== 'Grant') continue;
+    const member = assignments.get(f.assignment);
+    if (!member || member.outlet) {
+      issues.push({
+        check: 'Payroll access · ' + f.assignment.slice(-6),
+        status: 'Review missing or scoped assignment',
+      });
+      continue;
+    }
+    const grants = byLogin.get(member.id) ?? new Set<string>();
+    grants.add(f.duty);
+    byLogin.set(member.id, grants);
+  }
+  for (const [login, grants] of byLogin) {
+    const members = staff.filter((m) => m.id === login);
+    if (grants.size > 1 || members.some((m) => m.duty === 'Payroll'))
+      issues.push({
+        check: 'Financial separation · ' + members[0].name,
+        status: 'Review incompatible duties · ' + [...grants].join(', '),
+      });
+  }
+  return issues;
 }

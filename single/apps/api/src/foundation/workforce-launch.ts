@@ -26,7 +26,8 @@ export function launchSteps(rows: Entry[], today: string): Data[] {
     if (!currentGrants.has(key)) currentGrants.set(key, g);
   }
   const reviewers = [...currentGrants.values()].filter(
-    (g) => g.action === 'Grant' && g.duty === 'review' && (!g.accessUntil || g.accessUntil >= today),
+    (g) =>
+      g.action === 'Grant' && g.duty === 'review' && (!g.accessUntil || g.accessUntil >= today),
   );
   const approvedTrial = of(rows, 'ParallelSignoff')[0];
   const valid = [

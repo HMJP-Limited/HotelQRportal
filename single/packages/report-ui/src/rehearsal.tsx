@@ -69,7 +69,33 @@ export function Lab({
                   required
                 />
               </label>
-              {Object.entries({housing:['Housing',60000],transport:['Transport',30000],meal:['Meals',5000],holiday:['Holiday pay',0],pool:['Team service pool',0],hours:['Overtime hours',0],hourly:['Overtime rate',0],unpaid:['Unpaid days',0]}).map(([key,[label,value]])=><label key={key}>{label} per month {key==='hours'||key==='unpaid'?'':key==='hourly'?'(NGN/hour)':'(NGN)'}<input name={key} type="number" min="0" max={key==='hours'?200:key==='unpaid'?20:10000000} defaultValue={value} required /></label>)}
+              {Object.entries({
+                housing: ['Housing', 60000],
+                transport: ['Transport', 30000],
+                meal: ['Meals', 5000],
+                holiday: ['Holiday pay', 0],
+                pool: ['Team service pool', 0],
+                hours: ['Overtime hours', 0],
+                hourly: ['Overtime rate', 0],
+                unpaid: ['Unpaid days', 0],
+              }).map(([key, [label, value]]) => (
+                <label key={key}>
+                  {label} per month{' '}
+                  {key === 'hours' || key === 'unpaid'
+                    ? ''
+                    : key === 'hourly'
+                      ? '(NGN/hour)'
+                      : '(NGN)'}
+                  <input
+                    name={key}
+                    type="number"
+                    min="0"
+                    max={key === 'hours' ? 200 : key === 'unpaid' ? 20 : 10000000}
+                    defaultValue={value}
+                    required
+                  />
+                </label>
+              ))}
               <label>
                 Payment scenario
                 <select name="scenario">
@@ -113,11 +139,11 @@ export function Lab({
               </p>
               <button
                 type="button"
-                disabled={!result.every((x) => x.check === 'Pass') || busy}
+                disabled={!result.every((x) => x.check === 'Pass' && !!x.model) || busy}
                 onClick={() =>
                   sheetDownload(
                     'LadyLynx POS simulated compatibility certificate',
-                    [...new Set(result.map((x) => x.model))].map((model) => ({
+                    [...new Set(result.map((x) => x.model ?? ''))].map((model) => ({
                       issuer: 'LadyLynx POS',
                       scope: 'Virtual interface only · physical commissioning pending',
                       model,
@@ -143,7 +169,7 @@ export function Lab({
             <table>
               <thead>
                 <tr>
-                  {Object.keys(result[0]).map((k) => (
+                  {Object.keys(result[0] ?? {}).map((k) => (
                     <th key={k}>{k}</th>
                   ))}
                 </tr>

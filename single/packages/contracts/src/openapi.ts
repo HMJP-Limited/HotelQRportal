@@ -1921,7 +1921,10 @@ registry.registerPath({
   tags: ['admin', 'pms'],
   summary: 'Close the active room stay and invalidate new room-charge verification',
   security: adminSecurity,
-  request: { params: z.object({ roomId: z.string().uuid() }), query:z.object({stayId:z.string().uuid()}) },
+  request: {
+    params: z.object({ roomId: z.string().uuid() }),
+    query: z.object({ stayId: z.string().uuid() }),
+  },
   responses: { 200: { description: 'Stay closed' }, 403: { description: 'Out of role scope' } },
 });
 

@@ -115,8 +115,8 @@ export function ReleaseRetention({ propertyId }: { propertyId: string }) {
     free = rows.filter((f) => !f.reasons.length),
     scheduled = free.filter((f) => f.due);
   const now = Date.now();
-  const next = scheduled.filter(f => f.due! > now).sort((a,b) => a.due! - b.due!)[0];
-  const dueBy = (hours:number) => scheduled.filter(f=>f.due! <= now + hours*3600000);
+  const next = scheduled.filter((f) => f.due! > now).sort((a, b) => a.due! - b.due!)[0];
+  const dueBy = (hours: number) => scheduled.filter((f) => f.due! <= now + hours * 3600000);
   const visible = rows
     .filter(
       (f) =>
@@ -248,15 +248,39 @@ export function ReleaseRetention({ propertyId }: { propertyId: string }) {
             </p>
             <section aria-label="Cleanup forecast">
               <h3>Upcoming storage recovery</h3>
-              <p>{next ? 'Next eligibility · '+accessDate(new Date(next.due!).toISOString()) : 'No future retirements scheduled'}</p>
+              <p>
+                {next
+                  ? 'Next eligibility · ' + accessDate(new Date(next.due!).toISOString())
+                  : 'No future retirements scheduled'}
+              </p>
               <table>
-                <thead><tr><th>Eligible by</th><th>Files</th><th>Potential recovery</th><th>Remaining to reach 30 GiB</th></tr></thead>
-                <tbody>{[0, 6, 24, 48].map(hours=>{
-                  const files=dueBy(hours), bytes=files.reduce((n,f)=>n+f.recoverable,0);
-                  return <tr key={hours}><th>{hours ? hours+' hours':'Now'}</th><td>{files.length}</td><td>{size(bytes)}</td><td>{size(Math.max(0,30*2**30-disk.free!-bytes))}</td></tr>
-                })}</tbody>
+                <thead>
+                  <tr>
+                    <th>Eligible by</th>
+                    <th>Files</th>
+                    <th>Potential recovery</th>
+                    <th>Remaining to reach 30 GiB</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[0, 6, 24, 48].map((hours) => {
+                    const files = dueBy(hours),
+                      bytes = files.reduce((n, f) => n + f.recoverable, 0);
+                    return (
+                      <tr key={hours}>
+                        <th>{hours ? hours + ' hours' : 'Now'}</th>
+                        <td>{files.length}</td>
+                        <td>{size(bytes)}</td>
+                        <td>{size(Math.max(0, 30 * 2 ** 30 - disk.free! - bytes))}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
               </table>
-              <small>Cumulative estimates assume no new writes. Protection checks run again before removal.</small>
+              <small>
+                Cumulative estimates assume no new writes. Protection checks run again before
+                removal.
+              </small>
             </section>
             <table>
               <thead>

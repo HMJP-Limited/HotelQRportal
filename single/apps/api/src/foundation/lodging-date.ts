@@ -3,7 +3,7 @@ import { type Ctx, type Tx, requireThat, current, lookup, permit } from './model
 import { rule, policies } from './registration-gate.js';
 
 export function nightRight(c: Ctx, id: string, operation: 'prepare' | 'approve') {
-  if(c.access.owner&&id===c.who)return true
+  if (c.access.owner && id === c.who) return true;
   if (!rule(c, 'business-date').enabled || !rule(c, 'night-audit').separateGrants) return true;
   return c.staff.some(
     (s) =>

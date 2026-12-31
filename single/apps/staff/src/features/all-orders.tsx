@@ -59,7 +59,7 @@ export function managedProperties(user: StaffIdentity | null | undefined) {
           (r) =>
             r.role === 'manager' ||
             r.role === 'property_admin' ||
-            (['director','group_admin'].includes(r.role) && !r.outletId),
+            (['director', 'group_admin'].includes(r.role) && !r.outletId),
         )
         .map((r) => r.propertyId),
     ),

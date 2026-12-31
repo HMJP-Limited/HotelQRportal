@@ -40,7 +40,17 @@ export const drawerPairs = (s: string) =>
     .filter((x) => x.trim())
     .map((x) => x.split('|').map((y) => y.trim()));
 export const defaults = {
-  'direct-booking': { enabled:false, publicPlans:'', publicRooms:'', webMinutes:15, webDeposit:100, cancellationText:'', privacyText:'', emailNotices:false, poolLimit:3 },
+  'direct-booking': {
+    enabled: false,
+    publicPlans: '',
+    publicRooms: '',
+    webMinutes: 15,
+    webDeposit: 100,
+    cancellationText: '',
+    privacyText: '',
+    emailNotices: false,
+    poolLimit: 3,
+  },
   continuity: { writer: 'existing', fallbackOwner: '', reconciliation: '' },
   reports: {
     enabled: false,
@@ -142,12 +152,26 @@ export const defaults = {
 };
 const nairaLimit = z.number().int().min(0).max(21474836);
 export const policies = {
-  'direct-booking': z.strictObject({
-    enabled:z.boolean(), publicPlans:z.string().max(1000), publicRooms:z.string().max(4000),
-    webMinutes:z.number().int().min(5).max(60), webDeposit:z.number().int().min(0).max(100),
-    poolLimit:z.number().int().min(1).max(100), emailNotices:z.boolean(),
-    cancellationText:z.string().trim().max(1200), privacyText:z.string().trim().max(1600),
-  }).refine(x=>!x.enabled || (x.publicPlans.trim() && x.publicRooms.trim() && x.cancellationText.length>=10 && x.privacyText.length>=10)),
+  'direct-booking': z
+    .strictObject({
+      enabled: z.boolean(),
+      publicPlans: z.string().max(1000),
+      publicRooms: z.string().max(4000),
+      webMinutes: z.number().int().min(5).max(60),
+      webDeposit: z.number().int().min(0).max(100),
+      poolLimit: z.number().int().min(1).max(100),
+      emailNotices: z.boolean(),
+      cancellationText: z.string().trim().max(1200),
+      privacyText: z.string().trim().max(1600),
+    })
+    .refine(
+      (x) =>
+        !x.enabled ||
+        (x.publicPlans.trim() &&
+          x.publicRooms.trim() &&
+          x.cancellationText.length >= 10 &&
+          x.privacyText.length >= 10),
+    ),
   continuity: z.strictObject({
     writer: z.enum(['existing', 'paused', 'reception', 'fallback']),
     fallbackOwner: z.uuid(),

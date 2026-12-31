@@ -1,4 +1,4 @@
-import {BusinessInterceptor} from './auth/business-policy.js'
+import { BusinessInterceptor } from './auth/business-policy.js';
 import { HotelViewModule } from './hotel-view/view.module.js';
 import { StaffMcpModule } from './mcp/mcp.module.js';
 import { Module } from '@nestjs/common';
@@ -116,7 +116,7 @@ import { CORRELATION_HEADER, resolveCorrelationId } from './telemetry/correlatio
     ReportsModule,
   ],
   providers: [
-    {provide:APP_INTERCEPTOR,useClass:BusinessInterceptor},
+    { provide: APP_INTERCEPTOR, useClass: BusinessInterceptor },
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },
     { provide: APP_GUARD, useClass: AbuseThrottlerGuard },
   ],

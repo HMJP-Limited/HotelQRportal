@@ -72,7 +72,7 @@ export async function send(
         'User-Agent':
           'HotelQRStaff/' + appVersion + ' ' + (Platform.OS === 'android' ? 'Android' : 'iOS'),
         ...(key ? { 'Idempotency-Key': key } : {}),
-        ...(receptionSearch ? { 'x-reception-search': encodeURIComponent(receptionSearch) }:{}),
+        ...(receptionSearch ? { 'x-reception-search': encodeURIComponent(receptionSearch) } : {}),
         ...(proof ? { 'x-step-up-token': proof } : {}),
         ...(token ? { Authorization: 'Bearer ' + token } : {}),
         ...(data !== undefined ? { 'Content-Type': 'application/json' } : {}),

@@ -7,7 +7,7 @@ type Row = {
   fields: Record<string, string>;
 };
 type Form = { description?: string; kind: string; title: string; area: string };
-const tracks: Record<string, string[]> = {
+const tracks = {
   'Employee onboarding': [
     'Employee',
     'Profile',
@@ -50,7 +50,8 @@ const tracks: Record<string, string[]> = {
   ],
   'Launch evidence': ['Assurance', 'LaunchStep', 'Acceptance', 'LaunchControl'],
 };
-const practical: Record<string, string> = {
+type Track = keyof typeof tracks;
+const practical: Record<Track, string> = {
   'Employee onboarding':
     'HR · Select one staff file. Verify identity against the source document, match the account, check contract dates and have a second reviewer verify the bank record.',
   'Pay and allowances':
@@ -73,14 +74,14 @@ export function Commission({
   forms: Form[];
   open: (form: Form, id: string) => void;
 }) {
-  const available = Object.keys(tracks).filter((k) =>
+  const available = (Object.keys(tracks) as Track[]).filter((k) =>
     forms.some((f) => tracks[k].includes(f.kind)),
   );
-  const [tab, select] = useState(''),
+  const [tab, select] = useState<Track>(),
     [employee, pick] = useState(''),
     [period, month] = useState('');
   if (!available.length) return null;
-  const active = available.includes(tab) ? tab : available[0],
+  const active = tab && available.includes(tab) ? tab : available[0]!,
     personal = active === 'Employee onboarding';
   const people = records.filter((r) => r.kind === 'Employee' && r.decision === 'Approved');
   const tasks = tracks[active].flatMap((kind) => {
@@ -149,7 +150,10 @@ export function Commission({
       </section>
       <label>
         Workflow
-        <select value={active} onChange={(e) => select(e.target.value)}>
+        <select
+          value={active}
+          onChange={(e) => select(available.find((track) => track === e.target.value))}
+        >
           {available.map((k) => (
             <option key={k}>{k}</option>
           ))}

@@ -37,7 +37,7 @@ export async function lockRooms(c: Pick<Ctx, 'p' | 'tx'>, ids: string[]) {
 // A dated reservation can follow a linked stay. An undated PMS stay or overstay
 // has no safe end. A due-out room still occupied today cannot be admitted today.
 export async function availableRooms(
-  c: Pick<Ctx,'tx'|'p'|'today'>,
+  c: Pick<Ctx, 'tx' | 'p' | 'today'>,
   start: string,
   end: string,
   room?: string,
@@ -80,7 +80,7 @@ export async function quotes(
 }
 
 export function pricedRooms(
-  c: Pick<Ctx,'controls'|'today'>,
+  c: Pick<Ctx, 'controls' | 'today'>,
   available: { id: string; number: string; version?: number }[],
   start: string,
   end: string,

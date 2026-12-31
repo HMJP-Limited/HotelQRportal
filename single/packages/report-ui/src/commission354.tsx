@@ -56,7 +56,7 @@ export function MigrationDesk({
           {visible.map((r) => (
             <tr key={r.login}>
               <td>
-                {r.name} · {r.login.slice(-6)}
+                {r.name} · {r.login?.slice(-6)}
                 {r.check}
               </td>
               <td>{r.role}</td>
@@ -65,13 +65,15 @@ export function MigrationDesk({
               </td>
               <td>{r.expiry}</td>
               <td>
-                {['Unlinked', 'Expired'].includes(r.status) && (
-                  <button onClick={() => open('StaffInvite', { login: r.login })}>
+                {r.login && r.status && ['Unlinked', 'Expired'].includes(r.status) && (
+                  <button onClick={() => open('StaffInvite', { login: r.login! })}>
                     Prepare invitation
                   </button>
                 )}
-                {!r.number && r.status !== 'Pending review' && (
-                  <button onClick={() => open('Employee', { login: r.login })}>Prepare file</button>
+                {r.login && !r.number && r.status !== 'Pending review' && (
+                  <button onClick={() => open('Employee', { login: r.login! })}>
+                    Prepare file
+                  </button>
                 )}
               </td>
             </tr>
@@ -99,7 +101,9 @@ export function controlTotals(rows: Data[], group: string, pass: string): Data[]
       records: String(lines.length),
       exceptions: String(pending.length),
       ...sums,
-      ...(group==='serviceTeam'?{readiness:Math.floor((lines.length-pending.length)*100/lines.length)+'%'}:{}),
+      ...(group === 'serviceTeam'
+        ? { readiness: Math.floor(((lines.length - pending.length) * 100) / lines.length) + '%' }
+        : {}),
       conclusion: pending.length ? 'Review required' : 'Ready for independent review',
     };
   });
@@ -161,13 +165,13 @@ export function Certification({
           Missing records count as exceptions.
         </p>
       )}
-      <button onClick={() => sheetDownload(title.split(' · ')[0], summary, 'xlsx')}>
+      <button onClick={() => sheetDownload(title.split(' · ')[0] ?? title, summary, 'xlsx')}>
         Export totals
       </button>
       <table>
         <thead>
           <tr>
-            {Object.keys(summary[0]).map((k) => (
+            {Object.keys(summary[0] ?? {}).map((k) => (
               <th key={k}>{k}</th>
             ))}
             <th>Evidence</th>

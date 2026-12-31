@@ -260,8 +260,12 @@ export class BusinessInterceptor implements NestInterceptor {
       { p: string }[]
     >`select distinct property_id p from hotel_approval_policy where property_id=any(${properties}::text[])`;
     if (!configured.length) return;
-    const bound = params.propertyId || params.property ||
-      (path.includes('/admin/properties/:id') || path.includes('/staff/property/:id') ? params.id : undefined);
+    const bound =
+      params.propertyId ||
+      params.property ||
+      (path.includes('/admin/properties/:id') || path.includes('/staff/property/:id')
+        ? params.id
+        : undefined);
     let p = bound || (properties.length === 1 ? properties[0] : undefined);
     if (!p) p = (await new RolesGuard(this.reflector, this.db).resolveScope(req))?.propertyId;
     if (!p || !properties.includes(p)) {

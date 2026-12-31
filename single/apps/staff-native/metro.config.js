@@ -50,16 +50,13 @@ config.resolver.resolveRequest = (context, name, platform) => {
         filePath: path.resolve(shared[0], 'schemas/receipt-printing.ts'),
       };
   }
-  // Reuse only the shared report formatter, regardless of the document's nesting.
-  if (
-    name.endsWith('/print-dates.js') &&
-    path.resolve(path.dirname(context.originModulePath), name) ===
-      path.resolve(__dirname, '../api/src/reports/print-dates.js')
-  ) {
-    return {
-      type: 'sourceFile',
-      filePath: path.resolve(__dirname, '../api/src/reports/print-dates.ts'),
-    };
+  // Only these dependency-free report helpers are shared with the API.
+  if (name.endsWith('.js')) {
+    const target = path.resolve(path.dirname(context.originModulePath), name);
+    for (const helper of ['print-dates', 'stock-entries']) {
+      const base = path.resolve(__dirname, '../api/src/reports', helper);
+      if (target === base + '.js') return { type: 'sourceFile', filePath: base + '.ts' };
+    }
   }
   // Shared Node ESM contracts specify .js even when Metro loads their TypeScript source.
   const contracts = shared.find((root) => context.originModulePath.startsWith(root));

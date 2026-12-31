@@ -1,6 +1,6 @@
-import { GuestPolicies } from './administration/guest-policies.js'
-import { guestPages,type GuestPage } from '@hotelqr/contracts'
-import { ReceptionPolicy } from './administration/reception-policy.js'
+import { GuestPolicies } from './administration/guest-policies.js';
+import { guestPages, type GuestPage } from '@hotelqr/contracts';
+import { ReceptionPolicy } from './administration/reception-policy.js';
 import { ReceptionCalendar } from './administration/reception-calendar.js';
 import { ReceptionTiming } from './administration/reception-timing.js';
 import { ReceptionLayout } from './administration/reception-layout.js';
@@ -53,8 +53,8 @@ import { Suspense, lazy, useEffect, useState, type FormEvent, type ReactNode } f
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SalesArchive } from '@hotelqr/report-ui/sales-archive';
 import { OutletStock, ProjectVault } from '@hotelqr/report-ui/operations';
-import {BookingPricing} from './administration/booking-pricing.js';
-import {BookingInventory} from './administration/booking-inventory.js';
+import { BookingPricing } from './administration/booking-pricing.js';
+import { BookingInventory } from './administration/booking-inventory.js';
 import { ownerApi } from './api.js';
 import { loadOwnerSetupStatus } from './owner-setup-status.js';
 import QRCode from 'qrcode';
@@ -1189,24 +1189,51 @@ function HotelCommandCenter({
                 navigate={navigate}
               />
             ) : null}
-            {section.startsWith('settings/booking-room-management/') && propertyId && (
-              section.startsWith('settings/booking-room-management/') && Object.hasOwn(guestPages,section.split('/')[2]) ? <GuestPolicies key={propertyId+section} property={propertyId} page={section.split('/')[2] as GuestPage}/> :
-              section.endsWith('/messages')||section.endsWith('/offline') ? <ReceptionPolicy key={propertyId+section} property={propertyId} page={section.endsWith('/messages')?'messages':'offline'}/> :
-              section.endsWith('/calendar') ? (
+            {section.startsWith('settings/booking-room-management/') &&
+              propertyId &&
+              (section.startsWith('settings/booking-room-management/') &&
+              Object.hasOwn(guestPages, section.split('/')[2]) ? (
+                <GuestPolicies
+                  key={propertyId + section}
+                  property={propertyId}
+                  page={section.split('/')[2] as GuestPage}
+                />
+              ) : section.endsWith('/messages') || section.endsWith('/offline') ? (
+                <ReceptionPolicy
+                  key={propertyId + section}
+                  property={propertyId}
+                  page={section.endsWith('/messages') ? 'messages' : 'offline'}
+                />
+              ) : section.endsWith('/calendar') ? (
                 <ReceptionCalendar key={propertyId} property={propertyId} />
               ) : section.endsWith('/alerts') ? (
                 <ReceptionTiming key={propertyId} property={propertyId} />
               ) : section.endsWith('/workspace') ? (
                 <ReceptionLayout key={propertyId} property={propertyId} />
               ) : section.endsWith('/rates') || section.endsWith('/discounts') ? (
-                <BookingPricing key={section + propertyId} property={propertyId} discounts={section.endsWith('/discounts')} />
+                <BookingPricing
+                  key={section + propertyId}
+                  property={propertyId}
+                  discounts={section.endsWith('/discounts')}
+                />
               ) : (
-                <BookingInventory key={section + propertyId} property={propertyId} page={section.split('/').pop()!} />
-              )
+                <BookingInventory
+                  key={section + propertyId}
+                  property={propertyId}
+                  page={section.split('/').pop()!}
+                />
+              ))}
+            {section === 'access/guides' && propertyId && (
+              <GuideLibrary key={propertyId} property={propertyId} api={ownerApi} />
             )}
-            {section === 'access/guides' && propertyId && <GuideLibrary key={propertyId} property={propertyId} api={ownerApi} />}
             {section === 'access/people' && propertyId && (
-              <People key={propertyId} property={propertyId} staffOrigin={overview.data.navigation.staffPortalOrigin} api={ownerApi} admin />
+              <People
+                key={propertyId}
+                property={propertyId}
+                staffOrigin={overview.data.navigation.staffPortalOrigin}
+                api={ownerApi}
+                admin
+              />
             )}
             {section === 'access/shifts' && (
               <ShiftManagement propertyId={propertyId} key={propertyId} navigate={navigate} />

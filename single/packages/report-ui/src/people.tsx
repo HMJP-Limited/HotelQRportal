@@ -1,12 +1,12 @@
-import {Retro} from './retro364';
-import {MigrationDesk,Certification} from './commission354';
+import { Retro } from './retro364';
+import { MigrationDesk, Certification } from './commission354';
 import { MyDesk, Launch, FollowUp, Acceptance, type OpenTask } from './launch334';
-import {SalaryScenario} from './salary-scenario'
-import {Commission} from './commission';
+import { SalaryScenario } from './salary-scenario';
+import { Commission } from './commission';
 import { Practice } from './practice';
-import {Lab} from './rehearsal';
+import { Lab } from './rehearsal';
 import { WorkforceChecks } from './workforce-checks';
-import {ReceiptImport} from './receipt-import';
+import { ReceiptImport } from './receipt-import';
 import { Kiosk, StationCode } from './kiosk';
 import { zipSync, strToU8 } from 'fflate';
 import { Calendar } from './calendar';
@@ -63,7 +63,7 @@ type State = {
   documents?: { id: string; title: string; expires: string }[];
   training?: Fields[];
   setup?: { kind: string; task: string; status: string; employee?: string }[];
-  controls?: Parameters<typeof WorkforceChecks>[0]["checks"];
+  controls?: Parameters<typeof WorkforceChecks>[0]['checks'];
   sheets?: { area: string; title: string; rows: Fields[] }[];
   alerts?: Fields[];
   transfers?: Fields[];
@@ -182,8 +182,34 @@ function Input({ f, caption }: { f: Field; caption?: string }) {
 function Breakdown({ item }: { item: Item }) {
   const lines = item.lines;
   if (!lines) return null;
- if(item.kind==='TeamPool')return <table><caption>Incentive shares · NGN</caption><thead><tr><th>Staff</th><th>Weight</th><th>Amount</th></tr></thead><tbody>{lines.map(l=><tr key={l.number}><td>{l.number}</td><td>{l.details.weight}</td><td>{l.details.share}</td></tr>)}</tbody></table>
-  if (item.kind === 'ExitEstimate' || item.kind === 'StaffLetter' || item.kind === 'CyclePay' || item.kind === 'SalesBonus')
+  if (item.kind === 'TeamPool')
+    return (
+      <table>
+        <caption>Incentive shares · NGN</caption>
+        <thead>
+          <tr>
+            <th>Staff</th>
+            <th>Weight</th>
+            <th>Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {lines.map((l) => (
+            <tr key={l.number}>
+              <td>{l.number}</td>
+              <td>{l.details.weight}</td>
+              <td>{l.details.share}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+  if (
+    item.kind === 'ExitEstimate' ||
+    item.kind === 'StaffLetter' ||
+    item.kind === 'CyclePay' ||
+    item.kind === 'SalesBonus'
+  )
     return (
       <table>
         <caption>{item.title}</caption>
@@ -417,20 +443,27 @@ export function People({
   api,
   admin = false,
 }: {
-  staffOrigin?:string;property: string;
+  staffOrigin?: string;
+  property: string;
   api: <T>(url: string, init?: RequestInit) => Promise<T>;
   admin?: boolean;
 }) {
   const [showHelp, help] = useState(false);
   const url = '/api/v1/staff/hotel-controls/' + property + '/people';
-  const [sample,showSample]=useState<Record<string,string>>({});
+  const [sample, showSample] = useState<Record<string, string>>({});
   const [state, set] = useState<State>(),
     [selected, pick] = useState(''),
     [epoch, reload] = useState(0),
     [busy, wait] = useState(false),
     [error, fail] = useState(''),
     [cards, setCards] = useState<string[]>([]),
-    [area, choose] = useState(admin ? 'QR Admin' : new URLSearchParams(window.location.search).has('invite')?'Self service':'Overview'),
+    [area, choose] = useState(
+      admin
+        ? 'QR Admin'
+        : new URLSearchParams(window.location.search).has('invite')
+          ? 'Self service'
+          : 'Overview',
+    ),
     [subject, setSubject] = useState(''),
     [edit, editForm] = useState(''),
     [open, view] = useState(''),
@@ -619,24 +652,45 @@ export function People({
       wait(false);
     }
   }
-  const [previewVersion,resetPreview]=useState(0);
-  const tour=['Employee','FileReview','InterviewRating','DutyPay','ClockModel','PayMapping','ReturnReview','Acceptance'].map(k=>(state?.forms??[]).find(f=>f.kind===k)).filter((f):f is Form=>!!f)
+  const [previewVersion, resetPreview] = useState(0);
+  const tour = [
+    'Employee',
+    'FileReview',
+    'InterviewRating',
+    'DutyPay',
+    'ClockModel',
+    'PayMapping',
+    'ReturnReview',
+    'Acceptance',
+  ]
+    .map((k) => (state?.forms ?? []).find((f) => f.kind === k))
+    .filter((f): f is Form => !!f);
   const records = state?.records ?? [],
     forms = state?.forms ?? [];
-  const openTask:OpenTask=(kind,values={})=>{
-    const f=forms.find(x=>x.kind===kind)
-    if(!f)return
-    choose(f.area);editForm(kind);setSubject(values.employee??'')
-    requestAnimationFrame(()=>{
-      const node=document.querySelector<HTMLFormElement>('form[data-workforce-task="'+kind+'"]')
-      if(!node)return
-      for(const [name,v] of Object.entries(values)){
-        const field=node.elements.namedItem(name)
-        if(field instanceof HTMLSelectElement||field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement)field.value=v
+  const openTask: OpenTask = (kind, values = {}) => {
+    const f = forms.find((x) => x.kind === kind);
+    if (!f) return;
+    choose(f.area);
+    editForm(kind);
+    setSubject(values.employee ?? '');
+    requestAnimationFrame(() => {
+      const node = document.querySelector<HTMLFormElement>(
+        'form[data-workforce-task="' + kind + '"]',
+      );
+      if (!node) return;
+      for (const [name, v] of Object.entries(values)) {
+        const field = node.elements.namedItem(name);
+        if (
+          field instanceof HTMLSelectElement ||
+          field instanceof HTMLInputElement ||
+          field instanceof HTMLTextAreaElement
+        )
+          field.value = v;
       }
-      node.scrollIntoView({block:'center'});node.querySelector<HTMLElement>('input,select,textarea')?.focus({preventScroll:true})
-    })
-  }
+      node.scrollIntoView({ block: 'center' });
+      node.querySelector<HTMLElement>('input,select,textarea')?.focus({ preventScroll: true });
+    });
+  };
   const pending = records.filter((r) => r.canReview);
   const areas = Array.from(
     new Set([
@@ -656,7 +710,8 @@ export function People({
       .toLowerCase()
       .includes(q.toLowerCase()),
   );
-  const unlinked=forms.find(f=>f.kind==='Employee')?.fields.find(f=>f.key==='login')?.choices??[]
+  const unlinked =
+    forms.find((f) => f.kind === 'Employee')?.fields.find((f) => f.key === 'login')?.choices ?? [];
   const form = forms.find((f) => f.kind === edit);
   const reason = (
     <label>
@@ -738,34 +793,284 @@ export function People({
                   notify('');
                 }}
               >
-                {a==='Self service'?'My Employment':a}
+                {a === 'Self service' ? 'My Employment' : a}
                 {a === 'Reviews' ? ' (' + pending.length + ')' : ''}
               </button>
             ))}
           </nav>
-          {area==='Payroll'&&<Certification rows={state.sheets?.find(s=>s.title.startsWith('Payroll migration ·'))?.rows??[]}/>}
-          {area==='People'&&state.sheets?.find(s=>s.title==='Renewal escalations')?.rows.filter(x=>x.priority!=='Within 30 days').map(x=><p className="pp-batch" key={x.employee+x.kind+x.check}><strong>{x.priority} · {x.number} · {x.check}</strong> · {x.owner} · {x.due} {forms.some(f=>f.kind===x.kind)&&<button onClick={()=>openTask(x.kind,{employee:x.employee,...(x.kind==='Document'?{documentType:x.check}:x.kind==='JoinCheck'?{joinStep:x.check}:{})})}>{x.action}</button>}</p>)}
-          {area==='People'&&forms.some(f=>f.kind==='Employee')&&<MigrationDesk key={url} open={openTask} rows={state.sheets?.find(s=>s.title==='Staff migration register')?.rows??[]}/>}
-          {area==='People'&&unlinked.length>0&&<details className="pp-batch"><summary>Accounts without a staff file · {unlinked.length}</summary>
-          <p>Confirm identity and number before creating a file. Existing roles stay unchanged.</p>
-          <table><thead><tr><th>Staff login</th><th>Identity check</th><th>Action</th></tr></thead><tbody>{unlinked.map(([id,name])=><tr key={id}><td>{name} · {id.slice(-6)}</td><td>{unlinked.filter(x=>x[1]===name).length>1?'Same name · verify account':'Check staff number'}</td><td><button type="button" onClick={()=>{editForm('Employee');setSubject(id);requestAnimationFrame(()=>document.querySelector('.pp-fields')?.scrollIntoView({block:'center'}))}}>Prepare file</button></td></tr>)}</tbody></table></details>}
-          {area==="Self service"&&forms.some(f=>f.kind==="Starter")&&state.sheets?.find(s=>s.title==="My invitation")?.rows.map(r=><button key={r.invitation} onClick={()=>openTask("Starter",{inviteId:r.invitation})}>Complete employment details · expires {r.expiry}</button>)}
-          {area==="People"&&(!admin||staffOrigin)&&state.sheets?.find(s=>s.title==="Staff invitations")?.rows.filter(r=>r.status==="Awaiting onboarding").map(r=><p key={r.invitation}>{r.recipient} · <a href={new URL("/people?propertyId="+encodeURIComponent(property)+"&invite="+encodeURIComponent(r.invitation),staffOrigin||window.location.origin).href}>Private onboarding link</a> · {r.expiry}</p>)}
-          {area==='Self service'&&<MyDesk forms={forms} open={openTask} rows={state.sheets?.find(s=>s.title==='My renewals')?.rows??[]} requests={forms.find(x=>x.kind==='Request')?.fields.find(f=>f.key==='requestType')?.options??[]}/>}
-          {area==='Attendance'&&forms.some(f=>f.kind==='Time')&&<section className="pp-batch"><h2>Verify attendance</h2><p>Compare signed station evidence with duties and approved hours. Ask a supervisor to verify breaks and missing punches. Only approved worked shifts feed payroll.</p>{forms.filter(f=>['Time','AttendanceCase','StationKey','ClockDevice'].includes(f.kind)).map(f=><button key={f.kind} onClick={()=>openTask(f.kind)}>{f.title}</button>)}</section>}
-          {(area==='Overview'||area==='QR Admin')&&<Launch rows={state.sheets?.find(s=>s.title==='Payroll launch centre')?.rows??[]} forms={forms} open={openTask}/>}
-          {(area==='Overview'||area==='QR Admin')&&forms.some(f=>f.kind==='ActionCase')&&<FollowUp rows={state.sheets?.find(s=>s.title==='Management follow-up')?.rows??[]} open={openTask}/>}
-          {area==="QR Admin"&&forms.some(f=>f.kind==="DepartmentTrial")&&<Certification department rows={state.sheets?.find(s=>s.title==="Department acceptance matrix")?.rows??[]}/>}
-          {area==='QR Admin'&&forms.some(f=>f.kind==='DepartmentTrial')&&<Acceptance rows={state.sheets?.find(s=>s.title==='Department acceptance matrix')?.rows??[]} open={openTask}/>}
-          {(area==='Overview'||area==='QR Admin'||area==='People')&&<Commission key={url} records={records} forms={forms} open={(f,id)=>{choose(f.area);editForm(f.kind);setSubject(id);requestAnimationFrame(()=>document.querySelector('.pp-fields')?.scrollIntoView({block:'center'}))}}/>}
-          {(area==='Overview'||area==='QR Admin') && state.controls && <WorkforceChecks checks={state.controls} open={(a,title)=>{choose(a);editForm('');search('');view('');notify(''); requestAnimationFrame(()=>document.getElementById('check-'+title)?.focus());}}/>}
-          {(area === "Overview" || area === "QR Admin") && <Practice kinds={forms.map(f=>f.kind)} />}
-          {!!tour.length&&(area==='Overview'||area==='QR Admin')&&<details className="pp-batch"><summary>Guided practice · {tour.length} available tasks</summary>
-          <p>Open a task to inspect the fields. Use the simulators for practice. Submitting a form creates a real request.</p>
-          {tour.map(f=><p key={f.kind}><button type="button" onClick={()=>{choose(f.area); editForm(f.kind);setSubject('');requestAnimationFrame(()=>document.querySelector('.pp-fields')?.scrollIntoView({block:'center'}))}}>{f.title}</button> {f.description}</p>)}
-          </details>}
-          {area==='QR Admin'&&state.sheets?.filter(s=>s.title==='Acceptance and recovery').map(s=>{const checks=state.sheets?.filter(x=>x===s||x.rows.some(r=>r.progress&&r.step)).flatMap(x=>x.rows.map(r=>({control:r.test||r.step,owner:r.owner,status:r.next,expires:r.expires||r.renew})))??[]
-          return <div key={s.title} className="pp-preview"><strong>{checks.filter(x=>x.status==='Complete').length} of {checks.length} readiness checks complete</strong> <button type="button" onClick={()=>sheetDownload('Workforce readiness',checks,'xlsx')}>Download readiness report</button></div>})}
+          {area === 'Payroll' && (
+            <Certification
+              rows={
+                state.sheets?.find((s) => s.title.startsWith('Payroll migration ·'))?.rows ?? []
+              }
+            />
+          )}
+          {area === 'People' &&
+            state.sheets
+              ?.find((s) => s.title === 'Renewal escalations')
+              ?.rows.filter((x) => x.priority !== 'Within 30 days')
+              .map((x) => (
+                <p className="pp-batch" key={[x.employee, x.kind, x.check].join('/')}>
+                  <strong>
+                    {x.priority} · {x.number} · {x.check}
+                  </strong>{' '}
+                  · {x.owner} · {x.due}{' '}
+                  {x.kind && x.employee && forms.some((f) => f.kind === x.kind) && (
+                    <button
+                      onClick={() =>
+                        openTask(x.kind!, {
+                          employee: x.employee!,
+                          ...(x.kind === 'Document'
+                            ? { documentType: x.check ?? '' }
+                            : x.kind === 'JoinCheck'
+                              ? { joinStep: x.check ?? '' }
+                              : {}),
+                        })
+                      }
+                    >
+                      {x.action}
+                    </button>
+                  )}
+                </p>
+              ))}
+          {area === 'People' && forms.some((f) => f.kind === 'Employee') && (
+            <MigrationDesk
+              key={url}
+              open={openTask}
+              rows={state.sheets?.find((s) => s.title === 'Staff migration register')?.rows ?? []}
+            />
+          )}
+          {area === 'People' && unlinked.length > 0 && (
+            <details className="pp-batch">
+              <summary>Accounts without a staff file · {unlinked.length}</summary>
+              <p>
+                Confirm identity and number before creating a file. Existing roles stay unchanged.
+              </p>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Staff login</th>
+                    <th>Identity check</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {unlinked.map(([id, name]) => (
+                    <tr key={id}>
+                      <td>
+                        {name} · {id.slice(-6)}
+                      </td>
+                      <td>
+                        {unlinked.filter((x) => x[1] === name).length > 1
+                          ? 'Same name · verify account'
+                          : 'Check staff number'}
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            editForm('Employee');
+                            setSubject(id);
+                            requestAnimationFrame(() =>
+                              document
+                                .querySelector('.pp-fields')
+                                ?.scrollIntoView({ block: 'center' }),
+                            );
+                          }}
+                        >
+                          Prepare file
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </details>
+          )}
+          {area === 'Self service' &&
+            forms.some((f) => f.kind === 'Starter') &&
+            state.sheets
+              ?.find((s) => s.title === 'My invitation')
+              ?.rows.filter((r) => r.invitation)
+              .map((r) => (
+                <button
+                  key={r.invitation}
+                  onClick={() => openTask('Starter', { inviteId: r.invitation! })}
+                >
+                  Complete employment details · expires {r.expiry}
+                </button>
+              ))}
+          {area === 'People' &&
+            (!admin || staffOrigin) &&
+            state.sheets
+              ?.find((s) => s.title === 'Staff invitations')
+              ?.rows.filter((r) => r.invitation && r.status === 'Awaiting onboarding')
+              .map((r) => (
+                <p key={r.invitation}>
+                  {r.recipient} ·{' '}
+                  <a
+                    href={
+                      new URL(
+                        '/people?propertyId=' +
+                          encodeURIComponent(property) +
+                          '&invite=' +
+                          encodeURIComponent(r.invitation!),
+                        staffOrigin || window.location.origin,
+                      ).href
+                    }
+                  >
+                    Private onboarding link
+                  </a>{' '}
+                  · {r.expiry}
+                </p>
+              ))}
+          {area === 'Self service' && (
+            <MyDesk
+              forms={forms}
+              open={openTask}
+              rows={state.sheets?.find((s) => s.title === 'My renewals')?.rows ?? []}
+              requests={
+                forms.find((x) => x.kind === 'Request')?.fields.find((f) => f.key === 'requestType')
+                  ?.options ?? []
+              }
+            />
+          )}
+          {area === 'Attendance' && forms.some((f) => f.kind === 'Time') && (
+            <section className="pp-batch">
+              <h2>Verify attendance</h2>
+              <p>
+                Compare signed station evidence with duties and approved hours. Ask a supervisor to
+                verify breaks and missing punches. Only approved worked shifts feed payroll.
+              </p>
+              {forms
+                .filter((f) =>
+                  ['Time', 'AttendanceCase', 'StationKey', 'ClockDevice'].includes(f.kind),
+                )
+                .map((f) => (
+                  <button key={f.kind} onClick={() => openTask(f.kind)}>
+                    {f.title}
+                  </button>
+                ))}
+            </section>
+          )}
+          {(area === 'Overview' || area === 'QR Admin') && (
+            <Launch
+              rows={state.sheets?.find((s) => s.title === 'Payroll launch centre')?.rows ?? []}
+              forms={forms}
+              open={openTask}
+            />
+          )}
+          {(area === 'Overview' || area === 'QR Admin') &&
+            forms.some((f) => f.kind === 'ActionCase') && (
+              <FollowUp
+                rows={state.sheets?.find((s) => s.title === 'Management follow-up')?.rows ?? []}
+                open={openTask}
+              />
+            )}
+          {area === 'QR Admin' && forms.some((f) => f.kind === 'DepartmentTrial') && (
+            <Certification
+              department
+              rows={
+                state.sheets?.find((s) => s.title === 'Department acceptance matrix')?.rows ?? []
+              }
+            />
+          )}
+          {area === 'QR Admin' && forms.some((f) => f.kind === 'DepartmentTrial') && (
+            <Acceptance
+              rows={
+                state.sheets?.find((s) => s.title === 'Department acceptance matrix')?.rows ?? []
+              }
+              open={openTask}
+            />
+          )}
+          {(area === 'Overview' || area === 'QR Admin' || area === 'People') && (
+            <Commission
+              key={url}
+              records={records}
+              forms={forms}
+              open={(f, id) => {
+                choose(f.area);
+                editForm(f.kind);
+                setSubject(id);
+                requestAnimationFrame(() =>
+                  document.querySelector('.pp-fields')?.scrollIntoView({ block: 'center' }),
+                );
+              }}
+            />
+          )}
+          {(area === 'Overview' || area === 'QR Admin') && state.controls && (
+            <WorkforceChecks
+              checks={state.controls}
+              open={(a, title) => {
+                choose(a);
+                editForm('');
+                search('');
+                view('');
+                notify('');
+                requestAnimationFrame(() => document.getElementById('check-' + title)?.focus());
+              }}
+            />
+          )}
+          {(area === 'Overview' || area === 'QR Admin') && (
+            <Practice kinds={forms.map((f) => f.kind)} />
+          )}
+          {!!tour.length && (area === 'Overview' || area === 'QR Admin') && (
+            <details className="pp-batch">
+              <summary>Guided practice · {tour.length} available tasks</summary>
+              <p>
+                Open a task to inspect the fields. Use the simulators for practice. Submitting a
+                form creates a real request.
+              </p>
+              {tour.map((f) => (
+                <p key={f.kind}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      choose(f.area);
+                      editForm(f.kind);
+                      setSubject('');
+                      requestAnimationFrame(() =>
+                        document.querySelector('.pp-fields')?.scrollIntoView({ block: 'center' }),
+                      );
+                    }}
+                  >
+                    {f.title}
+                  </button>{' '}
+                  {f.description}
+                </p>
+              ))}
+            </details>
+          )}
+          {area === 'QR Admin' &&
+            state.sheets
+              ?.filter((s) => s.title === 'Acceptance and recovery')
+              .map((s) => {
+                const checks =
+                  state.sheets
+                    ?.filter((x) => x === s || x.rows.some((r) => r.progress && r.step))
+                    .flatMap((x) =>
+                      x.rows.map((r) => ({
+                        control: r.test || r.step || '',
+                        owner: r.owner ?? '',
+                        status: r.next ?? '',
+                        expires: r.expires || r.renew || '',
+                      })),
+                    ) ?? [];
+                return (
+                  <div key={s.title} className="pp-preview">
+                    <strong>
+                      {checks.filter((x) => x.status === 'Complete').length} of {checks.length}{' '}
+                      readiness checks complete
+                    </strong>{' '}
+                    <button
+                      type="button"
+                      onClick={() => sheetDownload('Workforce readiness', checks, 'xlsx')}
+                    >
+                      Download readiness report
+                    </button>
+                  </div>
+                );
+              })}
           {(area === 'Overview' || area === 'QR Admin') && !!state.setup?.length && (
             <details open={!state.setup.some((s) => s.status === 'Complete')}>
               <summary>
@@ -844,12 +1149,25 @@ export function People({
             .filter(
               (f) =>
                 f.area === area &&
-                ['Employee', 'Salary', 'Adjustment', 'Duty', 'Time','Grade','Contract','ParallelLedger'].includes(f.kind),
+                [
+                  'Employee',
+                  'Salary',
+                  'Adjustment',
+                  'Duty',
+                  'Time',
+                  'Grade',
+                  'Contract',
+                  'ParallelLedger',
+                ].includes(f.kind),
             )
             .map((f) => (
               <Batch
-                linked={records.filter(x=>x.kind==='Employee'&&x.decision!=='Declined').map(x=>x.fields.login||'')}
-                reserved={records.filter(x=>x.kind==='Employee'&&x.decision!=='Declined').map(x=>x.fields.number||'')}
+                linked={records
+                  .filter((x) => x.kind === 'Employee' && x.decision !== 'Declined')
+                  .map((x) => x.fields.login || '')}
+                reserved={records
+                  .filter((x) => x.kind === 'Employee' && x.decision !== 'Declined')
+                  .map((x) => x.fields.number || '')}
                 key={f.kind}
                 form={f}
                 post={async (rows) => {
@@ -869,7 +1187,27 @@ export function People({
                 }}
               />
             ))}
-          {area==='QR Admin' && forms.filter(f=>f.kind==='ClockModel').map(f=><Lab key={f.kind} models={f.fields.find(x=>x.key==='terminalModel')?.options??[]} run={fields=>api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),kind:'ClockLab',fields,reason:'Device simulation'})}) as Promise<{results:Fields[]}>}/>)}
+          {area === 'QR Admin' &&
+            forms
+              .filter((f) => f.kind === 'ClockModel')
+              .map((f) => (
+                <Lab
+                  key={f.kind}
+                  models={f.fields.find((x) => x.key === 'terminalModel')?.options ?? []}
+                  run={(fields) =>
+                    api(url, {
+                      method: 'POST',
+                      headers: { 'content-type': 'application/json' },
+                      body: JSON.stringify({
+                        id: crypto.randomUUID(),
+                        kind: 'ClockLab',
+                        fields,
+                        reason: 'Device simulation',
+                      }),
+                    }) as Promise<{ results: Fields[] }>
+                  }
+                />
+              ))}
           {area === 'Roster' && forms.some((f) => f.kind === 'Staffing') && (
             <Planner
               call={(kind, fields) =>
@@ -900,8 +1238,29 @@ export function People({
               }}
             />
           )}
-          {((area==='QR Admin' && forms.some(f=>f.kind==='ClockModel'))||(area==='Payroll' && forms.some(f=>f.kind==='Run'))) && <Lab run={fields=>api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),kind:'PayrollLab',fields,reason:'Payroll rehearsal'})}) as Promise<{results:Fields[]}>}/>}
-          {area==='Payroll'&&forms.some(f=>f.kind==='Run')&&<SalaryScenario key={url} rates={state.sheets?.find(s=>s.title.startsWith('Contract cost'))?.rows??[]}/>}
+          {((area === 'QR Admin' && forms.some((f) => f.kind === 'ClockModel')) ||
+            (area === 'Payroll' && forms.some((f) => f.kind === 'Run'))) && (
+            <Lab
+              run={(fields) =>
+                api(url, {
+                  method: 'POST',
+                  headers: { 'content-type': 'application/json' },
+                  body: JSON.stringify({
+                    id: crypto.randomUUID(),
+                    kind: 'PayrollLab',
+                    fields,
+                    reason: 'Payroll rehearsal',
+                  }),
+                }) as Promise<{ results: Fields[] }>
+              }
+            />
+          )}
+          {area === 'Payroll' && forms.some((f) => f.kind === 'Run') && (
+            <SalaryScenario
+              key={url}
+              rates={state.sheets?.find((s) => s.title.startsWith('Contract cost'))?.rows ?? []}
+            />
+          )}
           {area === 'Payroll' && forms.some((f) => f.kind === 'Run') && (
             <Estimate
               staff={
@@ -922,13 +1281,30 @@ export function People({
               }
             />
           )}
-          {area==='Self service' && <section className="pp-preview">
-            <h3>My Employment</h3>
-            <p>Review your schedule, documents and requests. For private HR matters enter a case reference only.</p>
-            <nav aria-label="My Employment sections" style={{display:'flex',flexWrap:'wrap',gap:6}}>
-            {state.sheets?.filter(s=>s.area===area&&s.rows.length).map(s=><button key={s.title} onClick={()=>document.getElementById('my-'+s.title)?.focus()}>{s.title} ({s.rows.length})</button>)}
-            </nav>
-          </section>}
+          {area === 'Self service' && (
+            <section className="pp-preview">
+              <h3>My Employment</h3>
+              <p>
+                Review your schedule, documents and requests. For private HR matters enter a case
+                reference only.
+              </p>
+              <nav
+                aria-label="My Employment sections"
+                style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}
+              >
+                {state.sheets
+                  ?.filter((s) => s.area === area && s.rows.length)
+                  .map((s) => (
+                    <button
+                      key={s.title}
+                      onClick={() => document.getElementById('my-' + s.title)?.focus()}
+                    >
+                      {s.title} ({s.rows.length})
+                    </button>
+                  ))}
+              </nav>
+            </section>
+          )}
           {area === 'Self service' && !!state.documents?.length && (
             <div className="pp-batch">
               <h3>My documents</h3>
@@ -974,9 +1350,9 @@ export function People({
           {state.sheets
             ?.filter((s) => s.area === area && s.rows.length)
             .map((s) => (
-              <div key={s.title} tabIndex={-1} id={"check-"+s.title} className="pp-scroll">
+              <div key={s.title} tabIndex={-1} id={'check-' + s.title} className="pp-scroll">
                 <table>
-                  <caption tabIndex={-1} id={'my-'+s.title}>
+                  <caption tabIndex={-1} id={'my-' + s.title}>
                     {s.title}{' '}
                     {state.canExport &&
                       [
@@ -1413,19 +1789,111 @@ export function People({
             </div>
           )}
           {form && (
-            <form data-workforce-task={edit} key={edit+subject} onChange={e=>{if(edit==='Correction')resetPreview(n=>n+1);if(['BadgeStyle','LetterDesign','StaffLetter'].includes(edit))showSample(Object.fromEntries(new FormData(e.currentTarget)) as Record<string,string>)}} autoComplete="off" onSubmit={(e) => submit(e, edit)}>
+            <form
+              data-workforce-task={edit}
+              key={edit + subject}
+              onChange={(e) => {
+                if (edit === 'Correction') resetPreview((n) => n + 1);
+                if (['BadgeStyle', 'LetterDesign', 'StaffLetter'].includes(edit))
+                  showSample(
+                    Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>,
+                  );
+              }}
+              autoComplete="off"
+              onSubmit={(e) => submit(e, edit)}
+            >
               <h2>{form.title}</h2>
-              {edit==='Correction'&&forms.some(f=>f.kind==='Run')&&<Retro key={previewVersion} run={fields=>api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),kind:'CorrectionPreview',fields,reason:'Preview correction'})}) as Promise<{results:Fields[]}>}/>}
+              {edit === 'Correction' && forms.some((f) => f.kind === 'Run') && (
+                <Retro
+                  key={previewVersion}
+                  run={(fields) =>
+                    api(url, {
+                      method: 'POST',
+                      headers: { 'content-type': 'application/json' },
+                      body: JSON.stringify({
+                        id: crypto.randomUUID(),
+                        kind: 'CorrectionPreview',
+                        fields,
+                        reason: 'Preview correction',
+                      }),
+                    }) as Promise<{ results: Fields[] }>
+                  }
+                />
+              )}
               <p>{form.description}</p>
-              {["Employee","Profile","Contract","JoinCheck","ProbationReview"].includes(edit) && <nav aria-label="New starter steps" className="pp-actions">{["Employee","Profile","Contract","JoinCheck","ProbationReview"].map((kind,i)=>{const step=forms.find(x=>x.kind===kind);return step && step.area===area?<button key={kind} type="button" aria-current={edit===kind?"step":undefined} aria-pressed={edit===kind} onClick={()=>editForm(kind)}>{i+1}. {step.title}</button>:null})}</nav>}
-              {(edit==='Statement'||edit==='PortalReceipt')&&<ReceiptImport bank={edit==='Statement'}/>}
- {['BadgeStyle','LetterDesign','StaffLetter'].includes(edit)&&<aside style={{border:'1px solid #c7d4df',borderTop:'6px solid '+(sample.accent==='Burgundy'?'#802443':sample.accent==='Navy'?'#122944':'#185848'),padding:18,maxWidth:edit==='BadgeStyle'?340:550,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}><small>Design preview</small><h3>{edit==='StaffLetter'?sample.letterType:sample.heading||'Human Resources'}</h3>{edit==='BadgeStyle'?<>Sample employee<br/>{sample.layout==='Department first'?'Restaurant · Supervisor':'Supervisor · Restaurant'}</>:edit==='StaffLetter'?sample.instructions:'Employment letter'}<hr/>{sample.reference}</aside>}
+              {['Employee', 'Profile', 'Contract', 'JoinCheck', 'ProbationReview'].includes(
+                edit,
+              ) && (
+                <nav aria-label="New starter steps" className="pp-actions">
+                  {['Employee', 'Profile', 'Contract', 'JoinCheck', 'ProbationReview'].map(
+                    (kind, i) => {
+                      const step = forms.find((x) => x.kind === kind);
+                      return step && step.area === area ? (
+                        <button
+                          key={kind}
+                          type="button"
+                          aria-current={edit === kind ? 'step' : undefined}
+                          aria-pressed={edit === kind}
+                          onClick={() => editForm(kind)}
+                        >
+                          {i + 1}. {step.title}
+                        </button>
+                      ) : null;
+                    },
+                  )}
+                </nav>
+              )}
+              {(edit === 'Statement' || edit === 'PortalReceipt') && (
+                <ReceiptImport bank={edit === 'Statement'} />
+              )}
+              {['BadgeStyle', 'LetterDesign', 'StaffLetter'].includes(edit) && (
+                <aside
+                  style={{
+                    border: '1px solid #c7d4df',
+                    borderTop:
+                      '6px solid ' +
+                      (sample.accent === 'Burgundy'
+                        ? '#802443'
+                        : sample.accent === 'Navy'
+                          ? '#122944'
+                          : '#185848'),
+                    padding: 18,
+                    maxWidth: edit === 'BadgeStyle' ? 340 : 550,
+                    whiteSpace: 'pre-wrap',
+                    overflowWrap: 'anywhere',
+                  }}
+                >
+                  <small>Design preview</small>
+                  <h3>
+                    {edit === 'StaffLetter'
+                      ? sample.letterType
+                      : sample.heading || 'Human Resources'}
+                  </h3>
+                  {edit === 'BadgeStyle' ? (
+                    <>
+                      Sample employee
+                      <br />
+                      {sample.layout === 'Department first'
+                        ? 'Restaurant · Supervisor'
+                        : 'Supervisor · Restaurant'}
+                    </>
+                  ) : edit === 'StaffLetter' ? (
+                    sample.instructions
+                  ) : (
+                    'Employment letter'
+                  )}
+                  <hr />
+                  {sample.reference}
+                </aside>
+              )}
               <div className="pp-fields">
                 {form.fields.map((f) => (
                   <Input
                     key={f.key}
                     f={
-                      (f.key === 'employee'||(edit==='Employee'&&f.key==='login')) && subject && f.choices?.some(([id]) => id === subject)
+                      (f.key === 'employee' || (edit === 'Employee' && f.key === 'login')) &&
+                      subject &&
+                      f.choices?.some(([id]) => id === subject)
                         ? { ...f, initial: subject }
                         : area === 'Settlement' &&
                             f.key === 'run' &&

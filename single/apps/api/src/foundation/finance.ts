@@ -99,7 +99,9 @@ export async function activity(c: Scope, end: string) {
     const clear =
       outlets.length > 0 &&
       !holds.some((h) => h.day === day) &&
-      !c.controls.some(x=>x.kind==='CloseIssue'&&x.data.day===day&&x.data.state==='Open') &&
+      !c.controls.some(
+        (x) => x.kind === 'CloseIssue' && x.data.day === day && x.data.state === 'Open',
+      ) &&
       outlets.every(
         (r) =>
           ['closed', 'No trading'].includes(r.status) &&
@@ -296,17 +298,37 @@ export async function finance(c: Ctx, k: string, v: Data, id: string) {
     );
   }
 
-  if(k==='CloseIssue'){
-    const code=v.reference.trim().toLowerCase();
-    const owner=c.staff.find(s=>s.id===v.caseOwner);
-    requireThat(owner&&code&&!lookup(c,k,code)&&v.day<=c.today&&v.deadline>=c.today&&v.evidence.trim().length>=5,'Check owner, unique reference, date and supporting details');
-    requireThat(!lookup(c,'Daily',v.day),'Date already signed. Log the issue against an open day.');
-    return save(c,k,code,{...v,owner:owner.name,state:'Open'},id);
+  if (k === 'CloseIssue') {
+    const code = v.reference.trim().toLowerCase();
+    const owner = c.staff.find((s) => s.id === v.caseOwner);
+    requireThat(
+      owner &&
+        code &&
+        !lookup(c, k, code) &&
+        v.day <= c.today &&
+        v.deadline >= c.today &&
+        v.evidence.trim().length >= 5,
+      'Check owner, unique reference, date and supporting details',
+    );
+    requireThat(
+      !lookup(c, 'Daily', v.day),
+      'Date already signed. Log the issue against an open day.',
+    );
+    return save(c, k, code, { ...v, owner: owner.name, state: 'Open' }, id);
   }
-  if(k==='ResolveIssue'){
-    const record=lookup(c,'CloseIssue',v.caseCode);
-    requireThat(record?.data.state==='Open'&&v.evidence.trim().length>=5,'Select an open issue and include resolution evidence');
-    return save(c,'CloseIssue',record.code,{...record.data,state:'Closed',resolution:v.evidence,resolved:c.today},id);
+  if (k === 'ResolveIssue') {
+    const record = lookup(c, 'CloseIssue', v.caseCode);
+    requireThat(
+      record?.data.state === 'Open' && v.evidence.trim().length >= 5,
+      'Select an open issue and include resolution evidence',
+    );
+    return save(
+      c,
+      'CloseIssue',
+      record.code,
+      { ...record.data, state: 'Closed', resolution: v.evidence, resolved: c.today },
+      id,
+    );
   }
   if (k === 'BankIssue' || k === 'ClearBank') {
     const code = v.reference.trim().toLowerCase(),
@@ -433,10 +455,11 @@ export async function finance(c: Ctx, k: string, v: Data, id: string) {
     >`select author from hotel_requests where property_id=${p} and id=${id} and kind='CertifyMonth'`;
     requireThat(
       request &&
-        (c.authorization || (request.author !== c.who &&
-        c.staff.some(
-          (s) => s.role === 'accountant' && !s.outlet && [request.author, c.who].includes(s.id),
-        ))),
+        (c.authorization ||
+          (request.author !== c.who &&
+            c.staff.some(
+              (s) => s.role === 'accountant' && !s.outlet && [request.author, c.who].includes(s.id),
+            ))),
       'An assigned property accountant must submit or approve independently',
     );
     const state = await overview(c, day);

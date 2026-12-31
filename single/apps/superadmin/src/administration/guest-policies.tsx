@@ -3,32 +3,32 @@ import { guestPages, extras, guestLabels, type GuestPage } from '@hotelqr/contra
 import { ownerApi } from '../api.js';
 import './booking-inventory.css';
 const labels: Record<string, string> = {
-  publicPlans:'Approved public rate codes, separated by commas',
-  publicRooms:'Verified room numbers, separated by commas',
-  webMinutes:'Payment hold in minutes (5–60)',
-  poolLimit:'Maximum simultaneous unpaid website holds (1–100)',
-  webDeposit:'Deposit percentage (0 for payment at the hotel)',
-  cancellationText:'Approved cancellation and refund terms',
-  privacyText:'Approved privacy notice and contact',
-  emailNotices:'Send transactional booking emails through the tested hotel channel',
-  allowTransfer:'Permit independently approved pending bank transfers',
-  transferLimit:'Maximum per transfer in naira',
-  resolveHours:'Resolution deadline in hours (1–72)',
-  approvedOnly:'Only include approved room inventory within sale dates',
-  excludeBlocked:'Exclude blocked room nights from available inventory',
-  countFree:'Count complimentary stays as sold',
-  countDayUse:'Count same-day stays and their room revenue',
-  includeTax:'Include room tax in revenue',
-  includeFees:'Include room fees in revenue',
-  cancelByArrival:'Group cancellations by planned arrival instead of cancellation date',
-  holdMinutes:'Expiring hold warning in minutes',
-  inspectionMinutes:'Overdue inspection threshold in minutes',
-  hotelView:'Show masked totals in Hotel View under Rooms',
-  downloads:'Allow audited summary downloads for authorised staff',
-  template:'Approved register template reference',
-  allowNotice:'Allow a written notice period with a reference',
-  includeVisitors:'Include registered visitors in drafts',
-  reconciliation:'Reconciliation or pause evidence reference',
+  publicPlans: 'Approved public rate codes, separated by commas',
+  publicRooms: 'Verified room numbers, separated by commas',
+  webMinutes: 'Payment hold in minutes (5–60)',
+  poolLimit: 'Maximum simultaneous unpaid website holds (1–100)',
+  webDeposit: 'Deposit percentage (0 for payment at the hotel)',
+  cancellationText: 'Approved cancellation and refund terms',
+  privacyText: 'Approved privacy notice and contact',
+  emailNotices: 'Send transactional booking emails through the tested hotel channel',
+  allowTransfer: 'Permit independently approved pending bank transfers',
+  transferLimit: 'Maximum per transfer in naira',
+  resolveHours: 'Resolution deadline in hours (1–72)',
+  approvedOnly: 'Only include approved room inventory within sale dates',
+  excludeBlocked: 'Exclude blocked room nights from available inventory',
+  countFree: 'Count complimentary stays as sold',
+  countDayUse: 'Count same-day stays and their room revenue',
+  includeTax: 'Include room tax in revenue',
+  includeFees: 'Include room fees in revenue',
+  cancelByArrival: 'Group cancellations by planned arrival instead of cancellation date',
+  holdMinutes: 'Expiring hold warning in minutes',
+  inspectionMinutes: 'Overdue inspection threshold in minutes',
+  hotelView: 'Show masked totals in Hotel View under Rooms',
+  downloads: 'Allow audited summary downloads for authorised staff',
+  template: 'Approved register template reference',
+  allowNotice: 'Allow a written notice period with a reference',
+  includeVisitors: 'Include registered visitors in drafts',
+  reconciliation: 'Reconciliation or pause evidence reference',
   cutoff: 'Lagos cutoff time (24-hour HH:mm)',
   autoStart: 'Open the audit for preparation at cutoff',
   separateGrants: 'Require separate preparation and approval grants for finance staff',
@@ -114,8 +114,16 @@ type Profile = {
   services: string[];
 };
 type Policy = {
-  web?: {reference:string;gateway:string;payment:string;due:number;received:number|null;state:string;delivery:string|null}[];
-  pilot?:{mode:string;changes:number;issues:number;canExport:boolean;canChange:boolean};
+  web?: {
+    reference: string;
+    gateway: string;
+    payment: string;
+    due: number;
+    received: number | null;
+    state: string;
+    delivery: string | null;
+  }[];
+  pilot?: { mode: string; changes: number; issues: number; canExport: boolean; canChange: boolean };
   staff?: { name: string; id: string }[];
   revision: number;
   value: Record<string, string | boolean | number | string[] | Profile[]>;
@@ -147,17 +155,52 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
   return (
     <section className="booking-register">
       <h2>{guestPages[page]}</h2>
-      {page==='direct-booking' && <>
-        <p>Share this <a href={'/api/v1/direct/'+property} target="_blank" rel="noreferrer">booking page</a> only after approval. Use a verified Paystack merchant for deposits. Disabling sales keeps existing references available.</p>
-        <h3>Payment and email activity</h3>
-        <p>Review items first, then recent bookings (up to 100). Reconcile late or mismatched funds against the gateway reference before any refund or rebooking. Never restore an expired claim automatically.</p>
-        {data.web?.map(w=><p key={w.reference}><strong>{w.reference} · {w.state} · {w.payment}</strong> · ₦{(w.due/100).toFixed(2)} due · {w.received==null?'No verified receipt':'₦'+(w.received/100).toFixed(2)+' verified'} · {w.gateway} · {w.delivery||'No email events'} <button type="button" onClick={async()=>{
-          try{
-            const person=await ownerApi<{name:string;email:string}>('/api/v1/admin/direct-contact/'+property,{method:'POST',body:JSON.stringify({reference:w.reference})});
-            window.alert(person.name+' · '+person.email);
-          }catch{say('Contact unavailable. Check your inspection rights and authentication.')}
-        }}>View contact</button></p>)}
-      </>}
+      {page === 'direct-booking' && (
+        <>
+          <p>
+            Share this{' '}
+            <a href={'/api/v1/direct/' + property} target="_blank" rel="noreferrer">
+              booking page
+            </a>{' '}
+            only after approval. Use a verified Paystack merchant for deposits. Disabling sales
+            keeps existing references available.
+          </p>
+          <h3>Payment and email activity</h3>
+          <p>
+            Review items first, then recent bookings (up to 100). Reconcile late or mismatched funds
+            against the gateway reference before any refund or rebooking. Never restore an expired
+            claim automatically.
+          </p>
+          {data.web?.map((w) => (
+            <p key={w.reference}>
+              <strong>
+                {w.reference} · {w.state} · {w.payment}
+              </strong>{' '}
+              · ₦{(w.due / 100).toFixed(2)} due ·{' '}
+              {w.received == null
+                ? 'No verified receipt'
+                : '₦' + (w.received / 100).toFixed(2) + ' verified'}{' '}
+              · {w.gateway} · {w.delivery || 'No email events'}{' '}
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const person = await ownerApi<{ name: string; email: string }>(
+                      '/api/v1/admin/direct-contact/' + property,
+                      { method: 'POST', body: JSON.stringify({ reference: w.reference }) },
+                    );
+                    window.alert(person.name + ' · ' + person.email);
+                  } catch {
+                    say('Contact unavailable. Check your inspection rights and authentication.');
+                  }
+                }}
+              >
+                View contact
+              </button>
+            </p>
+          ))}
+        </>
+      )}
       {page === 'debtors' && (
         <p>
           Use the account code already used by Accounts. Copy registered lead guest IDs from the
@@ -201,27 +244,71 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
           before activation.
         </p>
       )}
-      {page==='night-audit-exceptions' && <p>Unresolved items block closure by default. Only a documented pending bank transfer within the limit may be carried for one close. The requester owns follow-up. Approval never credits funds. Overdue claims block the next close. A different reviewer must sign the night.</p>}
-      {page==='reports' && <p>Confirm definitions before enabling. Occupancy counts distinct room nights. ADR and RevPAR use posted lodging revenue. Assign report.view and report.export separately. Hotel View access remains restricted to authorised owners.</p>}
-      {page==='register-reports' && <p>Prepare masked drafts only. Grant report.prepare separately. Written notices require a reference and an explicit time window. No identity documents or attachments are included. Use the existing controlled register disclosure process for any release.</p>}
-      {page==='continuity'&&data.pilot&&<section>
-        <h3>Current writer · {data.pilot.mode}</h3>
-        <p>{data.pilot.changes} recorded changes · {data.pilot.issues} items to review</p>
-        <p>Existing keeps the current workflow. Pause lodging writes before switching. Export the change register while paused, reconcile the totals and record management approval. Reception blocks legacy stay changes. Fallback blocks reception booking and stay changes. Neither option restores data or activates rooms.</p>
-        {data.pilot.canExport&&data.pilot.mode==='paused'&&<button type="button" disabled={busy} onClick={async()=>{
-          wait(true)
-          try {
-            const record=await ownerApi<unknown>('/api/v1/admin/reception-continuity/'+property+'/export',{method:'POST',body:JSON.stringify({revision:data.revision})})
-            const link=document.createElement('a')
-            link.download='hotelqr-continuity-'+data.revision+'.json'
-            link.href=URL.createObjectURL(new Blob([JSON.stringify(record)],{type:'application/json'}))
-            link.click()
-            setTimeout(()=>URL.revokeObjectURL(link.href),1000)
-            say('Restricted file prepared. Reconcile before switching writers.')
-          }catch(error){say(error instanceof Error?error.message:'Export failed')}
-          finally{wait(false)}
-        }}>Download reconciliation and changes</button>}
-      </section>}
+      {page === 'night-audit-exceptions' && (
+        <p>
+          Unresolved items block closure by default. Only a documented pending bank transfer within
+          the limit may be carried for one close. The requester owns follow-up. Approval never
+          credits funds. Overdue claims block the next close. A different reviewer must sign the
+          night.
+        </p>
+      )}
+      {page === 'reports' && (
+        <p>
+          Confirm definitions before enabling. Occupancy counts distinct room nights. ADR and RevPAR
+          use posted lodging revenue. Assign report.view and report.export separately. Hotel View
+          access remains restricted to authorised owners.
+        </p>
+      )}
+      {page === 'register-reports' && (
+        <p>
+          Prepare masked drafts only. Grant report.prepare separately. Written notices require a
+          reference and an explicit time window. No identity documents or attachments are included.
+          Use the existing controlled register disclosure process for any release.
+        </p>
+      )}
+      {page === 'continuity' && data.pilot && (
+        <section>
+          <h3>Current writer · {data.pilot.mode}</h3>
+          <p>
+            {data.pilot.changes} recorded changes · {data.pilot.issues} items to review
+          </p>
+          <p>
+            Existing keeps the current workflow. Pause lodging writes before switching. Export the
+            change register while paused, reconcile the totals and record management approval.
+            Reception blocks legacy stay changes. Fallback blocks reception booking and stay
+            changes. Neither option restores data or activates rooms.
+          </p>
+          {data.pilot.canExport && data.pilot.mode === 'paused' && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                wait(true);
+                try {
+                  const record = await ownerApi<unknown>(
+                    '/api/v1/admin/reception-continuity/' + property + '/export',
+                    { method: 'POST', body: JSON.stringify({ revision: data.revision }) },
+                  );
+                  const link = document.createElement('a');
+                  link.download = 'hotelqr-continuity-' + data.revision + '.json';
+                  link.href = URL.createObjectURL(
+                    new Blob([JSON.stringify(record)], { type: 'application/json' }),
+                  );
+                  link.click();
+                  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+                  say('Restricted file prepared. Reconcile before switching writers.');
+                } catch (error) {
+                  say(error instanceof Error ? error.message : 'Export failed');
+                } finally {
+                  wait(false);
+                }
+              }}
+            >
+              Download reconciliation and changes
+            </button>
+          )}
+        </section>
+      )}
       {page === 'night-audit' && (
         <p>
           Use Hotel controls → Reservations → Reconcile reception night. Select the open lodging
@@ -341,16 +428,35 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
           </button>
         )}
         {Object.entries(data.value).map(([k, v]) =>
-          k==='writer'?<label key={k}>Lodging writer<select value={String(v)} disabled={!data.pilot?.canChange} onChange={e=>change(k,e.target.value)}>
-            <option value="existing" disabled>Existing workflow</option>
-            <option value="paused">Pause lodging changes</option>
-            <option value="reception">Reception only</option>
-            <option value="fallback">Legacy fallback only</option>
-          </select></label>:k==='fallbackOwner'?<label key={k}>Fallback owner<select required value={String(v)} onChange={e=>change(k,e.target.value)}>
-            <option value="">Select authorised staff</option>
-            {data.staff?.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}
-          </select></label>:
-          k === 'profiles' ? (
+          k === 'writer' ? (
+            <label key={k}>
+              Lodging writer
+              <select
+                value={String(v)}
+                disabled={!data.pilot?.canChange}
+                onChange={(e) => change(k, e.target.value)}
+              >
+                <option value="existing" disabled>
+                  Existing workflow
+                </option>
+                <option value="paused">Pause lodging changes</option>
+                <option value="reception">Reception only</option>
+                <option value="fallback">Legacy fallback only</option>
+              </select>
+            </label>
+          ) : k === 'fallbackOwner' ? (
+            <label key={k}>
+              Fallback owner
+              <select required value={String(v)} onChange={(e) => change(k, e.target.value)}>
+                <option value="">Select authorised staff</option>
+                {data.staff?.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : k === 'profiles' ? (
             <div key={k}>
               {profiles.map((row, i) => {
                 const patch = (part: Partial<Profile>) =>
@@ -482,7 +588,14 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
                 ? 'Permit marked copies with identity verification'
                 : labels[k]}
               {['idTypes', 'recipients', 'checklist'].includes(k) ? ' · separate with commas' : ''}
-              {['publicPlans','publicRooms','privacyText','cancellationText','mappings','drawers'].includes(k) ? (
+              {[
+                'publicPlans',
+                'publicRooms',
+                'privacyText',
+                'cancellationText',
+                'mappings',
+                'drawers',
+              ].includes(k) ? (
                 <textarea rows={8} value={String(v)} onChange={(e) => change(k, e.target.value)} />
               ) : typeof v === 'boolean' ? (
                 <input type="checkbox" checked={v} onChange={(e) => change(k, e.target.checked)} />

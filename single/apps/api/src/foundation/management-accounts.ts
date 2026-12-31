@@ -16,13 +16,36 @@ import { money } from './pay-engine.js';
 type Book = { tx: Tx; p: string; zone: string; controls: Control[] };
 type Account = { account: string; category: string };
 const normal = (v: number) => (v < 0 ? '-' + money(-v) : money(v));
-export function departmentFlows(data:{location:string;debit:string;credit:string;n:string}[]){
- return Array.from(new Set(data.map(d=>d.location)),location=>{
- const entries=data.filter(d=>d.location===location)
- const movement=(...names:string[])=>entries.reduce((a,d)=>a+Number(d.n)*(Number(names.includes(d.debit))-Number(names.includes(d.credit))),0)
- const clearing=movement('Department clearing','Settlement clearing')
- return {location,sales:normal(-movement('Sales','Sales adjustments')),rooms:normal(-movement('Accommodation','Stay extras')),cashAndBank:normal(movement('Cash','Bank')),receivables:normal(movement('Company receivables','Room receivables','Guest receivables')),cost:normal(movement('Cost of sales')),internal:normal(movement('Internal consumption')),stockLoss:normal(movement('Stock loss')),payroll:normal(movement('Payroll expense','Salary expense')),salaryDueChange:normal(-movement('Salary payable')),statutoryChange:normal(-movement('PAYE payable','Pension payable','NHF payable','NSITF payable','ITF payable')),clearing:normal(clearing),review:clearing?'Review clearing movements':'—'}
- })
+export function departmentFlows(
+  data: { location: string; debit: string; credit: string; n: string }[],
+) {
+  return Array.from(new Set(data.map((d) => d.location)), (location) => {
+    const entries = data.filter((d) => d.location === location);
+    const movement = (...names: string[]) =>
+      entries.reduce(
+        (a, d) =>
+          a + Number(d.n) * (Number(names.includes(d.debit)) - Number(names.includes(d.credit))),
+        0,
+      );
+    const clearing = movement('Department clearing', 'Settlement clearing');
+    return {
+      location,
+      sales: normal(-movement('Sales', 'Sales adjustments')),
+      rooms: normal(-movement('Accommodation', 'Stay extras')),
+      cashAndBank: normal(movement('Cash', 'Bank')),
+      receivables: normal(movement('Company receivables', 'Room receivables', 'Guest receivables')),
+      cost: normal(movement('Cost of sales')),
+      internal: normal(movement('Internal consumption')),
+      stockLoss: normal(movement('Stock loss')),
+      payroll: normal(movement('Payroll expense', 'Salary expense')),
+      salaryDueChange: normal(-movement('Salary payable')),
+      statutoryChange: normal(
+        -movement('PAYE payable', 'Pension payable', 'NHF payable', 'NSITF payable', 'ITF payable'),
+      ),
+      clearing: normal(clearing),
+      review: clearing ? 'Review clearing movements' : '—',
+    };
+  });
 }
 export const monthEnds = (year: string) =>
   Array.from({ length: 12 }, (_, n) =>
@@ -103,9 +126,11 @@ select coalesce(l."nameI18n"->>'en',o."outletId") outlet,m."baseNameI18n"->>'en'
     };
   });
   const types = new Map(names.map((n) => [n.account, n.category]));
-  const prior=await tx.$queryRaw<typeof data>`select location,debit,credit,round(sum(amount))::text n from store_effective24 where property_id=${p} and (created at time zone ${zone})::date between (date_trunc('month',${day}::date)-interval '1 month')::date and (${day}::date-interval '1 month')::date and amount is not null group by location,debit,credit`
+  const prior = await tx.$queryRaw<
+    typeof data
+  >`select location,debit,credit,round(sum(amount))::text n from store_effective24 where property_id=${p} and (created at time zone ${zone})::date between (date_trunc('month',${day}::date)-interval '1 month')::date and (${day}::date-interval '1 month')::date and amount is not null group by location,debit,credit`;
   const units = new Set([
-    ...prior.map(x=>x.location),
+    ...prior.map((x) => x.location),
     ...data.map((d) => d.location),
     ...c.controls.filter((x) => x.kind === 'OperatingBudget').map((x) => x.data.location),
   ]);
@@ -247,21 +272,31 @@ from store_effective24 where property_id=${p} and (created at time zone ${zone})
     };
   });
   return {
-    closingChecks:closingChecks(rollForward,types),
-    priorComparison:profit.map((current,i)=>{
-      let previous=0
-      for(const t of prior.filter(x=>x.location===[...units][i])){
-        if(['Income','Expense'].includes(types.get(t.credit)??'')) previous+=Number(t.n)
-        if(['Income','Expense'].includes(types.get(t.debit)??'')) previous-=Number(t.n)
+    closingChecks: closingChecks(rollForward, types),
+    priorComparison: profit.map((current, i) => {
+      let previous = 0;
+      for (const t of prior.filter((x) => x.location === [...units][i])) {
+        if (['Income', 'Expense'].includes(types.get(t.credit) ?? '')) previous += Number(t.n);
+        if (['Income', 'Expense'].includes(types.get(t.debit) ?? '')) previous -= Number(t.n);
       }
-      return {department:current.department,current:current.result,previous:normal(previous),change:normal(amount(current.result,true)-previous)}
+      return {
+        department: current.department,
+        current: current.result,
+        previous: normal(previous),
+        change: normal(amount(current.result, true) - previous),
+      };
     }),
     rollForward,
     recipeCoverage,
     payroll,
     comparison,
-    movements:departmentFlows(data).map(x=>({...x,location:(locations.find(l=>l.id===x.location)?.nameI18n as Data)?.en??x.location})),
-    dispatch:await tx.$queryRaw<{status:string;messages:string;attempts:string}[]>`select d.status,count(*)::text messages,sum(d.attempts)::text attempts from webhook_deliveries d join webhook_subscriptions s on s.id=d."subscriptionId" where s."propertyId"=${p} and ((d."createdAt" at time zone 'UTC') at time zone ${zone})::date between date_trunc('month',${day}::date)::date and ${day}::date group by d.status order by d.status`,
+    movements: departmentFlows(data).map((x) => ({
+      ...x,
+      location: (locations.find((l) => l.id === x.location)?.nameI18n as Data)?.en ?? x.location,
+    })),
+    dispatch: await tx.$queryRaw<
+      { status: string; messages: string; attempts: string }[]
+    >`select d.status,count(*)::text messages,sum(d.attempts)::text attempts from webhook_deliveries d join webhook_subscriptions s on s.id=d."subscriptionId" where s."propertyId"=${p} and ((d."createdAt" at time zone 'UTC') at time zone ${zone})::date between date_trunc('month',${day}::date)::date and ${day}::date group by d.status order by d.status`,
     cashflow,
     prepayments,
     fiscal: c.controls
@@ -456,16 +491,32 @@ export async function accrue(tx: Tx) {
   }
 }
 
-export function closingChecks(rows: Data[], types:Map<string,string>):Data[]{
- const sum=(key:string)=>rows.reduce((n,row)=>n+amount(row[key],true),0)
- const delta=sum('debit')-sum('credit')
- const result=[{check:'Daily debit less credit',difference:normal(delta),action:delta?'Investigate':'Balanced'},
- {check:'Closing trial balance',difference:normal(sum('closing')),action:sum('closing')?'Investigate':'Balanced'}]
- for(const r of rows){
- const balance=amount(r.closing,true)
- const diff=amount(r.opening,true)+amount(r.debit)-amount(r.credit)-balance
- if(diff)result.push({check:r.account,difference:normal(diff),action:'Reconcile movement'})
- if(balance&&(!types.has(r.account)||/suspense|unclassified|unallocated/i.test(r.account))) result.push({check:r.account,difference:r.closing,action:'Classify and clear with an approved journal'})
- }
- return result
+export function closingChecks(rows: Data[], types: Map<string, string>): Data[] {
+  const sum = (key: string) => rows.reduce((n, row) => n + amount(row[key], true), 0);
+  const delta = sum('debit') - sum('credit');
+  const result = [
+    {
+      check: 'Daily debit less credit',
+      difference: normal(delta),
+      action: delta ? 'Investigate' : 'Balanced',
+    },
+    {
+      check: 'Closing trial balance',
+      difference: normal(sum('closing')),
+      action: sum('closing') ? 'Investigate' : 'Balanced',
+    },
+  ];
+  for (const r of rows) {
+    const balance = amount(r.closing, true);
+    const diff = amount(r.opening, true) + amount(r.debit) - amount(r.credit) - balance;
+    if (diff)
+      result.push({ check: r.account, difference: normal(diff), action: 'Reconcile movement' });
+    if (balance && (!types.has(r.account) || /suspense|unclassified|unallocated/i.test(r.account)))
+      result.push({
+        check: r.account,
+        difference: r.closing,
+        action: 'Classify and clear with an approved journal',
+      });
+  }
+  return result;
 }

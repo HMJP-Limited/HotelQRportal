@@ -211,10 +211,10 @@ export async function recordEvidence(tx: Tx, p: string, actor: string, s: Scope,
     if (!already.identical) throw new ConflictException();
     return { id: b.id };
   }
-  let reference = '',
-    subject = '',
+  let reference: string,
+    subject: string,
     category = 'Service',
-    failed = false;
+    failed: boolean;
   let proof: unknown;
   if (b.kind === 'round') {
     const shift = await tx.staffShift.findFirst({

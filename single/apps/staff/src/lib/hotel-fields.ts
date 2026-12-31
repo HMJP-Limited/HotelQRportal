@@ -14,8 +14,8 @@ type Row = {
   other: string;
 };
 type State = {
-  caseOwners?:{id:string;name:string}[];
-reporting?:{view:boolean;download:boolean;register:boolean;notice:boolean};
+  caseOwners?: { id: string; name: string }[];
+  reporting?: { view: boolean; download: boolean; register: boolean; notice: boolean };
   expenses: {
     id: string;
     status: string;
@@ -74,8 +74,27 @@ reporting?:{view:boolean;download:boolean;register:boolean;notice:boolean};
     pos: number;
     advances: number;
     receivable: number;
-audit?: {issues:string[];missing:string[];tax:number;company:number;balance:number;applied:number;charges:number;pending:{id:string;reference:string;method:string;total:string;eligible:boolean;carried:boolean;due:string|null;overdue:boolean}[]};
-signature?:{ticket:string;at:string;digest:string};adjustments?:{source:string;day:string;amount:number}[];
+    audit?: {
+      issues: string[];
+      missing: string[];
+      tax: number;
+      company: number;
+      balance: number;
+      applied: number;
+      charges: number;
+      pending: {
+        id: string;
+        reference: string;
+        method: string;
+        total: string;
+        eligible: boolean;
+        carried: boolean;
+        due: string | null;
+        overdue: boolean;
+      }[];
+    };
+    signature?: { ticket: string; at: string; digest: string };
+    adjustments?: { source: string; day: string; amount: number }[];
     key: string;
     open: { reference: string }[];
     signed: boolean;
@@ -134,7 +153,8 @@ signature?:{ticket:string;at:string;digest:string};adjustments?:{source:string;d
       fiscal?: Data[];
       bills: Data[];
       rollForward?: Data[];
-      closingChecks?:Data[]; priorComparison?:Data[];
+      closingChecks?: Data[];
+      priorComparison?: Data[];
       recipeCoverage?: Data[];
       profit: Data[];
       plan: Data[];
@@ -203,8 +223,10 @@ function options(d: State) {
   const users: List = d.staff.map((s) => [s.id, s.name]);
   const opts: Record<string, List> = {
     ...Object.fromEntries(Object.entries(d.choices).map(([k, v]) => [k, v.map((x) => [x, x])])),
-    caseOwner:(d.caseOwners??[]).map(s=>[s.id,s.name+' · '+s.id.slice(-6)]),
-    caseCode:d.controls.filter(r=>r.kind==='CloseIssue'&&r.data.state==='Open').map(r=>[r.code,r.data.reference+' · '+r.data.owner]),
+    caseOwner: (d.caseOwners ?? []).map((s) => [s.id, s.name + ' · ' + s.id.slice(-6)]),
+    caseCode: d.controls
+      .filter((r) => r.kind === 'CloseIssue' && r.data.state === 'Open')
+      .map((r) => [r.code, r.data.reference + ' · ' + r.data.owner]),
     employee: users,
     supervisor: users,
     officer: users,

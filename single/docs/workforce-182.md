@@ -12,8 +12,8 @@ Run the command from single/ with Node 22 and the API dependencies installed. Us
 {
   "keyFile": "/run/secrets/archive-key",
   "stores": [
-    {"directory": "/mnt/independent-archive"},
-    {"bucket": "example-backup", "region": "us-east-1", "endpoint": "https://storage.example.org"}
+    { "directory": "/mnt/independent-archive" },
+    { "bucket": "example-backup", "region": "us-east-1", "endpoint": "https://storage.example.org" }
   ]
 }
 ```

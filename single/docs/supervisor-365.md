@@ -6,13 +6,13 @@ RC48.365 shares the duty dashboard between the staff portal and both Windows edi
 
 In QR Admin, open the team member and expand **Additional responsibilities**. Choose the page and review the existing tasks before saving. The pilot button adds selections to the form on that page. It does not save or change a role. Review expiry settings for existing tasks on the same page.
 
-| Page | Tasks to consider | Decision |
-| --- | --- | --- |
-| Hotel operations | ops.coordinate, duty.bills, duty.counts, ops.rooms, ops.breakfast, ops.service | Six pilot tasks on a property Supervisor assignment |
-| Shift handover | handover.manage | Seventh pilot task, including reopen |
-| Hotel operations | duty.splits | Delegate read-only split inspection where needed. Both ends must be in scope |
-| Shift reports | shifts.history | Add team history to a Supervisor's own history |
-| Staff shifts | shifts.print, shifts.spreadsheet | Approve print and PDF separately from Excel. Neither gives final verification |
+| Page             | Tasks to consider                                                              | Decision                                                                      |
+| ---------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| Hotel operations | ops.coordinate, duty.bills, duty.counts, ops.rooms, ops.breakfast, ops.service | Six pilot tasks on a property Supervisor assignment                           |
+| Shift handover   | handover.manage                                                                | Seventh pilot task, including reopen                                          |
+| Hotel operations | duty.splits                                                                    | Delegate read-only split inspection where needed. Both ends must be in scope  |
+| Shift reports    | shifts.history                                                                 | Add team history to a Supervisor's own history                                |
+| Staff shifts     | shifts.print, shifts.spreadsheet                                               | Approve print and PDF separately from Excel. Neither gives final verification |
 
 Check access using a restricted test identity first. Property grants can cover every outlet. Assess duty.stock, duty.lots, duty.transfers, supplies.review, ops.sales, ops.stock, approvals.review and rota.review individually. Keep paid reversals, shift changes, adjustments and final approval with authorised reviewers.
 

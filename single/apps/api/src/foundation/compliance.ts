@@ -163,19 +163,48 @@ export function filingControl(rows: Entry[], today: string): Data[] {
     .sort((a, b) => a.deadline.localeCompare(b.deadline));
 }
 
-type StatRun={id:string;period:string;liabilities:{creditor:string;due:string;applied:string;remaining:string}[]}
-export function filingReconciliation(rows:Entry[],runs:StatRun[],today:string):Data[]{
- const controls=filingControl(rows,today)
- const result:Data[]=[]
- for(const run of runs)for(const debt of run.liabilities){
- if(debt.creditor==='Recoveries')continue
- const obligations=rows.filter(r=>r.kind==='Calendar'&&r.fields.payPeriod===run.period&&r.fields.scheme.replace(/^(Employee|Employer) /,'').toLowerCase()===debt.creditor.toLowerCase())
- const filings=controls.filter(c=>obligations.some(x=>x.id===c.calendar))
- const evidence=rows.filter(r=>r.kind==='Remittance'&&r.fields.run===run.id&&r.fields.creditor===debt.creditor)
- const unpaid=debt.remaining!=='0.00'
- result.push({period:run.period,run:run.id.slice(-8),...debt,receipts:evidence.map(r=>r.fields.reference).join(', ')||'—',
- deadlines:filings.map(f=>f.deadline+' · '+f.owner+' · '+f.next).join(' / ')||'No approved calendar',
- action:!filings.length?'Assign deadline':filings.some(f=>f.overdue==='Yes')?'Escalate overdue filing':unpaid?'Review balance':filings.some(f=>f.next!=='Filed')?'Obtain filing evidence':'Compare with authority statement'})
- }
- return result
+type StatRun = {
+  id: string;
+  period: string;
+  liabilities: { creditor: string; due: string; applied: string; remaining: string }[];
+};
+export function filingReconciliation(rows: Entry[], runs: StatRun[], today: string): Data[] {
+  const controls = filingControl(rows, today);
+  const result: Data[] = [];
+  for (const run of runs)
+    for (const debt of run.liabilities) {
+      if (debt.creditor === 'Recoveries') continue;
+      const obligations = rows.filter(
+        (r) =>
+          r.kind === 'Calendar' &&
+          r.fields.payPeriod === run.period &&
+          r.fields.scheme.replace(/^(Employee|Employer) /, '').toLowerCase() ===
+            debt.creditor.toLowerCase(),
+      );
+      const filings = controls.filter((c) => obligations.some((x) => x.id === c.calendar));
+      const evidence = rows.filter(
+        (r) =>
+          r.kind === 'Remittance' && r.fields.run === run.id && r.fields.creditor === debt.creditor,
+      );
+      const unpaid = debt.remaining !== '0.00';
+      result.push({
+        period: run.period,
+        run: run.id.slice(-8),
+        ...debt,
+        receipts: evidence.map((r) => r.fields.reference).join(', ') || '—',
+        deadlines:
+          filings.map((f) => f.deadline + ' · ' + f.owner + ' · ' + f.next).join(' / ') ||
+          'No approved calendar',
+        action: !filings.length
+          ? 'Assign deadline'
+          : filings.some((f) => f.overdue === 'Yes')
+            ? 'Escalate overdue filing'
+            : unpaid
+              ? 'Review balance'
+              : filings.some((f) => f.next !== 'Filed')
+                ? 'Obtain filing evidence'
+                : 'Compare with authority statement',
+      });
+    }
+  return result;
 }

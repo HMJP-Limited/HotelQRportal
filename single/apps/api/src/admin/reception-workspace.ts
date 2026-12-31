@@ -1,4 +1,4 @@
-import {executive} from '../auth/business-policy.js'
+import { executive } from '../auth/business-policy.js';
 import { auditExport } from '../foundation/export-audit.js';
 import { exportContinuity } from '../foundation/pilot-continuity.js';
 import { checkoutDocuments, checkoutInput } from './checkout-documents.js';
@@ -37,7 +37,15 @@ import { CurrentUser, type StaffUserData } from '../common/decorators/request.de
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { myTasks } from '../staff/tasks.js';
 import { lock } from '../foundation/finance.js';
-import { context, current, permit, requireThat, save, type Tx, type Control } from '../foundation/model.js';
+import {
+  context,
+  current,
+  permit,
+  requireThat,
+  save,
+  type Tx,
+  type Control,
+} from '../foundation/model.js';
 import { receptionWork } from './reception-queues.js';
 import { deskQueues, defaultDeskTiming, deskSections, type DeskBooking } from '@hotelqr/contracts';
 const query = z.strictObject({
@@ -80,7 +88,12 @@ const calendarSchema = z.strictObject({
 const calendarChoice = choice.omit({ layout: true }).extend({ calendar: calendarSchema });
 type Choice = z.infer<typeof calendarChoice> | z.infer<typeof choice> | z.infer<typeof deadlines>;
 async function access(tx: Tx, user: StaffUserData) {
-  permit(user.familyId && !user.lockedStation && (!user.roles.some((r) => r.role === 'director')||user.roles.some(r=>executive(user,r.propertyId))));
+  permit(
+    user.familyId &&
+      !user.lockedStation &&
+      (!user.roles.some((r) => r.role === 'director') ||
+        user.roles.some((r) => executive(user, r.propertyId))),
+  );
   const assignments = await tx.roleAssignment.findMany({
     where: {
       userId: user.id,
@@ -111,7 +124,7 @@ async function access(tx: Tx, user: StaffUserData) {
     if (!user.roles.some((r) => !r.outletId && r.propertyId === p && r.role === a.role)) continue;
     const tasks = grants.filter((g) => !g.outletId && g.propertyId === p).flatMap((g) => g.tasks);
     const last = rights.get(p);
-    const admin = ['group_admin', 'property_admin'].includes(a.role)||executive(user,p);
+    const admin = ['group_admin', 'property_admin'].includes(a.role) || executive(user, p);
     const manage = !!last?.manage || admin || a.role === 'front_desk';
     rights.set(p, {
       property: a.property,
@@ -122,7 +135,10 @@ async function access(tx: Tx, user: StaffUserData) {
       view: manage || tasks.includes('reception.view'),
       guestAccess: !!last?.guestAccess || admin || tasks.includes('reception.guests'),
       configure:
-        !!last?.configure || executive(user,p)||a.role === 'group_admin' || tasks.includes('workspace.configure'),
+        !!last?.configure ||
+        executive(user, p) ||
+        a.role === 'group_admin' ||
+        tasks.includes('workspace.configure'),
     });
   }
   return rights;
@@ -365,13 +381,20 @@ export class ReceptionWorkspaceController {
     return this.db.$transaction(async (tx) => {
       await lock(tx, p);
       permit((await access(tx, user)).get(p)?.configure);
-      if(page==='direct-booking'){
-        const settings=policies[page].safeParse(input.value);
-        if(settings.success && settings.data.enabled){
-          if(settings.data.webDeposit)requireThat(await this.collections?.folioGateway(p),'Configure the approved Paystack merchant first.');
-          if(settings.data.emailNotices){
-            const ch=await tx.reportEmailChannel.findUnique({where:{propertyId:p}});
-            requireThat(ch?.enabled && ch.testedAt && ch.revision===ch.testedRevision,'Test the hotel email channel first.');
+      if (page === 'direct-booking') {
+        const settings = policies[page].safeParse(input.value);
+        if (settings.success && settings.data.enabled) {
+          if (settings.data.webDeposit)
+            requireThat(
+              await this.collections?.folioGateway(p),
+              'Configure the approved Paystack merchant first.',
+            );
+          if (settings.data.emailNotices) {
+            const ch = await tx.reportEmailChannel.findUnique({ where: { propertyId: p } });
+            requireThat(
+              ch?.enabled && ch.testedAt && ch.revision === ch.testedRevision,
+              'Test the hotel email channel first.',
+            );
           }
         }
       }
@@ -379,18 +402,36 @@ export class ReceptionWorkspaceController {
     });
   }
   @Post('admin/direct-contact/:propertyId')
-  @Header('Cache-Control','private, no-store')
-  directContact(@CurrentUser() user:StaffUserData,@Param('propertyId',ParseUUIDPipe) p:string,
-    @Body(new ZodValidationPipe(z.strictObject({reference:z.string().regex(/^WEB-[A-F0-9]{16}$/)}))) q:{reference:string},
-    @Headers('x-step-up-token') step?:string){
-    this.verifyRegister(step,user.id);
-    return this.db.$transaction(async tx=>{
-      const r=(await access(tx,user)).get(p);
-      permit(r?.configure && (r.admin||r.tasks.includes('reception.register.inspect')));
-      const [w]=await tx.$queryRaw<{contact:string;booking:string}[]>`select w.contact,w.booking from direct_web w join hotel_bookings b on w.property_id=b.property_id and w.booking=b.id where w.property_id=${p} and b.reference=${q.reference}`;
+  @Header('Cache-Control', 'private, no-store')
+  directContact(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(
+      new ZodValidationPipe(z.strictObject({ reference: z.string().regex(/^WEB-[A-F0-9]{16}$/) })),
+    )
+    q: { reference: string },
+    @Headers('x-step-up-token') step?: string,
+  ) {
+    this.verifyRegister(step, user.id);
+    return this.db.$transaction(async (tx) => {
+      const r = (await access(tx, user)).get(p);
+      permit(r?.configure && (r.admin || r.tasks.includes('reception.register.inspect')));
+      const [w] = await tx.$queryRaw<
+        { contact: string; booking: string }[]
+      >`select w.contact,w.booking from direct_web w join hotel_bookings b on w.property_id=b.property_id and w.booking=b.id where w.property_id=${p} and b.reference=${q.reference}`;
       current(w);
-      await tx.auditLog.create({data:{propertyId:p,actorType:'staff',actorId:user.id,targetType:'DirectBooking',targetId:w.booking,action:'direct.contact.inspect',reason:'Website reservation follow-up'}});
-      return JSON.parse(this.encryption.decrypt(w.contact)) as {name:string;email:string};
+      await tx.auditLog.create({
+        data: {
+          propertyId: p,
+          actorType: 'staff',
+          actorId: user.id,
+          targetType: 'DirectBooking',
+          targetId: w.booking,
+          action: 'direct.contact.inspect',
+          reason: 'Website reservation follow-up',
+        },
+      });
+      return JSON.parse(this.encryption.decrypt(w.contact)) as { name: string; email: string };
     });
   }
   @Post('admin/reception-continuity/:propertyId/export')

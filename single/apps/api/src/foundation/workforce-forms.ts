@@ -408,7 +408,14 @@ form(
   'number legalName login department position employment supervisor contact emergency residence verifiedThrough reference',
   'One permanent staff number per person. Login is optional. Use a protected document reference for identity evidence.',
 );
-form('MyContacts','Update my contact details','Self service','self','contact emergency residence reference','Submit corrections for independent HR approval. Use a reference without sensitive medical details.')
+form(
+  'MyContacts',
+  'Update my contact details',
+  'Self service',
+  'self',
+  'contact emergency residence reference',
+  'Submit corrections for independent HR approval. Use a reference without sensitive medical details.',
+);
 form(
   'Profile',
   'Profile reviews',
@@ -1040,7 +1047,7 @@ const defaults: Data = {
   rent: '0',
 };
 export function descriptor(k: string) {
-  const type = ['day', 'start', 'end', 'verifiedThrough', 'deadline','accessUntil'].includes(k)
+  const type = ['day', 'start', 'end', 'verifiedThrough', 'deadline', 'accessUntil'].includes(k)
     ? 'date'
     : ['arrival', 'departure'].includes(k)
       ? 'datetime-local'
@@ -1058,7 +1065,7 @@ export function descriptor(k: string) {
     type,
     options: choices[k],
     initial: defaults[k],
-    optional: k === 'accessUntil'|| k === 'login' || k === 'payPeriod',
+    optional: k === 'accessUntil' || k === 'login' || k === 'payPeriod',
   };
 }
 export function validate(kind: string, v: Data) {
@@ -1067,7 +1074,7 @@ export function validate(kind: string, v: Data) {
   for (const k of form.keys) {
     const { type, options, optional } = descriptor(k),
       val = v[k];
-    if (['accessUntil','payPeriod'].includes(k) && (val === undefined || val === '')) continue;
+    if (['accessUntil', 'payPeriod'].includes(k) && (val === undefined || val === '')) continue;
     requireThat(
       typeof val === 'string' &&
         (optional || !!val) &&
@@ -1780,17 +1787,99 @@ form(
   'Record a department test and role training evidence. Use a signed, independently reviewed reference. This does not activate live processing.',
 );
 
-choices.personnelStage=['Probation','Promotion','Department transfer','Warning','Disciplinary review','Resignation','Termination','Exit interview','Final clearance'];
-form('PersonnelCase','Personnel case and follow-up','People','hr','employee personnelStage day deadline owner milestoneStatus outcomeNote reference','Use the original case reference for follow-up. Enter a protected file reference and a brief outcome. Confirm profile, contract, final settlement and access changes separately.');
-form('CoveragePlan','Occupancy and relief planning','Roster','hr','outlet department arrival departure occupiedRooms roomsPerWorker minimumStaff standardHours restHours hourlyRate reference','Enter forecast occupied rooms, maximum rooms per person and minimum staffing. Only staff covering the whole window count. Estimate includes overtime at 1.5 times the planning rate. This estimate does not adjust pay.');
-form('ReleaseRule','Independent payroll thresholds','QR Admin','admin','budget percent ruleState reference','Set a batch net limit and maximum percentage change in individual net pay or deductions as a share of gross. When enabled, flagged reconciled runs need a signed exception review before dispatch.');
-choices.ruleState=['Enabled','Disabled'];
-form('VarianceSignoff','Certify pre-payment exceptions','Payroll','pay','run outcomeNote reference','Explain grade changes, arrears, deductions and outliers against the prior register. Supply the signed worksheet reference. A separate reviewer must approve before payment.');
-choices.securitySeverity=['Low','Moderate','High','Critical']
-form('SecurityCase','Access incident and recertification','QR Admin','admin','securitySeverity day owner deadline milestoneStatus outcomeNote reference','Use a protected incident or access-review reference. Record containment, access changes and independent recheck. Do not include passwords, account numbers or bank data.')
-form('OpeningTrial','Opening balance rehearsal','Payroll','pay','period providerLines reference','One unique uppercase account per line. Paste account, debit, credit in NGN without thousands separators. Use zero for the other side. Balanced batches require review and never post to the ledger.')
-form('ActionCase','Escalation update','QR Admin','admin','issueCode securitySeverity owner day deadline milestoneStatus outcomeNote reference','Use the issue code from Management follow-up. Give the owner, agreed deadline, action and signed evidence reference. Completion never clears a failing source check.')
-choices.attestation=['I confirm the details are accurate and supplied for employment verification']
-form('ReadinessGate','Department payroll activation','QR Admin','admin','serviceTeam activation owner day verifiedThrough reference','Optional property payroll safeguard. A paused department stops new payroll reconciliation for the whole property. Submit Live again with current department trials and independent approval to resume.')
-form('StaffInvite','Invite an existing staff account','People','hr','login verifiedThrough reference','Choose the staff login and an expiry within 30 days. Once independently approved, the invitation appears in My Employment for that login only. Share the link privately.')
-form('Starter','Submit my employment details','Self service','self','inviteId legalName contact emergency residence previousEmployment documentReference bank lastFour pensionReference taxReference attestation','Enter the invitation ID from My Employment. Use protected document references only. Never enter full bank, identity or tax numbers. HR checks the details before opening a staff record.')
+choices.personnelStage = [
+  'Probation',
+  'Promotion',
+  'Department transfer',
+  'Warning',
+  'Disciplinary review',
+  'Resignation',
+  'Termination',
+  'Exit interview',
+  'Final clearance',
+];
+form(
+  'PersonnelCase',
+  'Personnel case and follow-up',
+  'People',
+  'hr',
+  'employee personnelStage day deadline owner milestoneStatus outcomeNote reference',
+  'Use the original case reference for follow-up. Enter a protected file reference and a brief outcome. Confirm profile, contract, final settlement and access changes separately.',
+);
+form(
+  'CoveragePlan',
+  'Occupancy and relief planning',
+  'Roster',
+  'hr',
+  'outlet department arrival departure occupiedRooms roomsPerWorker minimumStaff standardHours restHours hourlyRate reference',
+  'Enter forecast occupied rooms, maximum rooms per person and minimum staffing. Only staff covering the whole window count. Estimate includes overtime at 1.5 times the planning rate. This estimate does not adjust pay.',
+);
+form(
+  'ReleaseRule',
+  'Independent payroll thresholds',
+  'QR Admin',
+  'admin',
+  'budget percent ruleState reference',
+  'Set a batch net limit and maximum percentage change in individual net pay or deductions as a share of gross. When enabled, flagged reconciled runs need a signed exception review before dispatch.',
+);
+choices.ruleState = ['Enabled', 'Disabled'];
+form(
+  'VarianceSignoff',
+  'Certify pre-payment exceptions',
+  'Payroll',
+  'pay',
+  'run outcomeNote reference',
+  'Explain grade changes, arrears, deductions and outliers against the prior register. Supply the signed worksheet reference. A separate reviewer must approve before payment.',
+);
+choices.securitySeverity = ['Low', 'Moderate', 'High', 'Critical'];
+form(
+  'SecurityCase',
+  'Access incident and recertification',
+  'QR Admin',
+  'admin',
+  'securitySeverity day owner deadline milestoneStatus outcomeNote reference',
+  'Use a protected incident or access-review reference. Record containment, access changes and independent recheck. Do not include passwords, account numbers or bank data.',
+);
+form(
+  'OpeningTrial',
+  'Opening balance rehearsal',
+  'Payroll',
+  'pay',
+  'period providerLines reference',
+  'One unique uppercase account per line. Paste account, debit, credit in NGN without thousands separators. Use zero for the other side. Balanced batches require review and never post to the ledger.',
+);
+form(
+  'ActionCase',
+  'Escalation update',
+  'QR Admin',
+  'admin',
+  'issueCode securitySeverity owner day deadline milestoneStatus outcomeNote reference',
+  'Use the issue code from Management follow-up. Give the owner, agreed deadline, action and signed evidence reference. Completion never clears a failing source check.',
+);
+choices.attestation = [
+  'I confirm the details are accurate and supplied for employment verification',
+];
+form(
+  'ReadinessGate',
+  'Department payroll activation',
+  'QR Admin',
+  'admin',
+  'serviceTeam activation owner day verifiedThrough reference',
+  'Optional property payroll safeguard. A paused department stops new payroll reconciliation for the whole property. Submit Live again with current department trials and independent approval to resume.',
+);
+form(
+  'StaffInvite',
+  'Invite an existing staff account',
+  'People',
+  'hr',
+  'login verifiedThrough reference',
+  'Choose the staff login and an expiry within 30 days. Once independently approved, the invitation appears in My Employment for that login only. Share the link privately.',
+);
+form(
+  'Starter',
+  'Submit my employment details',
+  'Self service',
+  'self',
+  'inviteId legalName contact emergency residence previousEmployment documentReference bank lastFour pensionReference taxReference attestation',
+  'Enter the invitation ID from My Employment. Use protected document references only. Never enter full bank, identity or tax numbers. HR checks the details before opening a staff record.',
+);

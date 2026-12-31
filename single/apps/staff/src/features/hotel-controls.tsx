@@ -1,5 +1,5 @@
-import {LodgingReports} from './lodging-reports.js';
-import {reconcileOpening} from '../lib/opening'
+import { LodgingReports } from './lodging-reports.js';
+import { reconcileOpening } from '../lib/opening';
 import { turnover, workOptions } from '../lib/turnover.js';
 import { bankCheck } from '../lib/bank-check';
 import { ReasonField } from '@hotelqr/report-ui';
@@ -86,29 +86,99 @@ function Accounts({
   const f = d.finance!;
   const [bank, setBank] = useState('');
   const day = f.days[6];
-  const review:string[][]=[];
-  for(const x of day.outlets){
-   if(!['closed','No trading'].includes(x.status)||x.pending||x.variance||x.unmatched||x.issues)
-     review.push([x.name,x.status,x.pending+' open · '+x.unmatched+' unmatched · '+format(x.variance)+' till difference · '+x.issues+' issues','Outlet supervisor']);
+  const review: string[][] = [];
+  for (const x of day.outlets) {
+    if (
+      !['closed', 'No trading'].includes(x.status) ||
+      x.pending ||
+      x.variance ||
+      x.unmatched ||
+      x.issues
+    )
+      review.push([
+        x.name,
+        x.status,
+        x.pending +
+          ' open · ' +
+          x.unmatched +
+          ' unmatched · ' +
+          format(x.variance) +
+          ' till difference · ' +
+          x.issues +
+          ' issues',
+        'Outlet supervisor',
+      ]);
   }
-  if(!day.clear)review.push(['Day controls',day.day,'Resolve holds and verify each outlet','Finance']);
-  for(const x of f.management?.closingChecks??[])if(x.action!=='Balanced')review.push(['Ledger',x.check,x.action+' · '+x.difference,'Accountant']);
-  for(const x of f.management?.dispatch??[])if(x.status!=='delivered')review.push(['Webhooks · month to date',x.status,x.messages+' deliveries · '+x.attempts+' attempts','Integration support']);
-  for(const [k,v] of Object.entries(f.checks))if(v)review.push(['Postings',k,String(v),'Finance and inventory']);
-  for(const x of f.drift)review.push(['Closed period',x.event,'Recheck posting against signed snapshot','Accountant']);
-  for(const x of f.exceptions)review.push([outlet(x.outlet),x.number,format(x.total-Number(x.paid))+' difference','Shift supervisor']);
+  if (!day.clear)
+    review.push(['Day controls', day.day, 'Resolve holds and verify each outlet', 'Finance']);
+  for (const x of f.management?.closingChecks ?? [])
+    if (x.action !== 'Balanced')
+      review.push(['Ledger', x.check, x.action + ' · ' + x.difference, 'Accountant']);
+  for (const x of f.management?.dispatch ?? [])
+    if (x.status !== 'delivered')
+      review.push([
+        'Webhooks · month to date',
+        x.status,
+        x.messages + ' deliveries · ' + x.attempts + ' attempts',
+        'Integration support',
+      ]);
+  for (const [k, v] of Object.entries(f.checks))
+    if (v) review.push(['Postings', k, String(v), 'Finance and inventory']);
+  for (const x of f.drift)
+    review.push([
+      'Closed period',
+      x.event,
+      'Recheck posting against signed snapshot',
+      'Accountant',
+    ]);
+  for (const x of f.exceptions)
+    review.push([
+      outlet(x.outlet),
+      x.number,
+      format(x.total - Number(x.paid)) + ' difference',
+      'Shift supervisor',
+    ]);
   return (
     <>
       <section>
         <details>
-          <summary>Assigned discrepancies · {d.controls.filter(x=>x.kind==='CloseIssue'&&x.data.state==='Open').length} open</summary>
-          {table(['Day','Reference','Owner','Due','Status','Issue','Resolution'],d.controls.filter(x=>x.kind==='CloseIssue').map(({data:x})=>[x.day,x.reference,x.owner,x.deadline,x.state==='Open'&&x.deadline<d.today?'Overdue':x.state,x.evidence,x.resolution||'—']))}
-          <p>Use Assign reconciliation discrepancy to log a flag. Submit its resolution for independent approval before signing the affected day.</p>
+          <summary>
+            Assigned discrepancies ·{' '}
+            {d.controls.filter((x) => x.kind === 'CloseIssue' && x.data.state === 'Open').length}{' '}
+            open
+          </summary>
+          {table(
+            ['Day', 'Reference', 'Owner', 'Due', 'Status', 'Issue', 'Resolution'],
+            d.controls
+              .filter((x) => x.kind === 'CloseIssue')
+              .map(({ data: x }) => [
+                x.day,
+                x.reference,
+                x.owner,
+                x.deadline,
+                x.state === 'Open' && x.deadline < d.today ? 'Overdue' : x.state,
+                x.evidence,
+                x.resolution || '—',
+              ]),
+          )}
+          <p>
+            Use Assign reconciliation discrepancy to log a flag. Submit its resolution for
+            independent approval before signing the affected day.
+          </p>
         </details>
         <details>
-          <summary>Reconciliation follow-up · {d.day} · {review.length} flags</summary>
-          <p>Suggested reviewers for each exception. Check the source records before signing the day. Flags can refer to the same order.</p>
-          {table(['Area','Reference','Check','Suggested reviewer'],review,'No flags in the available controls.')}
+          <summary>
+            Reconciliation follow-up · {d.day} · {review.length} flags
+          </summary>
+          <p>
+            Suggested reviewers for each exception. Check the source records before signing the day.
+            Flags can refer to the same order.
+          </p>
+          {table(
+            ['Area', 'Reference', 'Check', 'Suggested reviewer'],
+            review,
+            'No flags in the available controls.',
+          )}
         </details>
         <details>
           <summary>Compare bank statement · {d.day}</summary>
@@ -134,7 +204,7 @@ function Accounts({
         </details>
         <details>
           <summary>Trial balance and financial position · {d.day}</summary>
-          {f.management?.rollForward&&<Opening key={d.day} ledger={f.management.rollForward}/>}
+          {f.management?.rollForward && <Opening key={d.day} ledger={f.management.rollForward} />}
           {table(
             ['Account', 'Class', 'Debit', 'Credit'],
             f.statement.map((x) => [
@@ -162,14 +232,32 @@ function Accounts({
             <h2>Management accounts · {d.day}</h2>
             {(
               [
-                ['Close checklist · daily movement, suspense and account classification', f.management.closingChecks ?? []],
-                ['Department profit · month to date versus previous month through same day', f.management.priorComparison ?? []],
-                ['Daily trial balance · debit positive, credit negative', f.management.rollForward ?? []],
-                ['Delivered dishes · daily line prices before order adjustments and recipe cost', f.management.recipeCoverage ?? []],
+                [
+                  'Close checklist · daily movement, suspense and account classification',
+                  f.management.closingChecks ?? [],
+                ],
+                [
+                  'Department profit · month to date versus previous month through same day',
+                  f.management.priorComparison ?? [],
+                ],
+                [
+                  'Daily trial balance · debit positive, credit negative',
+                  f.management.rollForward ?? [],
+                ],
+                [
+                  'Delivered dishes · daily line prices before order adjustments and recipe cost',
+                  f.management.recipeCoverage ?? [],
+                ],
                 ['Month to date by department', f.management.profit],
                 ['Payroll and departmental budgets', f.management.comparison ?? []],
-                ['Department movements · month to date · net changes', f.management.movements ?? []],
-                ['Webhook deliveries · created this month through report date', f.management.dispatch ?? []],
+                [
+                  'Department movements · month to date · net changes',
+                  f.management.movements ?? [],
+                ],
+                [
+                  'Webhook deliveries · created this month through report date',
+                  f.management.dispatch ?? [],
+                ],
                 ['Payroll ledger · last 12 months by posting location', f.management.payroll ?? []],
                 ['Month to date cash flow by counter-account', f.management.cashflow ?? []],
                 ['Prepaid expenses', f.management.prepayments ?? []],
@@ -412,7 +500,7 @@ export function HotelControls({
   const tabs = [
     ...new Set([
       ...(d.finance ? ['Accounts'] : []),
-      ...(d.reporting?.view||d.reporting?.register?['Reports']:[]),
+      ...(d.reporting?.view || d.reporting?.register ? ['Reports'] : []),
       ...Object.values(d.forms).map((x) => x.area),
       ...(d.work.length ? ['Reservations'] : []),
       'Reviews',
@@ -458,7 +546,7 @@ export function HotelControls({
   const waiting = d.queue.filter((t) => t.canDecide);
   const list = d.controls.filter((x) => x.kind === op);
   function input(name: string) {
-    const type = ['start', 'end', 'day','deadline'].includes(name)
+    const type = ['start', 'end', 'day', 'deadline'].includes(name)
       ? 'date'
       : ['arrival', 'departure'].includes(name)
         ? 'time'
@@ -532,8 +620,23 @@ export function HotelControls({
         </label>
       );
     }
-    if(name==='claimId')return <label key={name}>Unverified transfer<select required name={name} defaultValue=""><option value="">Select claim</option>{d.night?.audit?.pending.filter(q=>q.eligible&&!q.carried).map(q=><option key={q.id} value={q.id}>{q.reference} · {q.total} · {q.id.slice(-8)}</option>)}</select></label>;
-    if (name === 'fingerprint' && ['Night','NightPost'].includes(op))
+    if (name === 'claimId')
+      return (
+        <label key={name}>
+          Unverified transfer
+          <select required name={name} defaultValue="">
+            <option value="">Select claim</option>
+            {d.night?.audit?.pending
+              .filter((q) => q.eligible && !q.carried)
+              .map((q) => (
+                <option key={q.id} value={q.id}>
+                  {q.reference} · {q.total} · {q.id.slice(-8)}
+                </option>
+              ))}
+          </select>
+        </label>
+      );
+    if (name === 'fingerprint' && ['Night', 'NightPost'].includes(op))
       return <input key={name} type="hidden" name={name} value={d.night?.key ?? ''} />;
     if (name === 'day' && op === 'Attendance')
       return (
@@ -652,7 +755,9 @@ export function HotelControls({
           );
         })}
       </nav>
-      {active==='Reports'&&d.reporting&&<LodgingReports key={url+user} url={url} today={d.today} rights={d.reporting}/>}
+      {active === 'Reports' && d.reporting && (
+        <LodgingReports key={url + user} url={url} today={d.today} rights={d.reporting} />
+      )}
       {active === 'Accounts' && d.finance && (
         <>
           <label className="hc-date">
@@ -772,14 +877,58 @@ export function HotelControls({
                     ].map(format),
                   ],
                 )}
-                {d.night.audit && <>
-{table(['Room nights','Tax included in room totals','Company transfers','Applied advances','Open guest balances'],[[d.night.audit.charges,d.night.audit.tax,d.night.audit.company,d.night.audit.applied,d.night.audit.balance].map(n=>format(n))])}
-{d.night.audit.issues.map((x,i)=><p role="alert" key={i}>{x}</p>)}
-{d.night.audit.missing.map(x=><p key={x}>Room charge due · {x}</p>)}
-{d.night.audit.pending.map(q=><p key={q.id}>{q.reference} · {q.method} {q.total} · {q.overdue?'Overdue — escalate':q.carried?'Carried without credit':'Unverified'} {q.due}</p>)}
-</>}
-{d.night.signature&&<p style={{overflowWrap:'anywhere'}}>Signed {d.night.signature.at} · Approval {d.night.signature.ticket} · SHA-256 {d.night.signature.digest}</p>}
-{d.night.adjustments?.map(a=><p key={a.source}>Linked adjustment · {a.day} · {a.source} · {format(a.amount)}</p>)}
+                {d.night.audit && (
+                  <>
+                    {table(
+                      [
+                        'Room nights',
+                        'Tax included in room totals',
+                        'Company transfers',
+                        'Applied advances',
+                        'Open guest balances',
+                      ],
+                      [
+                        [
+                          d.night.audit.charges,
+                          d.night.audit.tax,
+                          d.night.audit.company,
+                          d.night.audit.applied,
+                          d.night.audit.balance,
+                        ].map((n) => format(n)),
+                      ],
+                    )}
+                    {d.night.audit.issues.map((x, i) => (
+                      <p role="alert" key={i}>
+                        {x}
+                      </p>
+                    ))}
+                    {d.night.audit.missing.map((x) => (
+                      <p key={x}>Room charge due · {x}</p>
+                    ))}
+                    {d.night.audit.pending.map((q) => (
+                      <p key={q.id}>
+                        {q.reference} · {q.method} {q.total} ·{' '}
+                        {q.overdue
+                          ? 'Overdue — escalate'
+                          : q.carried
+                            ? 'Carried without credit'
+                            : 'Unverified'}{' '}
+                        {q.due}
+                      </p>
+                    ))}
+                  </>
+                )}
+                {d.night.signature && (
+                  <p style={{ overflowWrap: 'anywhere' }}>
+                    Signed {d.night.signature.at} · Approval {d.night.signature.ticket} · SHA-256{' '}
+                    {d.night.signature.digest}
+                  </p>
+                )}
+                {d.night.adjustments?.map((a) => (
+                  <p key={a.source}>
+                    Linked adjustment · {a.day} · {a.source} · {format(a.amount)}
+                  </p>
+                ))}
                 {d.night.open.map((b) => (
                   <p key={b.reference}>Resolve arrival or departure · {b.reference}</p>
                 ))}
@@ -1296,14 +1445,65 @@ export function HotelControls({
   );
 }
 
-function Opening({ledger}:{ledger:Record<string,string>[]}){
- const [text,update]=useState('')
- const result=()=>{try{
- const rows=reconcileOpening(text,ledger)
- return <><p role="status">{rows.filter(x=>x.issue!=='Matched').length} exceptions · {rows.length} accounts</p><table><thead><tr><th>Account</th><th>Opening variance</th><th>Check</th></tr></thead><tbody>{rows.map(x=><tr key={x.account}><td>{x.account}</td><td>{x.variance}</td><td>{x.issue}</td></tr>)}</tbody></table></>
- }catch(e){return <p role="alert">{(e as Error).message}</p>}}
- return <details><summary>Import a trial balance for opening checks</summary><p>Use the previous signed close. CSV or tab-separated, one row per account. Enter zero on the unused side. This preview makes no postings.</p>
- <input aria-label="Opening balance file" type="file" accept=".csv,.tsv" onChange={async e=>{const f=e.currentTarget.files?.[0];update('');if(f&&f.size<=1000000)update(await f.text());else if(f)update('File too large')}}/>
- <textarea aria-label="Opening balance rows" value={text} onChange={e=>update(e.target.value)} placeholder={'Account,Debit,Credit\nBank,100,0\nEquity,0,100'}/>
- {text&&result()}</details>
+function Opening({ ledger }: { ledger: Record<string, string>[] }) {
+  const [text, update] = useState('');
+  const result = () => {
+    try {
+      const rows = reconcileOpening(text, ledger);
+      return (
+        <>
+          <p role="status">
+            {rows.filter((x) => x.issue !== 'Matched').length} exceptions · {rows.length} accounts
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <th>Account</th>
+                <th>Opening variance</th>
+                <th>Check</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((x) => (
+                <tr key={x.account}>
+                  <td>{x.account}</td>
+                  <td>{x.variance}</td>
+                  <td>{x.issue}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      );
+    } catch (e) {
+      return <p role="alert">{(e as Error).message}</p>;
+    }
+  };
+  return (
+    <details>
+      <summary>Import a trial balance for opening checks</summary>
+      <p>
+        Use the previous signed close. CSV or tab-separated, one row per account. Enter zero on the
+        unused side. This preview makes no postings.
+      </p>
+      <input
+        aria-label="Opening balance file"
+        type="file"
+        accept=".csv,.tsv"
+        onChange={async (e) => {
+          const f = e.currentTarget.files?.[0];
+          update('');
+          if (f && f.size <= 1000000) update(await f.text());
+          else if (f) update('File too large');
+        }}
+      />
+      <textarea
+        aria-label="Opening balance rows"
+        value={text}
+        onChange={(e) => update(e.target.value)}
+        placeholder={'Account,Debit,Credit\nBank,100,0\nEquity,0,100'}
+      />
+      {text && result()}
+    </details>
+  );
 }

@@ -1,7 +1,7 @@
-import {reviewRows} from './import-review'
-import {draftNumbers} from './commission-tools';
+import { reviewRows } from './import-review';
+import { draftNumbers } from './commission-tools';
 import { sheetDownload } from './spreadsheet';
-import { useState,useEffect,useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { unzipSync, strFromU8 } from 'fflate';
 type Fields = Record<string, string>;
 type Form = {
@@ -42,17 +42,28 @@ export async function workbook(file: File) {
     })
     .join('\n');
 }
-export function Batch({ form, post, reserved=[],linked=[] }: { linked?:string[];reserved?:string[]; form: Form; post: (rows: Fields[]) => Promise<void> }) {
+export function Batch({
+  form,
+  post,
+  reserved = [],
+  linked = [],
+}: {
+  linked?: string[];
+  reserved?: string[];
+  form: Form;
+  post: (rows: Fields[]) => Promise<void>;
+}) {
   const [value, set] = useState(''),
     [error, fail] = useState(''),
     [busy, wait] = useState(false);
-  const [prefix,setPrefix]=useState('EMP-'),[first,setFirst]=useState('0001')
+  const [prefix, setPrefix] = useState('EMP-'),
+    [first, setFirst] = useState('0001');
   const logins = form.fields.find((f) => f.key === 'login')?.choices ?? [];
   const [search, filter] = useState('');
   const keys = form.fields.map((f) => f.key);
   const lines = value.split(/\r?\n/).filter((s) => s.trim());
   if (lines[0] === keys.join('\t')) lines.shift();
-  const issues=reviewRows(form.fields,lines,reserved,linked)
+  const issues = reviewRows(form.fields, lines, reserved, linked);
   function link(line: string) {
     const a = line.split('\t'),
       index = keys.indexOf('login');
@@ -60,7 +71,7 @@ export function Batch({ form, post, reserved=[],linked=[] }: { linked?:string[];
       const matches = logins.filter(
         ([, n]) => n.trim().toLowerCase() === a[keys.indexOf('legalName')]?.trim().toLowerCase(),
       );
-      if (matches.length === 1) a[index] = matches[0][0];
+      if (matches.length === 1) a[index] = matches[0]![0];
     }
     return a.join('\t');
   }
@@ -164,10 +175,34 @@ export function Batch({ form, post, reserved=[],linked=[] }: { linked?:string[];
       {form.kind === 'Employee' && (
         <section>
           <h3>Link existing staff accounts</h3>
-          <label>Staff number prefix<input value={prefix} maxLength={10} onChange={e=>setPrefix(e.target.value)}/></label>
-          <label>Start at<input value={first} inputMode="numeric" onChange={e=>setFirst(e.target.value)}/></label>
-          <button type="button" disabled={busy||!lines.length} onClick={()=>{try{set(draftNumbers(lines,keys.indexOf('number'),prefix,first,reserved).join('\n'));fail('')}catch(e){fail((e as Error).message)}}}>Draft missing numbers</button>
-          <p>Existing numbers stay unchanged. Check the proposed numbers against your staff register before submitting for review.</p>
+          <label>
+            Staff number prefix
+            <input value={prefix} maxLength={10} onChange={(e) => setPrefix(e.target.value)} />
+          </label>
+          <label>
+            Start at
+            <input value={first} inputMode="numeric" onChange={(e) => setFirst(e.target.value)} />
+          </label>
+          <button
+            type="button"
+            disabled={busy || !lines.length}
+            onClick={() => {
+              try {
+                set(
+                  draftNumbers(lines, keys.indexOf('number'), prefix, first, reserved).join('\n'),
+                );
+                fail('');
+              } catch (e) {
+                fail((e as Error).message);
+              }
+            }}
+          >
+            Draft missing numbers
+          </button>
+          <p>
+            Existing numbers stay unchanged. Check the proposed numbers against your staff register
+            before submitting for review.
+          </p>
           <p>
             Select accounts to add rows, then complete the remaining fields below. Matching only
             fills empty logins with a unique name. Review every match before submitting. Roles stay
@@ -305,7 +340,27 @@ export function Batch({ form, post, reserved=[],linked=[] }: { linked?:string[];
         onChange={(e) => set(e.target.value)}
       />
       {error && <p role="alert">{error}</p>}
-      {!!lines.length&&<section aria-live="polite"><strong>{issues.length} checks to resolve · {lines.length} rows</strong>{!!issues.length&&<><button type="button" onClick={()=>sheetDownload('Corrections',issues,'xlsx')}>Download corrections</button><ol>{issues.slice(0,8).map((r,i)=><li key={i}>Row {r.row} · {r.field} · {r.problem}</li>)}</ol></>}</section>}
+      {!!lines.length && (
+        <section aria-live="polite">
+          <strong>
+            {issues.length} checks to resolve · {lines.length} rows
+          </strong>
+          {!!issues.length && (
+            <>
+              <button type="button" onClick={() => sheetDownload('Corrections', issues, 'xlsx')}>
+                Download corrections
+              </button>
+              <ol>
+                {issues.slice(0, 8).map((r, i) => (
+                  <li key={i}>
+                    Row {r.row} · {r.field} · {r.problem}
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+        </section>
+      )}
       <button type="button" disabled={!lines.length || busy || !!issues.length} onClick={submit}>
         Send {lines.length} for review
       </button>
@@ -325,43 +380,76 @@ export function Planner({
     const draft = state.draft.map((d) => ({ ...d }));
     const first = draft[a],
       second = draft[b];
-    const suffix = (d: Fields) => d.reference.slice(16, -6);
-    const move = (d: Fields, other: Fields) => ({
-      ...d,
-      employee: other.employee,
-      reference: d.reference.slice(0, 16) + suffix(other) + d.reference.slice(-6),
-    });
-    draft[a] = move(first, second);
-    draft[b] = move(second, first);
+    if (!first?.employee || !second?.employee || !first.reference || !second.reference) return;
+    const swapReference = (own: string, other: string) =>
+      own.slice(0, 16) + other.slice(16, -6) + own.slice(-6);
+    draft[a] = {
+      ...first,
+      employee: second.employee,
+      reference: swapReference(first.reference, second.reference),
+    };
+    draft[b] = {
+      ...second,
+      employee: first.employee,
+      reference: swapReference(second.reference, first.reference),
+    };
     set({ ...state, draft });
   }
   const [state, set] = useState<{ pin: string; qr: string; draft: Fields[] }>(),
     [error, fail] = useState(''),
     [busy, wait] = useState(false);
-  const [rotate,toggle]=useState(false),[remaining,count]=useState(0);
-  const issued=useRef(0),point=useRef(''),generation=useRef(0);
-  const request=useRef(call);request.current=call;
-  useEffect(()=>{
-    if(!state?.pin)return;
-    let active=true;
-    const id=setInterval(async()=>{
-      const left=Math.max(0,120-Math.ceil((Date.now()-issued.current)/1000));count(left);
-      if(left>15||(!rotate&&left))return;
+  const [rotate, toggle] = useState(false),
+    [remaining, count] = useState(0);
+  const issued = useRef(0),
+    point = useRef(''),
+    generation = useRef(0);
+  const request = useRef(call);
+  request.current = call;
+  useEffect(() => {
+    if (!state?.pin) return;
+    let active = true;
+    const id = setInterval(async () => {
+      const left = Math.max(0, 120 - Math.ceil((Date.now() - issued.current) / 1000));
+      count(left);
+      if (left > 15 || (!rotate && left)) return;
       clearInterval(id);
-      if(!rotate||document.hidden){set(undefined);toggle(false);return}
-      const token=generation.current;
-      const start=Date.now();
+      if (!rotate || document.hidden) {
+        set(undefined);
+        toggle(false);
+        return;
+      }
+      const token = generation.current;
+      const start = Date.now();
       set(undefined);
       wait(true);
-      try{
-        const data=await request.current('Station',{outlet:point.current});
-        if(token===generation.current){issued.current=start;count(120);set(data)}
-      }catch(e){fail((e as Error).message);toggle(false)}finally{wait(false)}
-    },1000);
-    const hide=()=>{if(document.hidden&&active){generation.current++;set(undefined);toggle(false)}};
-    document.addEventListener('visibilitychange',hide);
-    return ()=>{active=false;clearInterval(id);document.removeEventListener('visibilitychange',hide)};
-  },[state,rotate]);
+      try {
+        const data = await request.current('Station', { outlet: point.current });
+        if (token === generation.current) {
+          issued.current = start;
+          count(120);
+          set(data);
+        }
+      } catch (e) {
+        fail((e as Error).message);
+        toggle(false);
+      } finally {
+        wait(false);
+      }
+    }, 1000);
+    const hide = () => {
+      if (document.hidden && active) {
+        generation.current++;
+        set(undefined);
+        toggle(false);
+      }
+    };
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      active = false;
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', hide);
+    };
+  }, [state, rotate]);
   return (
     <details className="pp-batch">
       <summary>Generate a roster or display an attendance code</summary>
@@ -376,7 +464,10 @@ export function Planner({
           wait(true);
           fail('');
           try {
-            point.current=f.outlet;issued.current=Date.now();count(120);set(undefined);
+            point.current = f.outlet ?? '';
+            issued.current = Date.now();
+            count(120);
+            set(undefined);
             set(
               await call(((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement).value, f),
             );
@@ -386,7 +477,11 @@ export function Planner({
             wait(false);
           }
         }}
-        onChange={() => {generation.current++;set(undefined);toggle(false)}}
+        onChange={() => {
+          generation.current++;
+          set(undefined);
+          toggle(false);
+        }}
       >
         <label>
           Outlet
@@ -398,9 +493,22 @@ export function Planner({
         {state?.pin && (
           <figure>
             <img src={state.qr} alt="Attendance PIN" />
-            <figcaption>{state.pin} · {remaining}s remaining · {point.current}</figcaption>
-            <button type="button" onClick={()=>toggle(!rotate)}>{rotate?'Stop automatic renewal':'Renew every 105 seconds'}</button>
-            <button type="button" onClick={()=>{generation.current++;set(undefined);toggle(false)}}>Hide code</button>
+            <figcaption>
+              {state.pin} · {remaining}s remaining · {point.current}
+            </figcaption>
+            <button type="button" onClick={() => toggle(!rotate)}>
+              {rotate ? 'Stop automatic renewal' : 'Renew every 105 seconds'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                generation.current++;
+                set(undefined);
+                toggle(false);
+              }}
+            >
+              Hide code
+            </button>
             <p>Keep this tab visible. Hidden codes remain valid until replaced or expired.</p>
           </figure>
         )}

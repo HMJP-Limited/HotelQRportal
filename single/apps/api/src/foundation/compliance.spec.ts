@@ -38,12 +38,22 @@ it('flags a one kobo difference and rejects missing staff', () => {
   });
   expect(() => comparison(lines, '002,100,10,10,80')).toThrow();
 });
-import {filingReconciliation} from './compliance.js'
-it('keeps pension monetary balances separate from filing evidence',()=>{
-const runs=[{period:'2026-01',id:'r',liabilities:[{creditor:'Pension',due:'50.00',applied:'50.00',remaining:'0.00'}]}]
-expect(filingReconciliation([],runs,'2026-03-01')[0].action).toBe('Assign deadline')
-const rows=['Employee pension','Employer pension'].map((scheme,i)=>({id:String(i),kind:'Calendar',fields:{scheme,payPeriod:'2026-01',deadline:'2026-02-01'}}))
-const result=filingReconciliation(rows,runs,'2026-03-01')
-expect(result).toHaveLength(1)
-expect(result[0].action).toBe('Escalate overdue filing')
-})
+import { filingReconciliation } from './compliance.js';
+it('keeps pension monetary balances separate from filing evidence', () => {
+  const runs = [
+    {
+      period: '2026-01',
+      id: 'r',
+      liabilities: [{ creditor: 'Pension', due: '50.00', applied: '50.00', remaining: '0.00' }],
+    },
+  ];
+  expect(filingReconciliation([], runs, '2026-03-01')[0].action).toBe('Assign deadline');
+  const rows = ['Employee pension', 'Employer pension'].map((scheme, i) => ({
+    id: String(i),
+    kind: 'Calendar',
+    fields: { scheme, payPeriod: '2026-01', deadline: '2026-02-01' },
+  }));
+  const result = filingReconciliation(rows, runs, '2026-03-01');
+  expect(result).toHaveLength(1);
+  expect(result[0].action).toBe('Escalate overdue filing');
+});
