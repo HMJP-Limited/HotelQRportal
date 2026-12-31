@@ -1,0 +1,8 @@
+#!/usr/bin/python3 -I
+import json,sys,runpy,fcntl
+from pathlib import Path
+with open('/run/hotelqr-recovery.lock','w') as lock:
+    fcntl.flock(lock,fcntl.LOCK_EX)
+    r=json.load(sys.stdin)
+    verify=runpy.run_path(str(Path(__file__).with_name('verify-image.py')))['verify']
+    print(json.dumps(verify(r['restoredId'],r['offsite'],r['sha256'],'/etc/hotelqr-image-recovery/key','/etc/hotelqr-image-recovery/transport','/var/tmp',Path('/run/recovery/docker.sock'))))
