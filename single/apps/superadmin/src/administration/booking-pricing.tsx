@@ -1,3 +1,4 @@
+import {StayScenario} from './stay-scenario'
 import { useState, useEffect } from 'react';
 import { ownerApi } from '../api.js';
 import './booking-inventory.css';
@@ -458,6 +459,7 @@ export function BookingPricing({ property, discounts }: { property: string; disc
                 </button>
               </div>
               {price && <Breakdown price={price} />}
+              <StayScenario key={JSON.stringify([start,end,guests,t])} start={start} end={end} guests={guests} bands={t.bands} quote={async count=>(await ownerApi<{price:Price}>(path,{method:"POST",body:JSON.stringify({action:"preview",tariff:t,start,end,guests:count})})).price.total}/>
               {access.publish && (
                 <button
                   disabled={invalid || !price || !type || !code}
