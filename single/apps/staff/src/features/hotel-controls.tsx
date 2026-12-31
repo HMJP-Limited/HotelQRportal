@@ -86,9 +86,25 @@ function Accounts({
   const f = d.finance!;
   const [bank, setBank] = useState('');
   const day = f.days[6];
+  const review:string[][]=[];
+  for(const x of day.outlets){
+   if(!['closed','No trading'].includes(x.status)||x.pending||x.variance||x.unmatched||x.issues)
+     review.push([x.name,x.status,x.pending+' open · '+x.unmatched+' unmatched · '+format(x.variance)+' till difference · '+x.issues+' issues','Outlet supervisor']);
+  }
+  if(!day.clear)review.push(['Day controls',day.day,'Resolve holds and verify each outlet','Finance']);
+  for(const x of f.management?.closingChecks??[])if(x.action!=='Balanced')review.push(['Ledger',x.check,x.action+' · '+x.difference,'Accountant']);
+  for(const x of f.management?.dispatch??[])if(x.status!=='delivered')review.push(['Webhooks · month to date',x.status,x.messages+' deliveries · '+x.attempts+' attempts','Integration support']);
+  for(const [k,v] of Object.entries(f.checks))if(v)review.push(['Postings',k,String(v),'Finance and inventory']);
+  for(const x of f.drift)review.push(['Closed period',x.event,'Recheck posting against signed snapshot','Accountant']);
+  for(const x of f.exceptions)review.push([outlet(x.outlet),x.number,format(x.total-Number(x.paid))+' difference','Shift supervisor']);
   return (
     <>
       <section>
+        <details>
+          <summary>Reconciliation follow-up · {d.day} · {review.length} flags</summary>
+          <p>Suggested reviewers for each exception. Check the source records before signing the day. Flags can refer to the same order.</p>
+          {table(['Area','Reference','Check','Suggested reviewer'],review,'No flags in the available controls.')}
+        </details>
         <details>
           <summary>Compare bank statement · {d.day}</summary>
           <p>

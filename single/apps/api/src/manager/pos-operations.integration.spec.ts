@@ -268,6 +268,7 @@ it('routes mixed bills atomically and matches one payment with separate simulate
     expect(await register.read(cashier, own)).toMatchObject({
       bills: [],
       totals: { sales: 0 },
+      daily:{incoming:0,breakfast:0},
       splitFlows: [{ incoming: false, orders: 1, sales: 35000, due: 35000 }],
     });
     await db.$executeRaw`update split_sales set staff_id=${cashier.id} where order_id=${id} and destination=${source}`;
@@ -288,7 +289,8 @@ it('routes mixed bills atomically and matches one payment with separate simulate
       const start = new Date(Date.parse(today) - (days - 1) * 86400000).toISOString().slice(0, 10);
       const q = { ...own, start, end: today, variant: 'pending' as const };
       expect(await register.read(cashier, q)).toMatchObject({
-        splitFlows: [{ incoming: false, orders: 1, sales: 35000, executive: 0, due: 35000 }],
+        daily:{incoming:0,breakfast:0},
+      splitFlows: [{ incoming: false, orders: 1, sales: 35000, executive: 0, due: 35000 }],
         bills: [
           {
             number,
@@ -341,6 +343,7 @@ it('routes mixed bills atomically and matches one payment with separate simulate
     const race = await Promise.allSettled([claim(), claim()]);
     expect(race.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     expect(await register.read(barCash, { ...own, site: bar })).toMatchObject({
+      daily:{incoming:35000,breakfast:0},
       splitFlows: [{ incoming: true, outlet: 'Restaurant', orders: 1, sales: 35000, due: 35000 }],
     });
     expect((await personalOrders(db, barCash, propertyId, history)).orders[0]).toMatchObject({
@@ -432,6 +435,7 @@ it('routes mixed bills atomically and matches one payment with separate simulate
     expect(await stats(next)).toMatchObject({ total: 0, paid: 0 });
     expect(await register.read(cashier, own)).toMatchObject({
       bills: [{ number, due: 0 }],
+      daily:{incoming:0,breakfast:0},
       splitFlows: [{ incoming: false, orders: 1, sales: 35000, due: 0 }],
       receipts: [],
     });
