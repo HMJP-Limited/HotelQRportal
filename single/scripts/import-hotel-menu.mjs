@@ -155,7 +155,12 @@ try {
         const product = await tx.menuItem.create({
           data: { ...data, sourceData: { datasetId: source.dataset_id, ...row } },
         });
-        await syncProductOutlets(tx, product);
+        await syncProductOutlets(tx, product, { createMissing: true });
+        if (!product.isActive)
+          await tx.outletMenuItem.updateMany({
+            where: { menuItemId: product.id },
+            data: { isAvailable: false },
+          });
         const image = imageSources.find(
           (entry) => entry.sku === row.sku && entry.status === 'ready',
         );

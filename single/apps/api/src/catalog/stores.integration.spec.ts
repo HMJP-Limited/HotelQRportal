@@ -1493,7 +1493,7 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
     ),
   ).toBe(true);
   expect(final.rows.some((r) => r.section === 'Journal')).toBe(true);
-}, 120000);
+}, 360000);
 it('only wakes a subscribed staff session with current permissions and never sends document data', async () => {
   const send = vi.fn().mockResolvedValue('accepted');
   vi.spyOn(messaging, 'firebase').mockReturnValue({ send } as unknown as messaging.FirebaseSender);

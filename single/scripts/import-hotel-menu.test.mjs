@@ -70,7 +70,18 @@ test(
         'https://order.example.test',
       ]);
       assert.equal(applied.created, 143);
-      assert.equal(applied.imagesAdded, 0);
+      const manifest = JSON.parse(
+        await readFile(
+          new URL('../config/hotel/product-image-sources.json', import.meta.url),
+          'utf8',
+        ),
+      );
+      const ready = new Set(
+        manifest.images
+          .filter((i) => i.status === 'ready' && i.sku.startsWith('TDH-BLUE-'))
+          .map((i) => i.sku),
+      );
+      assert.equal(applied.imagesAdded, ready.size);
       const blue = await prisma.menuItem.findMany({
         where: { ...where, sku: { startsWith: 'TDH-BLUE-' } },
       });
@@ -88,7 +99,14 @@ test(
         assert.equal(product.reviewNote, row.review_note || null);
         assert.equal(product.isActive, false);
         assert.equal(product.costPriceMinor, null);
-        assert.equal(product.alcoholic, null);
+        assert.equal(product.alcoholic, row.alcoholic ?? null);
+        if (ready.has(row.sku))
+          assert(
+            product.imageUrl?.startsWith(
+              'https://order.example.test/api/v1/catalog/images/' + product.id + '/',
+            ),
+          );
+        else assert.equal(product.imageUrl, null);
         assert.equal(product.stockTracked, false);
         assert.equal(product.catalogManaged, true);
         assert.equal(product.catalogOutletId, null);
@@ -109,7 +127,7 @@ test(
         ),
       );
       assert.equal(await prisma.stockBalance.count({ where }), 0);
-      assert.equal(await prisma.productImage.count({ where }), 0);
+      assert.equal(await prisma.productImage.count({ where }), ready.size);
       assert.equal(
         await prisma.auditLog.count({ where: { ...where, action: 'catalog.menu.imported' } }),
         2,
