@@ -4173,3 +4173,266 @@ it('assigns reconciliation issues to active staff and independently approves evi
     'Closed',
   );
 });
+
+import { createHmac } from 'node:crypto';
+import { ChannelController } from './channel.controller.js';
+import { channel, receive, processEvent, type Event } from './channel.js';
+import { publish } from './channel-feed.js';
+async function partnerHotel() {
+  const h = await webHotel(),
+    { p, q, desk } = h;
+  const crypto = new PhoneEncryptionService(new ConfigService());
+  const ctl = new ChannelController(db, crypto);
+  const secret = uuid();
+  const settings = {
+    enabled: true,
+    partnerCode: 'TEST',
+    partnerHotel: 'LAB',
+    reviewOwner: desk.id,
+    channelMap: 'DOUBLE|BAR|DLX|FLEX|exclusive|21',
+    feedDays: 7,
+    refreshMinutes: 2,
+    maxAttempts: 2,
+  };
+  await db.$executeRaw`insert into channel_keys(property_id,envelope) values(${p},${crypto.encrypt(secret)})`;
+  await db.$executeRaw`insert into hotel_controls(property_id,id,kind,code,data,author) values(${p},${uuid()},'GuestPolicy','external-bookings',${JSON.stringify({ json: JSON.stringify(settings) })}::jsonb,${desk.id})`;
+  const first = {
+    action: 'create',
+    event: 'e1',
+    external: 'X1',
+    revision: 1,
+    guest: 'opaque1',
+    category: 'DOUBLE',
+    rate: 'BAR',
+    guests: 2,
+    currency: 'NGN',
+    arrival: q.start,
+    departure: q.end,
+    total: 4000000,
+  } as const;
+  const amend = {
+    ...first,
+    event: 'e2',
+    revision: 2,
+    action: 'amend',
+    departure: dayOffset(q.end, 1),
+    total: 6000000,
+  } as const;
+  const cancel = {
+    action: 'cancel',
+    event: 'e3',
+    revision: 3,
+    external: 'X1',
+    guest: 'opaque1',
+  } as const;
+  const send = (
+    data: unknown,
+    opts = { secret, stamp: Math.floor(Date.now() / 1000), hotel: 'LAB' },
+  ) => {
+    const body = { partner: 'TEST', hotel: opts.hotel, data },
+      rawBody = Buffer.from(JSON.stringify(body));
+    const signature = createHmac('sha256', opts.secret)
+      .update(p + '\n' + opts.stamp + '\n')
+      .update(rawBody)
+      .digest('hex');
+    return ctl.exchange(p, { body, rawBody } as never, String(opts.stamp), signature);
+  };
+  const nights = () =>
+    db.$queryRaw`select count(*)::int nights,count(distinct booking)::int claims from hotel_nights where property_id=${p}`;
+  const process = (e: Event) => db.$transaction((tx) => processEvent(tx, p, 'TEST/LAB', e.event));
+  return { ...h, secret, ctl, first, amend, cancel, send, nights, process };
+}
+it('F10 authenticates exact messages and persists a recoverable event before applying', async () => {
+  const { send, secret, p, first, nights, process } = await partnerHotel();
+  const good = { secret, stamp: Math.floor(Date.now() / 1000), hotel: 'LAB' };
+  for (const options of [
+    { ...good, secret: 'other' },
+    { ...good, hotel: 'other' },
+    { ...good, stamp: 1 },
+  ])
+    await expect(send(first, options)).rejects.toMatchObject({ status: 403 });
+  await expect(send({ ...first, currency: 'USD' })).rejects.toMatchObject({ status: 400 });
+  expect(await db.$queryRaw`select event from channel_inbox where property_id=${p}`).toEqual([]);
+  await db.$transaction(async (tx) => receive(await channel(tx, p), first));
+  expect(await nights()).toEqual([{ nights: 0, claims: 0 }]);
+  expect(await process(first)).toBe('Applied');
+  expect(await nights()).toEqual([{ nights: 2, claims: 1 }]);
+});
+it('F10 recovers a gap and applies one amendment and one cancellation under retries', async () => {
+  const { first, amend, cancel, send, nights, process } = await partnerHotel();
+  expect(await send(amend)).toMatchObject({ state: 'Waiting' });
+  await Promise.all([send(first), send(first)]);
+  expect(await process(amend)).toBe('Applied');
+  expect(await send({ ...first, event: 'late' })).toMatchObject({ state: 'Duplicate' });
+  expect(await nights()).toEqual([{ nights: 3, claims: 1 }]);
+  expect(await send({ ...amend, event: 'other', total: 10 })).toMatchObject({
+    state: 'Revision conflict',
+  });
+  expect(await send({ ...first, total: 15 })).toMatchObject({ state: 'Conflict' });
+  await Promise.all([send(cancel), send(cancel)]);
+  expect(await nights()).toEqual([{ nights: 0, claims: 0 }]);
+});
+it('F10 a competing walk-in, duplicate notices and a delayed revision leave only one claim', async () => {
+  const { p, room, desk, post, q, send, first, amend, nights } = await partnerHotel();
+  await send(amend);
+  const results = await Promise.allSettled([
+    send(first),
+    send(first),
+    post(desk, 'Hold', {
+      room,
+      plan: 'FLEX',
+      guests: '2',
+      reference: 'DESK',
+      minutes: '15',
+      start: q.start,
+      end: q.end,
+      bookingSource: 'Walk-in',
+      contactRef: 'DeskA',
+      termsRef: 'TermsA',
+    }),
+  ]);
+  expect(results[0].status).toBe('fulfilled');
+  expect(results[1].status).toBe('fulfilled');
+  expect(await nights()).toEqual([{ nights: 2, claims: 1 }]);
+  const [b] = await db.$queryRaw<
+    { source: string }[]
+  >`select source from hotel_bookings where property_id=${p}`;
+  expect(['Third party', 'Walk-in']).toContain(b.source);
+  if (b.source === 'Walk-in')
+    expect(results[0]).toMatchObject({ value: { state: 'No capacity or price mismatch' } });
+});
+it('F10 guest, quote and local changes do not displace the accepted claim', async () => {
+  const { p, send, first, amend, nights } = await partnerHotel();
+  await send(first);
+  expect(await send({ ...amend, guest: 'another' })).toMatchObject({ state: 'Guest mismatch' });
+  expect(await send({ ...amend, event: 'bad', total: 1 })).toMatchObject({
+    state: 'No capacity or price mismatch',
+  });
+  await db.$executeRaw`update hotel_bookings set revision=revision+1 where property_id=${p}`;
+  expect(await send({ ...amend, event: 'changed' })).toMatchObject({
+    state: 'Local reservation changed',
+  });
+  expect(await nights()).toEqual([{ nights: 2, claims: 1 }]);
+});
+it('F10 publishes only committed inventory, acknowledges one version and bounds retries', async () => {
+  const { p, send, first } = await partnerHotel();
+  const refresh = () => db.$transaction((tx) => publish(tx, p));
+  const pull = () => send({ action: 'pull' });
+  await expect(
+    db.$transaction(async (tx) => {
+      await publish(tx, p);
+      throw Error('rollback');
+    }),
+  ).rejects.toThrow('rollback');
+  expect(await pull()).toEqual({ stop: true });
+  await refresh();
+  const response = await pull();
+  expect(response).toMatchObject({
+    snapshot: {
+      rows: expect.arrayContaining([expect.objectContaining({ available: 1, nightly: 2000000 })]),
+    },
+  });
+  const sequence = (response as { sequence: string }).sequence;
+  expect(await send({ action: 'ack', sequence })).toEqual({ acknowledged: sequence });
+  await send(first);
+  await db.$executeRaw`update channel_feed set created=now()-interval '5 minutes' where property_id=${p}`;
+  await refresh();
+  await expect(send({ action: 'ack', sequence })).rejects.toThrow();
+  expect(await pull()).toMatchObject({
+    snapshot: {
+      rows: expect.arrayContaining([
+        expect.objectContaining({ date: first.arrival, available: 0 }),
+      ]),
+    },
+  });
+  for (let i = 0; i < 2; i++) {
+    await db.$executeRaw`update channel_feed set due=now() where property_id=${p}`;
+    const v = await pull();
+    if (i === 1) expect(v).toEqual({ stop: true });
+  }
+  expect(await db.$queryRaw`select reason from channel_issues where property_id=${p}`).toHaveLength(
+    1,
+  );
+});
+it('F10 reconciles by service date and category without posting orphaned funds', async () => {
+  const { p, send, first, desk } = await partnerHotel();
+  const report = {
+    action: 'compare',
+    date: first.arrival,
+    category: 'DOUBLE',
+    rate: 'BAR',
+    nightly: 2000000,
+    available: 1,
+    bookings: [],
+    payments: [],
+  };
+  expect(await send(report)).toEqual({ differences: 0 });
+  await send(first);
+  const unmatched = { ...report, payments: [{ reference: 'P1', external: 'orphan', kobo: 15000 }] };
+  for (let i = 0; i < 2; i++) expect(await send(unmatched)).toEqual({ differences: 3 });
+  expect(await db.$queryRaw`select owner_id from channel_issues where property_id=${p}`).toEqual(
+    Array(3).fill({ owner_id: desk.id }),
+  );
+  expect(await db.$queryRaw`select id from folio_entries where property_id=${p}`).toEqual([]);
+});
+
+it('F10 channel configuration restricts key rotation and records independent exception actions', async () => {
+  const { ReceptionWorkspaceController } = await import('../admin/reception-workspace.js');
+  const { owner, p, desk, worker } = await fixture();
+  const crypto = new PhoneEncryptionService(new ConfigService());
+  const controller = new ReceptionWorkspaceController(
+    db,
+    { verifyStepUp: (s: string) => s === 'fresh' } as never,
+    crypto,
+  );
+  const rotate = { action: 'rotate', version: 0, reason: 'Approval A' } as const;
+  expect(() => controller.channelReview(owner, p, rotate)).toThrow(/Forbidden|Verify/);
+  await expect(controller.channelReview(desk, p, rotate, 'fresh')).rejects.toMatchObject({
+    status: 403,
+  });
+  const settings = await controller.registrationPolicy(owner, p, 'external-bookings');
+  expect(settings.value.enabled).toBe(false);
+  await controller.registerPolicy(
+    owner,
+    p,
+    'external-bookings',
+    {
+      revision: 0,
+      value: { ...settings.value, partnerCode: 'TEST', partnerHotel: 'LAB' },
+      reason: 'Policy-A',
+    },
+    'fresh',
+  );
+  const key = await controller.channelReview(owner, p, rotate, 'fresh');
+  expect(key.secret?.length).toBeGreaterThan(32);
+  await expect(controller.channelReview(owner, p, rotate, 'fresh')).rejects.toThrow();
+  const [stored] = await db.$queryRaw<
+    { envelope: string }[]
+  >`select envelope from channel_keys where property_id=${p}`;
+  expect(crypto.decrypt(stored.envelope)).toBe(key.secret);
+  expect(
+    JSON.stringify(await controller.registrationPolicy(owner, p, 'external-bookings')),
+  ).not.toContain(key.secret);
+  const id = uuid();
+  await db.$executeRaw`insert into channel_issues(property_id,provider,id,reason,subject,owner_id) values(${p},'TEST/LAB',${id},'Unmatched payment','QA',${desk.id})`;
+  await controller.channelReview(
+    owner,
+    p,
+    { action: 'assign', reason: 'Duty transfer', owner: worker.id, id },
+    'fresh',
+  );
+  await controller.channelReview(owner, p, { action: 'close', reason: 'Checked QA', id }, 'fresh');
+  expect(
+    await db.$queryRaw`select owner_id,resolution from channel_issues where property_id=${p}`,
+  ).toEqual([{ owner_id: worker.id, resolution: 'Checked QA' }]);
+  expect(await db.auditLog.count({ where: { propertyId: p, targetType: 'ChannelReview' } })).toBe(
+    3,
+  );
+});
+it('F10 a paused writer never accepts a new allocation or exposes inventory', async () => {
+  const { p, first, send, nights } = await partnerHotel();
+  await db.$executeRaw`update pilot_writers set mode='paused' where property_id=${p}`;
+  expect(await send(first)).toMatchObject({ state: 'Writer paused' });
+  expect(await send({ action: 'pull' })).toEqual({ stop: true });
+  expect(await nights()).toEqual([{ claims: 0, nights: 0 }]);
+});

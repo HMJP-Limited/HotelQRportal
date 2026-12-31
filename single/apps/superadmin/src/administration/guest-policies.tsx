@@ -3,6 +3,13 @@ import { guestPages, extras, guestLabels, type GuestPage } from '@hotelqr/contra
 import { ownerApi } from '../api.js';
 import './booking-inventory.css';
 const labels: Record<string, string> = {
+  partnerCode: 'Partner identifier',
+  partnerHotel: 'External property identifier',
+  channelMap: 'Room and rate mappings',
+  reviewOwner: 'Exception reviewer',
+  refreshMinutes: 'Inventory refresh and maximum age in minutes (1–60)',
+  feedDays: 'Published nights starting today (1–31)',
+  maxAttempts: 'Maximum delivery attempts per snapshot (1–8)',
   publicPlans: 'Approved public rate codes, separated by commas',
   publicRooms: 'Verified room numbers, separated by commas',
   webMinutes: 'Payment hold in minutes (5–60)',
@@ -114,6 +121,35 @@ type Profile = {
   services: string[];
 };
 type Policy = {
+  channel?: {
+    keyVersion: number;
+    staff: { id: string; name: string }[];
+    feeds: {
+      seq: string;
+      provider: string;
+      state: string;
+      attempts: number;
+      created: string;
+      acknowledged: string | null;
+    }[];
+    events: {
+      provider: string;
+      event: string;
+      external: string;
+      revision: number;
+      state: string;
+      reference: string | null;
+    }[];
+    issues: {
+      id: string;
+      provider: string;
+      reason: string;
+      subject: string;
+      owner: string;
+      opened: string;
+    }[];
+  };
+
   web?: {
     reference: string;
     gateway: string;
@@ -149,6 +185,40 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
       live = false;
     };
   }, [path]);
+  const [assignee, assign] = useState('');
+  const [oneTime, reveal] = useState('');
+  async function review(action: 'rotate' | 'assign' | 'close', id?: string) {
+    if (!data?.channel || busy) return;
+    if (reason.trim().length < 4) {
+      say('Enter an approval or reconciliation reference first.');
+      return;
+    }
+    wait(true);
+    reveal('');
+    try {
+      const result = await ownerApi<{ secret?: string }>(
+        '/api/v1/admin/channel-review/' + propertySegment,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            action,
+            id,
+            reason,
+            version: data.channel.keyVersion,
+            owner: action === 'assign' ? assignee : undefined,
+          }),
+        },
+      );
+      reveal(result.secret || '');
+      set(await ownerApi<Policy>(path));
+      note('');
+      say('Recorded. Review the current policy before any further edits.');
+    } catch (e) {
+      say(e instanceof Error ? e.message : 'Check your rights and try again.');
+    } finally {
+      wait(false);
+    }
+  }
   if (!data) return <p>{message || 'Loading rules…'}</p>;
   const change = (k: string, v: Policy['value'][string]) =>
     set({ ...data, value: { ...data.value, [k]: v } });
@@ -156,6 +226,94 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
   return (
     <section className="booking-register">
       <h2>{guestPages[page]}</h2>
+      {page === 'external-bookings' && data.channel && (
+        <>
+          <p>
+            Save the partner identifiers with sales disabled. Generate a signing key and share it
+            through a secure channel. Enable only after partner acceptance, inventory approval and
+            reconciliation.
+          </p>
+          <p>
+            Partner endpoint ·{' '}
+            <code style={{ overflowWrap: 'anywhere' }}>/api/v1/channels/{propertySegment}</code>
+          </p>
+          <p>
+            One mapping per line. Use external category | external rate | local category | local
+            rate | inclusive or exclusive | comma-separated room numbers. Example{' '}
+            <code style={{ overflowWrap: 'anywhere' }}>DOUBLE|BAR|DLX|FLEX|exclusive|21,22</code>
+          </p>
+          <p>
+            The partner must stop selling when the snapshot expires. Issue closure never changes
+            money or room claims. Review actions reload saved settings.
+          </p>
+          <label>
+            Approval or reconciliation reference
+            <input value={reason} onChange={(e) => note(e.target.value)} />
+          </label>
+          <button
+            type="button"
+            disabled={busy || Boolean(data.value.enabled)}
+            onClick={() => review('rotate')}
+          >
+            Replace signing key · current version {data.channel.keyVersion}
+          </button>
+          {oneTime && (
+            <section>
+              <p>Save this key securely now. It cannot be retrieved later.</p>
+              <code style={{ overflowWrap: 'anywhere' }}>{oneTime}</code>
+              <button type="button" onClick={() => reveal('')}>
+                Hide key
+              </button>
+            </section>
+          )}
+          <h3>Open exceptions</h3>
+          {!data.channel.issues.length && <p>No open exceptions.</p>}
+          <label>
+            Reassign to
+            <select value={assignee} onChange={(e) => assign(e.target.value)}>
+              <option value="">Select reviewer</option>
+              {data.channel.staff.map((x, i) => (
+                <option key={i} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {data.channel.issues.map((x) => (
+            <article key={x.id}>
+              <strong>{x.reason}</strong>
+              <p>
+                {x.provider} · {x.subject} · {x.opened} ·{' '}
+                {data.channel?.staff.find((s) => s.id === x.owner)?.name || 'Reassign reviewer'}
+              </p>
+              <button
+                type="button"
+                disabled={busy || !assignee}
+                onClick={() => review('assign', x.id)}
+              >
+                Reassign
+              </button>
+              <button type="button" disabled={busy} onClick={() => review('close', x.id)}>
+                Record reconciliation
+              </button>
+            </article>
+          ))}
+          <h3>Recent inventory deliveries</h3>
+          {data.channel.feeds.map((f) => (
+            <p key={f.seq}>
+              {f.provider} · {f.seq} · {f.state} · {f.attempts} attempts · {f.created} ·{' '}
+              {f.acknowledged || 'Awaiting confirmation'}
+            </p>
+          ))}
+          <h3>Recent booking events</h3>
+          {data.channel.events.map((e) => (
+            <p key={e.provider + '/' + e.event}>
+              {e.provider} · {e.event} · {e.external} · Revision {e.revision} · {e.state} ·{' '}
+              {e.reference || 'Unlinked'}
+            </p>
+          ))}
+        </>
+      )}
       {page === 'direct-booking' && (
         <>
           <p>
@@ -387,6 +545,7 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
       <form
         onSubmit={async (e) => {
           e.preventDefault();
+          reveal('');
           wait(true);
           try {
             const value = { ...data.value };
@@ -589,14 +748,24 @@ export function GuestPolicies({ property, page }: { property: string; page: Gues
                 ? 'Permit marked copies with identity verification'
                 : labels[k]}
               {['idTypes', 'recipients', 'checklist'].includes(k) ? ' · separate with commas' : ''}
-              {[
-                'publicPlans',
-                'publicRooms',
-                'privacyText',
-                'cancellationText',
-                'mappings',
-                'drawers',
-              ].includes(k) ? (
+              {k === 'reviewOwner' && data.channel ? (
+                <select value={String(v)} onChange={(e) => change(k, e.target.value)}>
+                  <option value="">Select reviewer</option>
+                  {data.channel.staff.map((x, i) => (
+                    <option key={i} value={x.id}>
+                      {x.name}
+                    </option>
+                  ))}
+                </select>
+              ) : [
+                  'channelMap',
+                  'publicPlans',
+                  'publicRooms',
+                  'privacyText',
+                  'cancellationText',
+                  'mappings',
+                  'drawers',
+                ].includes(k) ? (
                 <textarea rows={8} value={String(v)} onChange={(e) => change(k, e.target.value)} />
               ) : typeof v === 'boolean' ? (
                 <input type="checkbox" checked={v} onChange={(e) => change(k, e.target.checked)} />

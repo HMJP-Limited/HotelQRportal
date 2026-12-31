@@ -24,7 +24,10 @@ export type Booking = {
   financePending: boolean;
 };
 
-export async function bookings(c: Ctx) {
+export async function bookings(
+  c: Pick<Ctx, 'tx' | 'p'> & { access: Pick<Ctx['access'], 'front'> },
+  only?: string,
+) {
   // Historical bookings keep their original price and state. Read old party and
   // owner evidence without rewriting rows or firing reservation webhooks.
   return c.tx.$queryRaw<Booking[]>`
@@ -47,7 +50,7 @@ export async function bookings(c: Ctx) {
     left join desk_current_segments s on s.id=b.id and s."roomId"=b.room
     left join hotel_evidence e on e.property_id=b.property_id and e.id=b.id and e.operation='Hold'
     left join users u on u.id=coalesce(b.responsible,e.actor)
-    where b.property_id=${c.p} order by b.arrival desc,b.reference`;
+    where b.property_id=${c.p} and (${only ?? ''}='' or b.id=${only ?? ''}) order by b.arrival desc,b.reference`;
 }
 
 async function claim(
@@ -123,7 +126,7 @@ export function checkRevision(b: Booking, v: Data) {
 }
 
 export async function changeBooking(c: Ctx, k: string, v: Data, b: Booking) {
-  const { tx, p, who } = c;
+  const { tx, p } = c;
   checkRevision(b, v);
   const convert = k === 'Convert';
   const enquiry = b.state === 'Enquiry';
@@ -181,20 +184,13 @@ export async function changeBooking(c: Ctx, k: string, v: Data, b: Booking) {
     !allocate || !price.requiresApproval || price.approval,
     'Request a reviewed enquiry for a restricted rate.',
   );
-  const state = convert ? 'Held' : b.state;
-  // All three writes share the command transaction. Any failed replacement,
-  // including a partial claim, rolls back to the prior room, dates and balance.
-  current(
-    await tx.$executeRaw`update hotel_bookings set room=${room},plan=${plan},arrival=${start}::date,
-      departure=${end}::date,party_size=${guests},nightly=${price.lines[0].total},price_snapshot=${JSON.stringify(price)}::jsonb,state=${state},responsible=${who},
-      revision=revision+1,expires=case when ${convert} then statement_timestamp()+${Number(v.minutes || 0)}*interval '1 minute' else expires end
-      where property_id=${p} and id=${b.id} and revision=${b.revision} and state=${b.state}
-      and (state<>'Held' or expires>statement_timestamp())`,
+  const state = await replaceClaim(
+    c,
+    b,
+    { room, plan, start, end, guests, price },
+    convert,
+    Number(v.minutes || 0),
   );
-  if (allocate) {
-    await tx.$executeRaw`delete from hotel_nights where property_id=${p} and booking=${b.id}`;
-    await claim(c, b.id, room, start, end);
-  }
   return {
     booking: b.id,
     before: b.state,
@@ -213,7 +209,39 @@ export async function changeBooking(c: Ctx, k: string, v: Data, b: Booking) {
   };
 }
 
-export async function releaseBooking(c: Ctx, k: string, v: Data, b: Booking) {
+// The caller holds the property and room locks and has rechecked the quote.
+export async function replaceClaim(
+  c: Pick<Ctx, 'tx' | 'p'> & { who: string | null },
+  b: Booking,
+  next: { room: string; plan: string; start: string; end: string; guests: number; price: Price },
+  convert = false,
+  minutes = 0,
+) {
+  const { tx, p, who } = c;
+  const { room, plan, start, end, guests, price } = next;
+  const allocate = b.state !== 'Enquiry' || convert;
+  const state = convert ? 'Held' : b.state;
+  // All three writes share the command transaction. Any failed replacement,
+  // including a partial claim, rolls back to the prior room, dates and balance.
+  current(
+    await tx.$executeRaw`update hotel_bookings set room=${room},plan=${plan},arrival=${start}::date,
+      departure=${end}::date,party_size=${guests},nightly=${price.lines[0].total},price_snapshot=${JSON.stringify(price)}::jsonb,state=${state},responsible=${who},
+      revision=revision+1,expires=case when ${convert} then statement_timestamp()+${minutes}*interval '1 minute' else expires end
+      where property_id=${p} and id=${b.id} and revision=${b.revision} and state=${b.state}
+      and (state<>'Held' or expires>statement_timestamp())`,
+  );
+  if (allocate) {
+    await tx.$executeRaw`delete from hotel_nights where property_id=${p} and booking=${b.id}`;
+    await claim(c, b.id, room, start, end);
+  }
+  return state;
+}
+export async function releaseBooking(
+  c: Pick<Ctx, 'p' | 'tx' | 'today'> & { who: string | null },
+  k: string,
+  v: Data,
+  b: Booking,
+) {
   const { tx, p } = c;
   checkRevision(b, v);
   const missed = k === 'NoShow';

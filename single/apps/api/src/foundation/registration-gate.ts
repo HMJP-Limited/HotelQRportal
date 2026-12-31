@@ -40,6 +40,16 @@ export const drawerPairs = (s: string) =>
     .filter((x) => x.trim())
     .map((x) => x.split('|').map((y) => y.trim()));
 export const defaults = {
+  'external-bookings': {
+    enabled: false,
+    partnerCode: '',
+    partnerHotel: '',
+    channelMap: '',
+    reviewOwner: '',
+    refreshMinutes: 5,
+    feedDays: 14,
+    maxAttempts: 3,
+  },
   'direct-booking': {
     enabled: false,
     publicPlans: '',
@@ -152,6 +162,16 @@ export const defaults = {
 };
 const nairaLimit = z.number().int().min(0).max(21474836);
 export const policies = {
+  'external-bookings': z.strictObject({
+    enabled: z.boolean(),
+    partnerCode: z.string().max(40),
+    partnerHotel: z.string().max(64),
+    channelMap: z.string().max(6000),
+    reviewOwner: z.string().max(80),
+    refreshMinutes: z.number().int().min(1).max(60),
+    feedDays: z.number().int().min(1).max(31),
+    maxAttempts: z.number().int().min(1).max(8),
+  }),
   'direct-booking': z
     .strictObject({
       enabled: z.boolean(),

@@ -1,3 +1,4 @@
+import { channelAction } from '../foundation/channel.js';
 import { executive } from '../auth/business-policy.js';
 import { auditExport } from '../foundation/export-audit.js';
 import { exportContinuity } from '../foundation/pilot-continuity.js';
@@ -14,7 +15,7 @@ import type { GuestPage } from '@hotelqr/contracts';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import { deskEvent, policyInput, policy, exchange } from './reception-continuity.js';
 import { compareOffers, compareQuery, roomBoard } from './reception-board.js';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import {
   Controller,
   UseGuards,
@@ -399,6 +400,63 @@ export class ReceptionWorkspaceController {
         }
       }
       return registerConfig(await context(tx, p, user), page, input);
+    });
+  }
+  @Post('admin/channel-review/:propertyId')
+  @Header('Cache-Control', 'private, no-store')
+  channelReview(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(channelAction)) q: z.infer<typeof channelAction>,
+    @Headers('x-step-up-token') step?: string,
+  ) {
+    this.verifyRegister(step, user.id);
+    return this.db.$transaction(async (tx) => {
+      await lock(tx, p);
+      permit((await access(tx, user)).get(p)?.configure);
+      const c = await context(tx, p, user);
+      let secret: string | undefined;
+      if (q.action === 'rotate') {
+        const policy = rule(c, 'external-bookings');
+        requireThat(
+          !policy.enabled && policy.partnerCode && policy.partnerHotel,
+          'Save the identifiers with sales disabled first.',
+        );
+        const [old] = await tx.$queryRaw<
+          { version: number }[]
+        >`select version from channel_keys where property_id=${p}`;
+        current((old?.version ?? 0) === q.version);
+        secret = randomBytes(32).toString('base64url');
+        await tx.$executeRaw`insert into channel_keys(property_id,envelope) values(${p},${this.encryption.encrypt(secret)}) on conflict(property_id) do update set envelope=excluded.envelope,rotated=now(),version=channel_keys.version+1`;
+      } else {
+        requireThat(q.id, 'Select an exception.');
+        if (q.action === 'close') {
+          current(
+            await tx.$executeRaw`update channel_issues set closed=now(),resolution=${q.reason},reviewer=${user.id} where property_id=${p} and id=${q.id} and closed is null`,
+          );
+        } else {
+          requireThat(
+            q.owner && c.staff.some((s) => !s.outlet && s.id === q.owner),
+            'Select an active reviewer.',
+          );
+          current(
+            await tx.$executeRaw`update channel_issues set owner_id=${q.owner} where property_id=${p} and id=${q.id} and closed is null`,
+          );
+        }
+      }
+      await tx.auditLog.create({
+        data: {
+          propertyId: p,
+          actorType: 'staff',
+          actorId: user.id,
+          targetType: 'ChannelReview',
+          targetId: q.id ?? p,
+          action: 'channel.' + q.action,
+          reason: q.reason,
+          after: { owner: q.owner ?? null },
+        },
+      });
+      return { secret };
     });
   }
   @Post('admin/direct-contact/:propertyId')

@@ -1,3 +1,4 @@
+import { ChannelController } from '../foundation/channel.controller.js';
 import { DirectController } from '../foundation/direct.controller.js';
 import { NightScheduler } from '../foundation/night-scheduler.js';
 import { ClockBridge } from '../foundation/time-bridge.js';
@@ -31,6 +32,7 @@ import { ConfigService } from '@nestjs/config';
     ClockBridge,
     FoundationController,
     DirectController,
+    ChannelController,
     DeskController,
     BackupSettingsController,
     ResourcesController,

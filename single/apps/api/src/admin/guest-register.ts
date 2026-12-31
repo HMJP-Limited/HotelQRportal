@@ -1,3 +1,4 @@
+import { dashboard, validateChannel } from '../foundation/channel.js';
 import { continuity, switchWriter } from '../foundation/pilot-continuity.js';
 import { configureCalendar } from '../foundation/lodging-date.js';
 import { supplyRows } from '../foundation/registration-gate.js';
@@ -113,6 +114,7 @@ export async function registerConfig(c: Ctx, page: GuestPage, x?: z.infer<typeof
     return {
       revision,
       value: rule(c, page),
+      ...(page === 'external-bookings' ? { channel: await dashboard(c) } : {}),
       ...(page === 'direct-booking'
         ? {
             web: await tx.$queryRaw`
@@ -136,6 +138,18 @@ export async function registerConfig(c: Ctx, page: GuestPage, x?: z.infer<typeof
   current(x.revision === revision);
   const result = policies[page].safeParse(x.value);
   requireThat(result.success, 'Check the approved rules, required values and effective date.');
+  if (page === 'external-bookings') {
+    const q = policies[page].parse(result.data),
+      prev = rule(c, page);
+    if (q.partnerCode !== prev.partnerCode || q.partnerHotel !== prev.partnerHotel) {
+      requireThat(
+        !q.enabled && !prev.enabled,
+        'Disable sales before changing the partner. Save the new identifiers before rotating the key.',
+      );
+      await tx.$executeRaw`delete from channel_keys where property_id=${p}`;
+    }
+    await validateChannel(c, q);
+  }
   if (page === 'direct-booking') {
     const q = policies[page].parse(result.data);
     if (q.enabled) {
