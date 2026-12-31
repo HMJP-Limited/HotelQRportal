@@ -1,3 +1,4 @@
+import {authority} from '../auth/business-policy.js'
 import { accountOrders } from './account-orders.js';
 import { accountDashboard } from './account-dashboard.js';
 import { expenseGuard } from '../foundation/expenses.js';
@@ -339,7 +340,7 @@ export class FinanceService {
     if (input.decision === 'void') return this.voidExpense(existing, input.reason, actor);
     if (existing.status !== 'submitted')
       throw new ConflictException('Only submitted expenses can be decided');
-    if (input.decision === 'approve' && existing.createdBy === actor.id) {
+    if (input.decision === 'approve' && existing.createdBy === actor.id&&!authority(actor,existing.propertyId)) {
       throw new ForbiddenException('The expense creator cannot approve the same expense');
     }
     if (input.decision === 'approve') await this.validateCashExpense(existing);

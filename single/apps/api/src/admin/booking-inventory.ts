@@ -1,3 +1,4 @@
+import {executive} from '../auth/business-policy.js'
 import { createHash, randomUUID } from 'node:crypto';
 import {
   Controller,
@@ -136,6 +137,7 @@ type Restriction = {
 
 async function rights(tx: Tx, p: string, user: StaffUserData) {
   permit(!user.lockedStation);
+  if(executive(user,p))return {view:true,edit:true,verify:true,activate:true,block:true}
   if (user.roles.some((r) => r.propertyId === p && r.role === 'group_admin' && !r.outletId)) {
     await assertGrantOwner(tx, user, p);
     return { view: true, edit: true, verify: true, activate: true, block: true };

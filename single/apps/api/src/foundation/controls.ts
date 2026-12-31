@@ -1,3 +1,4 @@
+import {evidence as authorizeReview} from '../auth/business-policy.js'
 import { step } from './night-review.js';
 import { calendar, prepareNight, lockNight, finishNight, nightRight } from './lodging-date.js';
 import { drawerForms, drawerCommand } from './drawers.js';
@@ -45,7 +46,8 @@ async function tickets(c: Ctx, id?: string) {
     Ticket[]
   >`select id,kind,author,data,note,state,endorser,policy,due::text,due<now() overdue,reviewer,decision from hotel_requests where property_id=${c.p} and (${id ?? ''}='' or id=${id ?? ''}) order by (state in ('Pending','Endorsed')) desc, due desc`;
 }
-function canDecide(c: Ctx, t: Ticket) {
+function canDecide(c: Ctx, t: Ticket,display=false) {
+ if(['Pending','Endorsed'].includes(t.state)&& (c.access.owner||((c.authorization||(display&&c.approvalConfigured))&&qualified(c,c.who,t.kind))))return true
   if (
     !['Pending', 'Endorsed'].includes(t.state) ||
     [t.author, t.endorser].includes(c.who) ||
@@ -175,9 +177,15 @@ export async function command(c: Ctx, request: Input) {
         ? 'Rejected'
         : k === 'Withdraw'
           ? 'Withdrawn'
-          : t.policy.two === 'yes' && !t.endorser
+          : !c.authorization && t.policy.two === 'yes' && !t.endorser
             ? 'Endorsed'
             : 'Approved';
+    if(k!=='Withdraw'&&[t.author,t.endorser].includes(who)){
+      await authorizeReview(tx,p,who,'hotel_requests',t.id,c.authorization)
+      if(k==='Approve'&&t.kind==='Night'&&t.author===who&&rule(c,'business-date').enabled){
+       for(const dest of ['lodging_reports','lodging_runs'])await authorizeReview(tx,p,who,dest,t.id,c.authorization)
+      }
+    }
     if (k === 'Approve') {
       if (t.kind === 'Departure') {
         await checkoutRight(tx, p, t.author);
@@ -271,7 +279,7 @@ export async function command(c: Ctx, request: Input) {
           .map((s) => s.id),
       );
       requireThat(
-        eligible.size >= (two ? 2 : 1),
+        c.authorization || eligible.size >= (two ? 2 : 1),
         'Assign enough independent eligible reviewers before submitting',
       );
       const snapshot =
@@ -283,7 +291,7 @@ export async function command(c: Ctx, request: Input) {
           'This closing snapshot is already certified',
         );
         requireThat(
-          c.staff.some(
+          c.authorization || c.staff.some(
             (s) => s.role === 'accountant' && !s.outlet && (s.id === who || eligible.has(s.id)),
           ),
           'Assign a property accountant as submitter or independent reviewer',
@@ -353,7 +361,7 @@ export async function read(c: Ctx, date?: string) {
     .filter((t) => canSee(c, t.kind))
     .map((t) => ({
       ...t,
-      canDecide: canDecide(c, t),
+      canDecide: canDecide(c, t,true),
       canWithdraw: t.author === who && ['Pending', 'Endorsed'].includes(t.state),
     }));
   const work = rooms && rights.queue ? await roomWork(c) : [];

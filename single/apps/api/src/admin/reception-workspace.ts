@@ -1,3 +1,4 @@
+import {executive} from '../auth/business-policy.js'
 import { auditExport } from '../foundation/export-audit.js';
 import { exportContinuity } from '../foundation/pilot-continuity.js';
 import { checkoutDocuments, checkoutInput } from './checkout-documents.js';
@@ -79,7 +80,7 @@ const calendarSchema = z.strictObject({
 const calendarChoice = choice.omit({ layout: true }).extend({ calendar: calendarSchema });
 type Choice = z.infer<typeof calendarChoice> | z.infer<typeof choice> | z.infer<typeof deadlines>;
 async function access(tx: Tx, user: StaffUserData) {
-  permit(user.familyId && !user.lockedStation && !user.roles.some((r) => r.role === 'director'));
+  permit(user.familyId && !user.lockedStation && (!user.roles.some((r) => r.role === 'director')||user.roles.some(r=>executive(user,r.propertyId))));
   const assignments = await tx.roleAssignment.findMany({
     where: {
       userId: user.id,
@@ -110,7 +111,7 @@ async function access(tx: Tx, user: StaffUserData) {
     if (!user.roles.some((r) => !r.outletId && r.propertyId === p && r.role === a.role)) continue;
     const tasks = grants.filter((g) => !g.outletId && g.propertyId === p).flatMap((g) => g.tasks);
     const last = rights.get(p);
-    const admin = ['group_admin', 'property_admin'].includes(a.role);
+    const admin = ['group_admin', 'property_admin'].includes(a.role)||executive(user,p);
     const manage = !!last?.manage || admin || a.role === 'front_desk';
     rights.set(p, {
       property: a.property,
@@ -121,7 +122,7 @@ async function access(tx: Tx, user: StaffUserData) {
       view: manage || tasks.includes('reception.view'),
       guestAccess: !!last?.guestAccess || admin || tasks.includes('reception.guests'),
       configure:
-        !!last?.configure || a.role === 'group_admin' || tasks.includes('workspace.configure'),
+        !!last?.configure || executive(user,p)||a.role === 'group_admin' || tasks.includes('workspace.configure'),
     });
   }
   return rights;

@@ -1,3 +1,4 @@
+import {executive,authority,evidence} from '../auth/business-policy.js'
 import { randomUUID } from 'node:crypto';
 import {
   Controller,
@@ -75,10 +76,10 @@ async function rights(tx: Tx, p: string, user: StaffUserData) {
         select: { id: true },
       })),
   );
-  const owner = user.roles.some(
+  const owner = executive(user,p)||user.roles.some(
     (r) => r.propertyId === p && r.role === 'group_admin' && !r.outletId,
   );
-  if (owner) await assertGrantOwner(tx, user, p);
+  if (owner&&!executive(user,p)) await assertGrantOwner(tx, user, p);
   const grants = (await myTasks(tx, user))
     .filter((g) => g.propertyId === p && !g.outletId)
     .flatMap((g) => g.tasks);
@@ -243,7 +244,7 @@ export async function pricingAction(tx: Tx, p: string, user: StaffUserData, inpu
     return { id: key };
   }
   requireThat(review, 'Review no longer pending.');
-  permit(access.approve && review.requester !== user.id);
+  permit(access.approve); if(review.requester===user.id)await evidence(tx,p,user.id,'booking_concessions',review.id,authority(user,p))
   if (input.action === 'Approve') {
     permit(!review.proposal.exception || access.exception);
     current(plan?.revision === review.proposal.price.revision);

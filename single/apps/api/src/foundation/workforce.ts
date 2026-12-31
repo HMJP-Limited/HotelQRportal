@@ -90,6 +90,7 @@ import { randomInt } from 'node:crypto';
 import QRCode from 'qrcode';
 import { propose } from './rota.js';
 import { directory, personnelPDF, cardSheet, letterPDF as staffLetterPDF } from './personnel.js';
+import {executive,authority,configured,evidence} from '../auth/business-policy.js'
 import { comparison, mapping, providerFile, obligations } from './compliance.js';
 import { csv } from './annual.js';
 import { pensionDraft, filingPack, annualStatement, register, schedule } from './annual.js';
@@ -301,8 +302,10 @@ export async function workforce(
   }));
   const rows = all.filter((x) => x.decision === 'Approved');
   const grant=(d:string)=>ops.specialist(rows,mine.filter(m=>!m.outlet).map(m=>m.assignment),d,hotel.today)
-  const review = grant('review') && !pay,
-    treasury = grant('treasury') && !pay && !review;
+  const independent=authority(user,p), showOwn=!input&&await configured(tx,p,['People','Payroll'])
+  const fullAccess=owner && executive(user,p)
+  const review = fullAccess || (grant('review') && !pay),
+    treasury = fullAccess || (grant('treasury') && !pay && !review);
   const profileKey = (gateway: string) =>
     rows.find((x) => x.kind === 'Merchant' && x.fields.gateway === gateway)?.fields.vault ??
     'primary';
@@ -421,6 +424,7 @@ export async function workforce(
   const teamScope = (v: Data) => hr || team.some((x) => x.id === v.employee);
   const canSee = (r: RecordRow) => {
     const k = r.kind;
+    if(fullAccess)return true;
     if (k === 'PayInquiry') return review && desk;
     if (k === 'FilingStage' || k === 'FilingLayout') return pay || review;
     if(k==='OpeningTrial')return pay||review;
@@ -480,7 +484,9 @@ export async function workforce(
     return rights[forms[k].duty] || (!!scoped[k] && grant(scoped[k]));
   };
   const canReview = (r: RecordRow) => {
-    if (r.author === who || r.decision || !canSee(r)) return false;
+    if(r.decision||!canSee(r))return false
+    if(fullAccess&&!(r.kind==='Grant'&&mine.some(a=>a.assignment===r.fields.assignment)))return true
+    if (r.author === who && !independent&&!showOwn) return false;
     if (r.kind === 'TeamPool' && me && r.lines?.some((l) => l.employee === me.id)) return false;
     const v = r.fields;
     if (
@@ -2835,6 +2841,7 @@ export async function workforce(
   const target = all.find((x) => x.id === input.fields.id);
   if (deciding) {
     permit(target && canReview(target));
+    if(target.author===who)await evidence(tx,p,who,'workforce_records',target.id,independent)
     if (input.kind === 'Decline') {
       if (target.kind === 'FilingImage' || target.kind === 'Document' || target.kind === 'Guide')
         await tx.$executeRaw`delete from workforce_scans where property_id=${p} and record_id=${target.id}`;

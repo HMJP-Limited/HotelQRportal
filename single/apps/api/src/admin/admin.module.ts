@@ -1,3 +1,4 @@
+import { BusinessApprovalsController } from '../auth/business-approvals.controller.js';
 import { PaymentModule } from '../payment/payment.module.js';
 import { ReceptionWorkspaceController } from './reception-workspace.js';
 import { BookingPricingController } from './booking-pricing.js';
@@ -52,6 +53,7 @@ import { ProductWorkspaceService } from '../catalog/product-workspace.service.js
     AdminController,
     CatalogController,
     StocktakingController,
+    BusinessApprovalsController,
     StoreController,
     ProductImageController,
     BrandController,

@@ -9,7 +9,7 @@ export function directorBusiness(route: string, method: string) {
     /^\/api\/v1\/staff\/hotel-controls(?:\/:propertyId(?:\/(?:people|daily|statements|lodging-reports|inventory-onboarding|availability|quotation)(?:\/.*)?)?)?$/.test(
       route,
     ) ||
-    /^\/api\/v1\/(?:reports|orders|staff\/(?:stocktaking|outlets|hotel-operations|assisted-orders|orders|pos-summary|pos-operations|sku|reception|reservations|bookings|housekeeping|shifts|shift-plans|sales-retirement|people|breakfast|transactions|shift-balances)|admin\/(?:finance|menu-items|outlets|booking-inventory|reservations|rooms|bookings|properties\/:id\/(?:pos-days|checkout-methods|service-charges)))(?:\/|$)/.test(
+    /^\/api\/v1\/(?:reports|orders|staff\/(?:properties\/:propertyId\/my-shifts|business-approvals|stocktaking|desks|promotions|service-requests|departments|sales-archive|sales-ranking|balance-ranking|order-discounts|outlets|hotel-operations|assisted-orders|orders|pos-summary|pos-operations|sku|reception|reservations|bookings|housekeeping|shifts|shift-plans|sales-retirement|people|breakfast|transactions|shift-balances)|admin\/(?:finance|reception-[a-z-]+|booking-pricing|room-stays|categories|menu-categories|outlet-menu|tables|qr|menu-items|outlets|booking-inventory|reservations|rooms|bookings|properties\/:(?:id|propertyId)\/(?:shift-plan|shift-duty|pos-days|checkout-methods|service-charges|rooms|tables|menu-items|menu-categories|outlets|loyalty|promotions|receipt-printing|print-management|hotel-information|brand)))(?:\/|$)/.test(
       route,
     ) ||
     (method === 'GET' &&

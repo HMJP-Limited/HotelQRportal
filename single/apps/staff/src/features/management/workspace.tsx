@@ -124,7 +124,7 @@ export function ManagementWorkspace({
   const user = currentUser();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const administrative =
-    user?.roles.filter((r) => !r.outletId && ['property_admin', 'group_admin'].includes(r.role)) ??
+    user?.roles.filter((r) => !r.outletId && ['property_admin', 'group_admin','director'].includes(r.role)) ??
     [];
   const properties = useQuery({
     queryKey: ['properties', 'workspace', user?.id, path, user?.grants],

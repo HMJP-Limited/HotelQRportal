@@ -1,3 +1,5 @@
+import { fifoAt, valueFifo } from './fifo.js';
+import { isDeepStrictEqual } from 'node:util';
 import {
   BadRequestException,
   Body,
@@ -84,6 +86,7 @@ const count = z.object({
   evidence: note,
 });
 const draft = z.object({
+  valuation: z.enum(['Weighted average', 'FIFO']).default('Weighted average'),
   title: short,
   type: z.enum([
     'Annual',
@@ -170,6 +173,9 @@ type Line = {
   unit: string;
   cost: number;
   method: string;
+  fifo?: ReturnType<typeof valueFifo>;
+  opening?: number;
+  purchase?: number;
   barcode: string;
   count?: Entry;
   recount?: Entry;
@@ -337,6 +343,7 @@ async function run(tx: Tx, p: string, a: StaffUserData, b?: Cmd) {
       if (d.state === 'Counting')
         for (const l of d.lines) {
           delete l.book;
+          delete l.fifo;
           delete l.adjustment;
           delete l.closing;
           Object.assign(l, { needsRecount: Boolean(l.count?.delta && !l.recount) });
@@ -583,6 +590,27 @@ async function run(tx: Tx, p: string, a: StaffUserData, b?: Cmd) {
   }
   const { document: doc, body: d, version } = required(existing);
   const inventory = ['Annual', 'Count', 'Assets'].includes(d.process);
+  const fifo =
+    d.valuation === 'FIFO' && ['Submit', 'Sign', 'Override'].includes(b.action)
+      ? await fifoAt(
+          tx,
+          p,
+          d.lines.filter((l) => !l.asset).map((l) => l.item),
+          inventory ? new Date(d.cutoff) : new Date(),
+        )
+      : null;
+  const calculateFifo = async (l: Line, book: number) => {
+    const layers = fifo?.get(l.key) ?? [];
+    const explicit = l.opening ?? l.purchase;
+    return valueFifo(
+      layers,
+      book,
+      required(l.adjustment),
+      explicit,
+      l.purchase ?? l.opening ?? (l.method === 'Catalogue' ? l.cost : undefined),
+      inventory,
+    );
+  };
   const counting = d.state === 'Counting',
     review = d.state === 'Review';
   const officer = !d.officers.length || d.officers.includes(a.id) || manage;
@@ -619,6 +647,8 @@ async function run(tx: Tx, p: string, a: StaffUserData, b?: Cmd) {
     check(unique(changes.map((i) => i.key)), 'Repeated cost line');
     for (const change of changes) {
       const l = required(d.lines.find((i) => i.key === change.key && !i.asset));
+      if (b.method === 'Opening') l.opening = change.cost;
+      else l.purchase = change.cost;
       l.cost = change.cost;
       check(l.cost > 0, 'Enter a positive amount');
       l.method = required(b.method);
@@ -712,6 +742,14 @@ async function run(tx: Tx, p: string, a: StaffUserData, b?: Cmd) {
           l.closing = l.book + l.adjustment;
           check(l.closing >= 0, 'Negative cutoff quantity. Check movements and recount.');
         }
+        if (fifo && !l.asset) {
+          const result = await calculateFifo(l, l.book ?? (await expected(tx, p, l, now())));
+          l.fifo = result;
+          value += result.amount;
+          variance += result.variance;
+          if (result.missing) missing = true;
+          continue;
+        }
         const cost = l.net ?? l.cost;
         if (!l.cost && ((l.closing ?? 0) || l.adjustment)) missing = true;
         value += Math.round((l.closing ?? Math.abs(l.adjustment)) * cost);
@@ -797,8 +835,15 @@ async function run(tx: Tx, p: string, a: StaffUserData, b?: Cmd) {
           (await expected(tx, p, l, d.cutoff)) === l.book,
           'Cutoff changed. Return for review.',
         );
+      if (fifo) {
+        const current = await calculateFifo(l, l.book ?? (await expected(tx, p, l, now())));
+        check(
+          isDeepStrictEqual(current, l.fifo),
+          'FIFO receipts changed. Return for review before signing.',
+        );
+      }
       if (!amount) continue;
-      await tx.$queryRaw`select set_config('hotelqr.unit_price',${l.cost ? String(l.cost) : ''},true)`;
+      await tx.$queryRaw`select set_config('hotelqr.unit_price',${l.fifo && amount > 0 ? String(l.fifo.changed[0]?.cost ?? 0) : l.cost ? String(l.cost) : ''},true)`;
       const kind =
         (
           {
@@ -849,6 +894,64 @@ async function run(tx: Tx, p: string, a: StaffUserData, b?: Cmd) {
 @UseGuards(JwtAuthGuard)
 export class StocktakingController {
   constructor(private readonly db: PrismaClient) {}
+  @Get('fifo')
+  @Header('Cache-Control', 'no-store')
+  async valuation(@Param('property', ParseUUIDPipe) p: string, @CurrentUser() a: StaffUserData) {
+    permit(
+      !a.lockedStation &&
+        !a.mcpGrantId &&
+        a.familyId &&
+        a.roles.some((r) => r.propertyId === p && !r.outletId),
+    );
+    return this.db.$transaction(
+      async (tx) => {
+        permit(
+          await tx.roleAssignment.count({
+            where: {
+              propertyId: p,
+              userId: a.id,
+              outletId: null,
+              user: { status: 'active' },
+              OR: [
+                { role: 'director', scope: 'property' },
+                {
+                  role: { in: ['accountant', 'property_admin', 'group_admin'] },
+                  OR: [{ scope: null }, { scope: { not: 'unassigned' } }],
+                },
+              ],
+            },
+          }),
+        );
+        const [blocked] = await tx.$queryRaw<
+          { location: string }[]
+        >`select document as location from (select distinct on(document) document,body from hotel_count_history where property_id=${p} and kind='Session' order by document,version desc) d where body->>'state'='Counting' and body->>'process' in ('Count','Annual') union all select location from store_sessions where property_id=${p} and closed_at is null limit 1`;
+        check(!blocked, 'Complete the blind count before viewing live FIFO quantities.');
+        const [at] = await tx.$queryRaw<{ stamp: Date }[]>`select now() as stamp`;
+        const data = await tx.$queryRaw<
+          {
+            key: string;
+            item: string;
+            location: string;
+            sku: string;
+            name: string;
+            units: number;
+          }[]
+        >`select b.id as key,b."menuItemId" as item,b."locationKey" as location,i.sku,i."baseNameI18n"->>'en' as name,b."onHand" as units from stock_balances b join menu_items i on i.id=b."menuItemId" and i."propertyId"=b."propertyId" where b."propertyId"=${p} and b."onHand">0 and (i."baseNameI18n"->>'en')!~* '(^Shisha$|[0-9] Shot\\))' order by b."locationKey",i.sku`;
+        const layers = await fifoAt(
+          tx,
+          p,
+          data.map((r) => r.item),
+          at.stamp,
+        );
+        const lines = data.map((r) => ({
+          ...r,
+          ...valueFifo(layers.get(r.key) ?? [], r.units, 0, undefined, undefined, true),
+        }));
+        return { at: at.stamp, lines };
+      },
+      { isolationLevel: 'RepeatableRead', timeout: 30000 },
+    );
+  }
   @Post('transactions')
   editTransactions(
     @Param('property', ParseUUIDPipe) p: string,

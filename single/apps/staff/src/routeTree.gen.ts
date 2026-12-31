@@ -19,6 +19,7 @@ import { Route as AuditRouteImport } from './routes/audit'
 import { Route as BalanceRankingRouteImport } from './routes/balance-ranking'
 import { Route as BreakfastRouteImport } from './routes/breakfast'
 import { Route as BreakfastReceiptsRouteImport } from './routes/breakfast-receipts'
+import { Route as BusinessApprovalsRouteImport } from './routes/business-approvals'
 import { Route as CatalogRouteImport } from './routes/catalog'
 import { Route as CredentialsRouteImport } from './routes/credentials'
 import { Route as DutyStockRouteImport } from './routes/duty-stock'
@@ -158,6 +159,11 @@ const BreakfastRoute = BreakfastRouteImport.update({
 const BreakfastReceiptsRoute = BreakfastReceiptsRouteImport.update({
   id: '/breakfast-receipts',
   path: '/breakfast-receipts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BusinessApprovalsRoute = BusinessApprovalsRouteImport.update({
+  id: '/business-approvals',
+  path: '/business-approvals',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CatalogRoute = CatalogRouteImport.update({
@@ -629,6 +635,7 @@ export interface FileRoutesByFullPath {
   '/balance-ranking': typeof BalanceRankingRoute
   '/breakfast': typeof BreakfastRoute
   '/breakfast-receipts': typeof BreakfastReceiptsRoute
+  '/business-approvals': typeof BusinessApprovalsRoute
   '/catalog': typeof CatalogRoute
   '/credentials': typeof CredentialsRoute
   '/duty-stock': typeof DutyStockRoute
@@ -731,6 +738,7 @@ export interface FileRoutesByTo {
   '/balance-ranking': typeof BalanceRankingRoute
   '/breakfast': typeof BreakfastRoute
   '/breakfast-receipts': typeof BreakfastReceiptsRoute
+  '/business-approvals': typeof BusinessApprovalsRoute
   '/catalog': typeof CatalogRoute
   '/credentials': typeof CredentialsRoute
   '/duty-stock': typeof DutyStockRoute
@@ -834,6 +842,7 @@ export interface FileRoutesById {
   '/balance-ranking': typeof BalanceRankingRoute
   '/breakfast': typeof BreakfastRoute
   '/breakfast-receipts': typeof BreakfastReceiptsRoute
+  '/business-approvals': typeof BusinessApprovalsRoute
   '/catalog': typeof CatalogRoute
   '/credentials': typeof CredentialsRoute
   '/duty-stock': typeof DutyStockRoute
@@ -938,6 +947,7 @@ export interface FileRouteTypes {
     | '/balance-ranking'
     | '/breakfast'
     | '/breakfast-receipts'
+    | '/business-approvals'
     | '/catalog'
     | '/credentials'
     | '/duty-stock'
@@ -1040,6 +1050,7 @@ export interface FileRouteTypes {
     | '/balance-ranking'
     | '/breakfast'
     | '/breakfast-receipts'
+    | '/business-approvals'
     | '/catalog'
     | '/credentials'
     | '/duty-stock'
@@ -1142,6 +1153,7 @@ export interface FileRouteTypes {
     | '/balance-ranking'
     | '/breakfast'
     | '/breakfast-receipts'
+    | '/business-approvals'
     | '/catalog'
     | '/credentials'
     | '/duty-stock'
@@ -1245,6 +1257,7 @@ export interface RootRouteChildren {
   BalanceRankingRoute: typeof BalanceRankingRoute
   BreakfastRoute: typeof BreakfastRoute
   BreakfastReceiptsRoute: typeof BreakfastReceiptsRoute
+  BusinessApprovalsRoute: typeof BusinessApprovalsRoute
   CatalogRoute: typeof CatalogRoute
   CredentialsRoute: typeof CredentialsRoute
   DutyStockRoute: typeof DutyStockRoute
@@ -1405,6 +1418,13 @@ declare module '@tanstack/react-router' {
       path: '/breakfast-receipts'
       fullPath: '/breakfast-receipts'
       preLoaderRoute: typeof BreakfastReceiptsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/business-approvals': {
+      id: '/business-approvals'
+      path: '/business-approvals'
+      fullPath: '/business-approvals'
+      preLoaderRoute: typeof BusinessApprovalsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/catalog': {
@@ -2065,6 +2085,7 @@ const rootRouteChildren: RootRouteChildren = {
   BalanceRankingRoute: BalanceRankingRoute,
   BreakfastRoute: BreakfastRoute,
   BreakfastReceiptsRoute: BreakfastReceiptsRoute,
+  BusinessApprovalsRoute: BusinessApprovalsRoute,
   CatalogRoute: CatalogRoute,
   CredentialsRoute: CredentialsRoute,
   DutyStockRoute: DutyStockRoute,

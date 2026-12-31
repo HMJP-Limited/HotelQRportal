@@ -1,3 +1,4 @@
+import {authority,configured} from '../auth/business-policy.js'
 import { BadRequestException, ForbiddenException, ConflictException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -129,6 +130,8 @@ export async function context(tx: Tx, p: string, user: StaffUserData) {
     drawerGrants,
     nightGrants: repairs.filter((g) => g.task.startsWith('night.')),
     who: user.id,
+    authorization: authority(user,p),
+    approvalConfigured: await configured(tx,p,['Hotel operations','Reception','Finance']),
     access,
     controls,
     ...hotel,

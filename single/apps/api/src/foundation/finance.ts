@@ -420,10 +420,10 @@ export async function finance(c: Ctx, k: string, v: Data, id: string) {
     >`select author from hotel_requests where property_id=${p} and id=${id} and kind='CertifyMonth'`;
     requireThat(
       request &&
-        request.author !== c.who &&
+        (c.authorization || (request.author !== c.who &&
         c.staff.some(
           (s) => s.role === 'accountant' && !s.outlet && [request.author, c.who].includes(s.id),
-        ),
+        ))),
       'An assigned property accountant must submit or approve independently',
     );
     const state = await overview(c, day);

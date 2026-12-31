@@ -76,7 +76,9 @@ type Asset = {
   cost: number;
   template: string;
 };
+type Lot = { source: string; at: string; units: number; cost: number | null };
 type Line = {
+  fifo?: { amount: number; variance: number; missing: boolean; layers: Lot[]; changed: Lot[] };
   key: string;
   sku: string;
   name: string;
@@ -102,6 +104,7 @@ type RecordRow = {
   body: {
     title: string;
     type: string;
+    valuation?: string;
     process: string;
     state: string;
     locations: string[];
@@ -369,6 +372,7 @@ function Board({ p, uid }: { p: string; uid: string }) {
   const actions = [
     'Dashboard',
     ...(x.setup ? ['Register', 'New record'] : []),
+    ...(x.finance ? ['FIFO valuation'] : []),
     'History',
     'Approvals',
     'Audit',
@@ -610,6 +614,7 @@ function Board({ p, uid }: { p: string; uid: string }) {
             </section>
           </>
         )}
+        {tab === 'FIFO valuation' && x.finance && <FifoReport path={path} name={name} />}
         {tab === 'History' && (
           <section>
             <h2>All records</h2>
@@ -843,6 +848,7 @@ function Board({ p, uid }: { p: string; uid: string }) {
                   draft: {
                     type,
                     title: v('title'),
+                    valuation: v('valuation') || 'Weighted average',
                     locations: movement || type === 'Single' ? [loc] : many('sites'),
                     officers: many('officers'),
                     instructions:
@@ -869,6 +875,15 @@ function Board({ p, uid }: { p: string; uid: string }) {
                 </select>
               </label>
               {field('Title', 'title')}
+              {type !== 'Assets' && (
+                <label>
+                  Valuation
+                  <select name="valuation">
+                    <option>Weighted average</option>
+                    <option>FIFO</option>
+                  </select>
+                </label>
+              )}
               {type === 'Annual'
                 ? field(
                     'Year ending 31 Dec · 23:59 WAT',
@@ -1114,8 +1129,8 @@ function Board({ p, uid }: { p: string; uid: string }) {
                 {d.destination && ' → ' + name(d.destination)} · {time(d.cutoff)} WAT
               </p>
               <p>
-                {d.units && d.lines[0]?.name} {d.instructions} {d.room && ' · Room ' + d.room}{' '}
-                {d.reference} {d.units && d.units + ' units'}
+                {d.valuation} · {d.units && d.lines[0]?.name} {d.instructions}{' '}
+                {d.room && ' · Room ' + d.room} {d.reference} {d.units && d.units + ' units'}
               </p>
               {d.prior && <p>Correction to {d.prior}</p>}
               {d.state === 'Counting' && !d.units && (
@@ -1126,7 +1141,8 @@ function Board({ p, uid }: { p: string; uid: string }) {
                   {x.finance && (
                     <details>
                       <summary>
-                        Finance · unit costs ({d.lines.filter((l) => !l.cost).length} missing)
+                        Finance · unit costs (
+                        {d.lines.filter((l) => (l.fifo ? l.fifo.missing : !l.cost)).length} missing)
                       </summary>
                       <form
                         onSubmit={(e) => {
@@ -1525,8 +1541,8 @@ function Certificate({
         l.book,
         l.adjustment,
         l.closing,
-        (l.net ?? l.cost) / 100,
-        Math.round((l.net ?? l.cost) * (l.closing ?? d.units ?? 0)) / 100,
+        l.fifo ? 'FIFO' : (l.net ?? l.cost) / 100,
+        (l.fifo?.amount ?? Math.round((l.net ?? l.cost) * (l.closing ?? d.units ?? 0))) / 100,
         e?.damaged,
         e?.expired,
         e?.comment,
@@ -1540,6 +1556,49 @@ function Certificate({
     <>
       <nav>
         <button onClick={() => exportRows(d.title, rows)}>Excel</button>
+        {d.valuation === 'FIFO' && (
+          <button
+            onClick={() =>
+              exportRows(d.title + ' FIFO', [
+                [
+                  'Location',
+                  'SKU',
+                  'Item',
+                  'Basis',
+                  'Receipt',
+                  'Time WAT',
+                  'Units',
+                  'Cost NGN',
+                  'Amount NGN',
+                ],
+                ...d.lines.flatMap((l) =>
+                  [
+                    ...(l.fifo?.layers ?? []).map((t) => ({
+                      t,
+                      kind: d.units ? 'Movement' : 'Closing',
+                    })),
+                    ...(!d.units ? (l.fifo?.changed ?? []) : []).map((t) => ({
+                      t,
+                      kind: 'Variance',
+                    })),
+                  ].map(({ t, kind }) => [
+                    name(l.location),
+                    l.sku,
+                    l.name,
+                    kind,
+                    t.source,
+                    t.at ? time(t.at) : '',
+                    String(t.units),
+                    t.cost ? String(t.cost / 100) : 'Missing',
+                    t.cost ? String((t.units * t.cost) / 100) : '',
+                  ]),
+                ),
+              ])
+            }
+          >
+            FIFO receipt layers
+          </button>
+        )}
         <button onClick={() => exportRows(d.title, rows, true)}>CSV</button>
         <button
           onClick={() =>
@@ -1572,6 +1631,12 @@ function Certificate({
             movements remain in the ledger.
           </p>
         )}
+        {d.valuation === 'FIFO' && (
+          <p>
+            FIFO values use the oldest recorded receipts first. Finance must document costs for
+            unknown opening quantities. Unpriced units are excluded from exception totals.
+          </p>
+        )}
         <h3>Department valuation</h3>
         {d.locations.map((id) => {
           const lines = d.lines.filter((l) => l.location === id);
@@ -1579,13 +1644,15 @@ function Certificate({
             lines
               .filter((l) => !!l.asset === assets)
               .reduce(
-                (sum, l) => sum + Math.round((l.net ?? l.cost) * (l.closing ?? d.units ?? 0)),
+                (sum, l) =>
+                  sum +
+                  (l.fifo?.amount ?? Math.round((l.net ?? l.cost) * (l.closing ?? d.units ?? 0))),
                 0,
               );
           return (
             <p key={id}>
               <b>{name(id)}</b> · Stock {fmt(amount(false))} · Fixed assets {fmt(amount(true))} ·{' '}
-              {lines.filter((l) => !l.cost).length} missing costs
+              {lines.filter((l) => (l.fifo ? l.fifo.missing : !l.cost)).length} missing costs
             </p>
           );
         })}
@@ -1802,6 +1869,130 @@ function OrderRules({
           </p>
         ))}
       </details>
+    </section>
+  );
+}
+
+function FifoReport({ path, name }: { path: string; name: (s: string) => string }) {
+  const [data, set] = useState<{
+      at: string;
+      lines: {
+        key: string;
+        location: string;
+        sku: string;
+        name: string;
+        units: number;
+        amount: number;
+        layers: Lot[];
+        missing: boolean;
+      }[];
+    }>(),
+    [error, say] = useState(''),
+    [location, choose] = useState('');
+  const load = () => {
+    set(undefined);
+    say('');
+    api<NonNullable<typeof data>>(path + '/fifo')
+      .then(set)
+      .catch((e) => say(e.message));
+  };
+  useEffect(load, [path]);
+  const lines = (data?.lines ?? []).filter((l) => !location || location === l.location);
+  return (
+    <section>
+      <h2>FIFO valuation · physical stock</h2>
+      <nav>
+        <button onClick={load}>Refresh balances</button>
+        <select
+          aria-label="FIFO location"
+          value={location}
+          onChange={(e) => choose(e.target.value)}
+        >
+          <option value="">All departments</option>
+          {[...new Set(data?.lines.map((l) => l.location))].map((k) => (
+            <option key={k} value={k}>
+              {name(k)}
+            </option>
+          ))}
+        </select>
+        <button
+          disabled={!data}
+          onClick={() =>
+            exportRows('FIFO valuation', [
+              [
+                'Department',
+                'SKU',
+                'Name',
+                'Receipt',
+                'Received WAT',
+                'Quantity',
+                'Unit cost NGN',
+                'Amount NGN',
+              ],
+              ...lines.flatMap((l) =>
+                l.layers.map((t) => [
+                  name(l.location),
+                  l.sku,
+                  l.name,
+                  t.source,
+                  t.at ? time(t.at) : '',
+                  String(t.units),
+                  t.cost ? String(t.cost / 100) : 'Missing',
+                  t.cost ? String((t.units * t.cost) / 100) : '',
+                ]),
+              ),
+            ])
+          }
+        >
+          Download layers
+        </button>
+        <button onClick={() => window.print()}>Print or save PDF</button>
+      </nav>
+      {error && <p role="alert">{error}</p>}
+      {data && (
+        <>
+          <p>
+            {time(data.at)} WAT · {lines.length} lines · {lines.filter((l) => l.missing).length}{' '}
+            with unpriced units
+          </p>
+          <h3>Known cost {fmt(lines.reduce((total, l) => total + l.amount, 0))}</h3>
+          <p>
+            FIFO uses the oldest receipts first within each location. Totals exclude missing costs
+            and fixed assets. Reconcile unknown opening costs in a count before relying on this
+            figure.
+          </p>
+          <div className="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Location</th>
+                  <th>SKU</th>
+                  <th>Item</th>
+                  <th>Quantity</th>
+                  <th>Layers</th>
+                  <th>Known cost</th>
+                </tr>
+              </thead>
+              <tbody>
+                {lines.map((l) => (
+                  <tr key={l.key}>
+                    <td>{name(l.location)}</td>
+                    <td>{l.sku}</td>
+                    <td>{l.name}</td>
+                    <td>{l.units}</td>
+                    <td>
+                      {l.layers
+                        .map((t) => t.units + ' × ' + (t.cost ? fmt(t.cost) : 'Missing'))
+                        .join(' · ')}
+                    </td>
+                    <td>{fmt(l.amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
     </section>
   );
 }

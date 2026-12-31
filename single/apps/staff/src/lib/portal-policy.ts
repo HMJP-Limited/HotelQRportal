@@ -122,7 +122,28 @@ export function canSee(
     return takesOrders(user, property, outlet);
   if (user.roles.some((r) => r.role === 'director')) {
     if (
-      ['/finance', '/reports', '/reception', '/people', '/all-orders'].includes(path) ||
+      [
+        '/finance',
+        '/reports',
+        '/reception',
+        '/people',
+        '/all-orders',
+        '/hotel-operations',
+        '/approvals',
+        '/management/hotel-controls',
+        '/promotions',
+        '/service-dispatch',
+        '/sales-archive',
+        '/order-discounts',
+        '/my-shifts',
+        '/duty-stock',
+        '/management/outlet-menu',
+        '/management/qr-cards',
+        '/management/outlets',
+        '/management/dishes',
+        '/management/destinations',
+        '/management/guest-information',
+      ].includes(path) ||
       storePage(path) ||
       path === '/breakfast' ||
       path === '/breakfast-receipts'

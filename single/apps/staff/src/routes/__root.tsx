@@ -21,13 +21,32 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       ['/activate', '/login', '/setup', '/sso/callback'].includes(location.pathname)
     )
       return;
-    if (location.pathname === '/stocktaking') return;
+    if (['/stocktaking', '/business-approvals'].includes(location.pathname)) return;
     if (isReportingDirector(user)) {
       if (
         user.roles.some((r) => r.role === 'director' && !r.outletId) &&
         (location.pathname.startsWith('/management/stock-') ||
           [
             '/management/inventory',
+            '/management/hotel-controls',
+            '/management/catalogue/sku',
+            '/hotel-operations',
+            '/approvals',
+            '/promotions',
+            '/management/stock-purchasing',
+            '/management/stock-movements',
+            '/management/stock-setup',
+            '/service-dispatch',
+            '/sales-archive',
+            '/management/outlet-menu',
+            '/management/dishes',
+            '/management/outlets',
+            '/management/qr-cards',
+            '/management/destinations',
+            '/management/guest-information',
+            '/order-discounts',
+            '/my-shifts',
+            '/duty-stock',
             '/all-orders',
             '/finance',
             '/reception',
@@ -156,6 +175,19 @@ function RootLayout() {
   if (publicPage) return <Outlet />;
   return (
     <StaffShell key={user.id} user={user}>
+      {!assistance && pathname !== '/business-approvals' && !window.hotelPOS?.practice && (
+        <a
+          href="/business-approvals"
+          style={{
+            display: 'inline-block',
+            padding: '8px 16px',
+            color: 'inherit',
+            fontWeight: 650,
+          }}
+        >
+          Business approvals ↗
+        </a>
+      )}
       {pathname !== '/stocktaking' &&
         !assistance &&
         user.roles.some(

@@ -1,3 +1,4 @@
+import {evidence} from '../auth/business-policy.js'
 import { allowPosting } from '../foundation/checkout.js';
 import { lodging } from '../foundation/folio-ledger.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -86,7 +87,7 @@ export async function residence(c: Ctx, r: Rights, x: Input) {
         state: a.state,
         summary: a.preview.summary,
         token: a.preview.token,
-        review: a.state === 'Pending' && a.actor !== who && can('approve'),
+        review: a.state === 'Pending' && (c.access.owner||c.approvalConfigured||a.actor !== who) && can('approve'),
       })),
     };
   }
@@ -97,12 +98,13 @@ export async function residence(c: Ctx, r: Rights, x: Input) {
     return { state: old.state };
   }
   if (x.op === 'review') {
-    permit(can('approve') && old && old.actor !== who);
+    permit(can('approve') && old && (c.authorization||old.actor !== who));
     requireThat(old && old.preview.token === x.token, 'Refresh the approval queue.');
     if (old.state !== 'Pending') {
       current(old.reviewer === who && old.state === (x.accept ? 'Applied' : 'Rejected'));
       return { state: old.state };
     }
+    if(old.actor===who)await evidence(tx,p,who,'residence_changes',x.id,c.authorization)
     if (!x.accept) {
       await tx.$executeRaw`update residence_changes set state='Rejected',reviewer=${who},decided=now() where property_id=${p} and id=${x.id}`;
       await audit(x.id, 'Rejected', old.preview.summary);

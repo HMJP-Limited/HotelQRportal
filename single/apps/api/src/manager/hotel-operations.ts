@@ -1,3 +1,4 @@
+import {executive} from '../auth/business-policy.js'
 import { dutyBoard } from './duty-board.js';
 
 import {
@@ -94,7 +95,7 @@ async function access(tx: Tx, p: string, a: Actor) {
     !a.lockedStation &&
       !a.mcpGrantId &&
       !a.id.startsWith('assist_') &&
-      !a.roles.some((r) => r.role === 'director'),
+      (!a.roles.some((r) => r.role === 'director')||executive(a,p)),
   );
   const active = await tx.roleAssignment.findMany({
     where: {
@@ -110,7 +111,7 @@ async function access(tx: Tx, p: string, a: Actor) {
       active.some((x) => staffAssignment(x).role === r.role && x.outletId === (r.outletId ?? null)),
   );
   allow(roles.length);
-  const owner = roles.some((r) => !r.outletId && r.role === 'group_admin');
+  const owner = executive(a,p)||roles.some((r) => !r.outletId && r.role === 'group_admin');
   const tasks = await myTasks(tx, { ...a, roles });
   const blind = !!(
     await tx.$queryRaw<

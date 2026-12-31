@@ -44,7 +44,13 @@ function access(a: Actor, p: string, admin = false) {
   if (
     a.lockedStation ||
     !a.roles.some(
-      (r) => r.propertyId === p && (!admin || (!r.outletId && r.role === 'group_admin')),
+      (r) =>
+        r.propertyId === p &&
+        (!admin ||
+          (!r.outletId &&
+            (r.role === 'group_admin' ||
+              (r.role === 'property_admin' &&
+                a.roles.some((x) => x.propertyId === p && x.role === 'director' && !x.outletId))))),
     )
   )
     throw new ForbiddenException('No access to this shift schedule.');

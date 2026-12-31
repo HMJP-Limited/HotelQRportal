@@ -1,3 +1,4 @@
+import {authority,configured} from '../auth/business-policy.js'
 import { supplyRows } from '../foundation/registration-gate.js';
 import { planStock, type Demand } from './stock-planning.js';
 import { builtins } from '../foundation/accounts.js';
@@ -646,6 +647,8 @@ async function context(tx: Tx, p: string, user: StaffUserData, grant: boolean) {
   return {
     roomRight,
     correction,
+    configured:await configured(tx,p,['Stores','Purchasing']),
+    delegatedApproval:!!authority(user,p),
     executive: !user.lockedStation && !user.mcpGrantId && !!user.familyId && !!user.mfaAt && (global('group_admin') || (global('director') && global('property_admin'))),
     staffId: user.id,
     admin,
@@ -4428,8 +4431,8 @@ function highValue(c: Context, loc: string, item: string, delta: number) {
   const cost = c.products.find((i) => i.id === item)?.costPriceMinor;
   return limit > 0 && delta !== 0 && (cost == null || Math.abs(delta) * cost >= limit * 100);
 }
-function allowed(c: Context, d: Doc, who: string) {
-  if(c.executive && c.admin){
+function allowed(c: Context, d: Doc, who: string,write=false) {
+  if((c.executive||c.delegatedApproval||(!write&&c.configured)) && c.admin){
     if(d.kind==='Adjustment'&&d.state==='Approved')return ['PostAdjustment']
     if(d.kind==='Stocktake'&&d.state==='Review')return ['Complete','Reopen','Cancel']
     if(['Count','Loss','Transfer','Purchase','Adjustment','Order','Shipment','Issue','Receipt'].includes(d.kind)&&d.state==='Requested')return ['Approve','Reject',...(d.author===who?['Cancel']:[])]
@@ -5309,7 +5312,7 @@ export async function storeWrite(
             await tx.$executeRaw`insert into store_alerts27(property_id,staff,document,revision) values(${p},${user.id},${target.id},${target.revision}) on conflict(property_id,staff,document) do update set revision=excluded.revision,acknowledged=now()`;
             return { id: target.id, state: target.state };
           }
-          if (!allowed(c, target, user.id).includes(b.action)) throw new ForbiddenException();
+          if (!allowed(c, target, user.id,true).includes(b.action)) throw new ForbiddenException();
           if (
             target.kind === 'Adjustment' &&
             ['Approve', 'Reject', 'PostAdjustment'].includes(b.action) &&

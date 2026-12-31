@@ -2,6 +2,7 @@ import { type Ctx, type Data, save, requireThat, permit, amount } from './model.
 import { forms } from './forms.js';
 
 export function qualified(c: Ctx, id: string, k: string) {
+  if(c.access.owner&&id===c.who)return true;
   const rows = c.staff.filter((s) => s.id === id && !s.outlet);
   const access = forms[k].access;
   return rows.some(

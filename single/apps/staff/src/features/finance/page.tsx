@@ -362,10 +362,10 @@ export function FinanceOperations({
         <>
           <button
             className="ops-button"
-            disabled={!online || expenses.isError || item.createdBy === currentUser()?.id}
+            disabled={!online || expenses.isError}
             title={
               item.createdBy === currentUser()?.id
-                ? 'Another administrator must approve your expense'
+                ? 'Same-person approval requires an active authorization'
                 : undefined
             }
             onClick={() => open({ kind: 'decision', item, decision: 'approve' })}
@@ -379,7 +379,7 @@ export function FinanceOperations({
           >
             Reject
           </button>
-          {item.createdBy === currentUser()?.id && <small>Independent approval required</small>}
+          {item.createdBy === currentUser()?.id && <small>Approval policy applies</small>}
         </>
       )}
       {isAdmin && item.status === 'approved' && (

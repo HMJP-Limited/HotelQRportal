@@ -76,6 +76,6 @@ export async function checkoutRight(
   const [denied] = await tx.$queryRaw<unknown[]>`
  select 1 from hotel_controls where property_id=${p} and kind='GuestPolicy' and code='checkout' and (data->>'json')::jsonb->>'restricted'='true'
  and not exists(select from role_assignments a left join staff_effective_grants g on g.assignment_id=a.id and g.user_id=a."userId" and g.property_id=a."propertyId" and g.role=a.role and g.outlet_id is null
- where a."propertyId"=${p} and a."userId"=${user} and a."outletId" is null and coalesce(a.scope,'')<>'unassigned' and (a.role in ('group_admin','property_admin') or ${key}=any(g.tasks)))`;
+ where a."propertyId"=${p} and a."userId"=${user} and a."outletId" is null and coalesce(a.scope,'')<>'unassigned' and (a.role in ('group_admin','property_admin') or (a.role='director' and a.scope='property') or ${key}=any(g.tasks)))`;
   if (denied) throw new ForbiddenException('Checkout permission required.');
 }

@@ -3,6 +3,7 @@ import { type Ctx, type Tx, requireThat, current, lookup, permit } from './model
 import { rule, policies } from './registration-gate.js';
 
 export function nightRight(c: Ctx, id: string, operation: 'prepare' | 'approve') {
+  if(c.access.owner&&id===c.who)return true
   if (!rule(c, 'business-date').enabled || !rule(c, 'night-audit').separateGrants) return true;
   return c.staff.some(
     (s) =>
@@ -91,7 +92,7 @@ export async function lockNight(c: Ctx, day: string, id: string) {
   >`select r.preparer from lodging_calendar c join lodging_runs r using(property_id,day)
  where c.property_id=${p} and c.enabled and c.day=${day}::date and c.day<lodging_date_at(statement_timestamp(),c.cutoff)
  and r.ticket=${id} and r.approved is null for update of c,r`;
-  current(run && run.preparer !== who);
+  current(run && (c.authorization || run.preparer !== who));
   permit(nightRight(c, run.preparer, 'prepare') && nightRight(c, who, 'approve'));
   requireThat(
     (await claims(c, day)).every((q) => q.carried && q.reviewer !== who),
@@ -109,7 +110,7 @@ export async function finishNight(c: Ctx, day: string, id: string, approved: boo
     return;
   }
   current(
-    await tx.$executeRaw`update lodging_runs set reviewer=${who},approved=clock_timestamp() where property_id=${p} and day=${day}::date and ticket=${id} and approved is null and preparer<>${who}`,
+    await tx.$executeRaw`update lodging_runs set reviewer=${who},approved=clock_timestamp() where property_id=${p} and day=${day}::date and ticket=${id} and approved is null and (${!!c.authorization} or preparer<>${who})`,
   );
   current(
     await tx.$executeRaw`update lodging_calendar set day=day+1 where property_id=${p} and day=${day}::date and enabled`,

@@ -9,7 +9,8 @@ export const Route = createFileRoute('/hotel-operations')({
       u = currentUser();
     if (
       !u?.roles.some((r) => r.propertyId === property) ||
-      u.roles.some((r) => r.role === 'director') ||
+      (u.roles.some((r) => r.role === 'director') &&
+        !u.roles.some((r) => r.role === 'director' && r.propertyId === property && !r.outletId)) ||
       window.hotelPOS?.practice
     )
       throw redirect({ to: '/' });
