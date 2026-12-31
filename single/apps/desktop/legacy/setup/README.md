@@ -1,6 +1,6 @@
-# RC48.362 Legacy prerequisite bootstrap
+# RC48.363 Legacy prerequisite bootstrap
 
-RC48.362 includes shift corrections, housekeeping turnover, and order and payment times on staff views and receipts.
+RC48.363 includes shift corrections, housekeeping turnover, and order and payment times on staff views and receipts.
 
 RC48.127 adds Supervisor and Stock Keeper dashboards with scoped duty queues and independent correction controls.
 
@@ -29,7 +29,7 @@ The bootstrap targets CLR 2 and has no prior PowerShell or .NET 4 dependency.
 Verify source signatures and hashes independently before changing payload.sha256.
 The SHA-256 list pins the inputs. Use only public DER certificates from the
 approved hotel release and named Microsoft, ISRG and USERTrust roots. Legacy.exe
-is the signed RC48.362 Legacy all-users NSIS installer. Setup.cs additionally pins
+is the signed RC48.363 Legacy all-users NSIS installer. Setup.cs additionally pins
 the installed application and updater. Update all version and hash checks and
 the resume path together for a new release. Preserve the existing release.
 Use 7-Zip (or set SEVEN_ZIP to its executable) to check all four installed

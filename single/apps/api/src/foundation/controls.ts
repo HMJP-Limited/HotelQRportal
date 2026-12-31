@@ -90,6 +90,7 @@ function revision(c: Ctx, k: string, v: Data) {
             (x) =>
               (x.kind === 'Policy' && x.code === forms[k].area) ||
               (x.kind === 'Mapping' && x.code === v.ledger) ||
+              (k==='ResolveIssue'&&x.kind==='CloseIssue'&&x.code===v.caseCode)||
               (k === 'FiscalDecision' && x.kind === 'FiscalStatus' && x.code === v.code) ||
               (k === 'CreditBill' && x.kind === 'GuestPolicy' && x.code === 'fiscal') ||
               (x.kind === 'Centre' && x.data.code === v.code),
@@ -555,6 +556,7 @@ export async function read(c: Ctx, date?: string) {
           }
         : null,
     periods: financial ? await periods(tx, p) : [],
+    caseOwners:access.finance?Array.from(new Map(c.staff.map(s=>[s.id,{id:s.id,name:s.name}])).values()):[],
     finance: financial ? await overview(c, day) : null,
   };
 }
