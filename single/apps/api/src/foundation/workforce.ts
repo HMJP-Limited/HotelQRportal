@@ -2596,7 +2596,7 @@ export async function workforce(
       const matrix=rollout.readiness(rows,hotel.today);sheets.push({area:'QR Admin',title:'Department acceptance matrix',rows:matrix});for(const team of new Set(matrix.map(x=>x.serviceTeam))){const count=matrix.filter(x=>x.serviceTeam===team&&x.status!=='Verified').length;if(count)signals.push({code:'TRAIN-'+team.toUpperCase().replace(/[^A-Z0-9]+/g,'-'),reason:team+' · '+count+' outstanding tests'})}
       for(const r of launchSteps(rows,hotel.today))if(r.next!=='Complete')signals.push({code:'LAUNCH-'+r.step.toUpperCase().replace(/[^A-Z0-9]+/g,'-'),reason:r.step+' · '+r.next})
       for(const s of sheets){
-        const matches=s.rows.filter(r=>s.title.startsWith('Payroll migration ·')?r.status!=='Agrees':s.title.startsWith('Duty and punch exceptions')?r.status!=='Verified hours':['Investigate with provider','Outstanding handovers','Attendance follow-up'].includes(s.title))
+        const matches=s.rows.filter(r=>s.title.startsWith('Payroll migration ·')?r.status!=='Agrees':s.title.startsWith('Duty and punch exceptions')?!['Verified hours','Covered'].includes(r.status):['Investigate with provider','Outstanding handovers','Attendance follow-up'].includes(s.title))
         if(matches.length)signals.push({code:s.title.split(' ·')[0].toUpperCase().replace(/[^A-Z0-9]+/g,'-'),reason:s.title+' · '+matches.length})
       }
       sheets.push({area:'QR Admin',title:'Management follow-up',rows:rollout.followUp(rows,hotel.today,signals)})
