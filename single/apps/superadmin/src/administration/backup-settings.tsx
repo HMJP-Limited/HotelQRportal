@@ -1,3 +1,4 @@
+import {incidents} from './recovery364';
 import { useState, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -745,6 +746,9 @@ export function BackupSettings({ propertyId }: { propertyId: string }) {
       )}
       {data.database && (
         <section>
+          <h2>Recovery follow-up</h2>
+          <ul>{incidents(data.database,!!(data.replica&&data.mirrorVerified)).map(x=><li role={x.startsWith('Critical')?'alert':undefined} key={x}>{x}</li>)}</ul>
+          <p>After an incident, verify the backup checksum, rehearse restoration in isolation, reconcile order and payment counts, and obtain an independent signature.</p>
           <h2>Secondary database copy</h2>
           <button type="button" onClick={()=>{
             const db=data.database!
@@ -753,6 +757,9 @@ export function BackupSettings({ propertyId }: { propertyId: string }) {
               'Secondary copy '+(data.replica&&data.mirrorVerified?'Verified':'Unverified'),
               'Restore drill '+(db.rehearsal?.at??'Missing'),'Drill result '+(db.rehearsal?.passed?'Passed':'Unverified or failed'),
               'Restore seconds '+(db.rehearsal?.seconds??'Unknown'),'Restored tables on last recorded restore '+(db.restore?.tables??'Unknown'),
+              ...incidents(db,!!(data.replica&&data.mirrorVerified)),
+              'Incident owner __________ Due __________ Evidence __________',
+              'Restore start __________ Finish __________ Orders checked ______ Payments checked ______',
               'Independent reviewer ___________________  Date ___________']
             const a=document.createElement('a');a.download='recovery-evidence.txt';a.href='data:text/plain;charset=utf-8,'+encodeURIComponent(rows.join('\n'));a.click()
           }}>Download recovery verification record</button>
