@@ -1328,6 +1328,7 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if(hr&&enabled('Roster planner')&&policy?.timekeeping==='Enabled') sheets.push({area:'Roster',title:'Attendance exceptions · verify before taking action',rows:review364.attendanceReview(rows,hotel.now)})
     if(hr&&enabled('Personnel files')){
       sheets.push({area:'People',title:'Renewal escalations',rows:review364.renewals(rows,hotel.today)})
       sheets.push({area:'People',title:'Staff migration register',rows:Array.from(new Map(staff.map(s=>[s.id,s])).values()).map(s=>{
