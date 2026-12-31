@@ -16,7 +16,7 @@ p{white-space:pre-line;margin:8px 0 14px}strong{font-size:21px}#notice:not(:empt
 .line{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;border-top:1px solid #d5ded6;padding:10px 0}code{display:block;overflow-wrap:anywhere;background:#edf5ee;padding:15px;user-select:all}
 [hidden]{display:none!important}footer{font-size:13px;color:#506360;margin:22px 0}
 </style></head><body>
-<header><small>HOTELQR　 /　 RESERVATIONS</small><h1 id="hotel">Reserve a stay</h1></header>
+<header><small>HOTELQR / RESERVATIONS</small><h1 id="hotel">Reserve a stay</h1></header>
 <main>
 <section id="intro">Checking booking availability…</section>
 <form id="dates" hidden><h2>Find a room</h2><div class="grid">
