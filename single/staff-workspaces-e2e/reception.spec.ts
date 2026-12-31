@@ -717,7 +717,12 @@ test('turnover filters by floor, binds the inspection version and submits a safe
   await page.route('**/staff/hotel-controls/' + propertyId, (r) =>
     r.request().method() === 'POST'
       ? (submissions.push(r.request().postDataJSON()),
-        r.fulfill({ json: { message: 'Rework recorded' } }))
+        r.fulfill({
+          json: {
+            message:
+              r.request().postDataJSON().kind === 'Inspect' ? 'Rework recorded' : 'Repair recorded',
+          },
+        }))
       : r.fulfill({
           json: {
             today: '2026-12-30',
@@ -793,7 +798,9 @@ test('turnover filters by floor, binds the inspection version and submits a safe
       .screenshot({
         path: process.env.RECEPTION_SHOTS + '/inspection-' + test.info().project.name + '.png',
       });
+  await expect(page.locator('form:has(select[name=inspectionCheckA]) :invalid')).toHaveCount(0);
   await page.getByRole('button', { name: 'Inspect room', exact: true }).click();
+  await expect(page.getByText('Rework recorded', { exact: true })).toBeVisible();
   await expect.poll(() => submissions.length).toBe(1);
   expect(submissions[0]).toMatchObject({
     kind: 'Inspect',
@@ -835,7 +842,18 @@ test('turnover filters by floor, binds the inspection version and submits a safe
       .screenshot({
         path: process.env.RECEPTION_SHOTS + '/repair-' + test.info().project.name + '.png',
       });
-  await page.getByRole('button', { name: 'Report fault and block room', exact: true }).click();
+  const repair = page.locator('form').filter({ has: page.locator('select[name=severity]') });
+  await expect(repair.locator('input[name=reason]')).toHaveValue(
+    'Keep room closed pending verification',
+  );
+  await expect(repair.locator(':invalid')).toHaveCount(0);
+  const submitRepair = repair.getByRole('button', {
+    name: 'Report fault and block room',
+    exact: true,
+  });
+  await submitRepair.click();
+  await expect(page.getByText('Repair recorded', { exact: true })).toBeVisible();
+  await expect(submitRepair).toBeEnabled();
   await expect.poll(() => submissions.length).toBe(2);
   expect(submissions[1]).toMatchObject({ kind: 'ReportRepair', fields: { ...values, ...details } });
 });
