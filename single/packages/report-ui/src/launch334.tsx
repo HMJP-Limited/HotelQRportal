@@ -38,3 +38,12 @@ export function FollowUp({rows,open}:{rows:Row[],open:OpenTask}){
  {list.map(r=><p key={r.code}><strong>{r.status} · {r.reason}</strong> · {r.priority} · {r.owner} · Due {r.deadline} <button type="button" onClick={()=>open('ActionCase',{issueCode:r.code,owner:r.owner==='Unassigned'?'':r.owner,securitySeverity:r.priority})}>Update {r.code}</button></p>)}
  <button type="button" onClick={()=>open('ActionCase')}>Record another issue</button></section>
 }
+export function Acceptance({rows,open}:{rows:Row[],open:OpenTask}){
+ const [team,set]=useState('')
+ const selected=team||rows[0]?.serviceTeam,list=rows.filter(r=>r.serviceTeam===selected)
+ if(!list.length)return null
+ return <section className="pp-batch"><h2>Department training and acceptance</h2>
+ <select aria-label="Department to verify" value={selected} onChange={e=>set(e.target.value)}>{Array.from(new Set(rows.map(r=>r.serviceTeam))).map(t=><option key={t}>{t}</option>)}</select>
+ <p>{list.filter(r=>r.status==='Verified').length} of {list.length} current. Rehearse using sample records. Compare actual and expected results, attach a signed training reference and obtain independent review. Repeat expired tests before activation.</p>
+ {list.map(r=><p key={r.trialArea}><strong>{r.trialArea}</strong> · {r.status} · {r.owner} · {r.through} <button type="button" aria-label={'Record evidence for '+r.trialArea} onClick={()=>open('DepartmentTrial',{serviceTeam:selected!,trialArea:r.trialArea!})}>Record evidence</button></p>)}</section>
+}

@@ -116,3 +116,10 @@ export function followUp(rows:Entry[],today:string,signals:Data[]):Data[]{
  return {code,reason:active.get(code)||'Check evidence',owner:f?.owner||'Unassigned',priority:f?.securitySeverity||'Moderate',deadline:f?.deadline||'—',status:closed?(active.has(code)?'Reopened':'Completed'):f?.deadline<today?'Overdue':f?.milestoneStatus||'New',reference:f?.reference||'—'}
  }).sort((a,b)=>Number(b.status==='Overdue')-Number(a.status==='Overdue')||a.deadline.localeCompare(b.deadline))
 }
+import {departmentMetrics,trials} from './workforce-launch.js'
+export function readiness(rows:Entry[],today:string):Data[]{
+ return Object.keys(departmentMetrics).flatMap(serviceTeam=>trials.map(trialArea=>{
+ const f=rows.filter(r=>r.kind==='DepartmentTrial'&&r.fields.serviceTeam===serviceTeam&&r.fields.trialArea===trialArea).map(r=>r.fields).sort((a,b)=>b.day.localeCompare(a.day))[0]
+ return {serviceTeam,trialArea,owner:f?.owner||'Unassigned',status:!f?'Missing':f.day>today?'Future':f.verifiedThrough<today?'Expired':f.milestoneStatus==='Completed'?'Verified':'Pending',through:f?.verifiedThrough||'—',reference:f?.reference||'—'}
+ }))
+}
