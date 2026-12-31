@@ -21,23 +21,23 @@ const routes = [
   ['Purchasing', /purchas|suppliers|procurement|tender|requisition|\/sku\/vendor/],
   ['Stores', /\/sku\b|store-operations|stock-|inventory-onboarding/],
   ['Expenses', /expenses|budgets/],
-  ['Finance', /finance|business-days|statements|cashbook|accounting/],
+  ['Finance', /finance|business-days|statements|cashbook|accounting|financial-archives|\/firs\//],
   ['Reception', /reception|booking|room-stays|reservation|folios?|check-in|check-out/],
   ['Shifts', /shift|staff-duty|retirement|duties/],
   [
     'Payments',
-    /payment|settlement|till|transactions|pos-days|pos-summary|service-charges|checkout-methods/,
+    /collection|payment|settlement|till|transactions|pos-days|pos-summary|service-charges|checkout-methods/,
   ],
-  ['Orders', /orders|pos-operations|breakfast|tables|kitchen|split-sales/],
+  ['Orders', /orders|manager-actions|pos-operations|breakfast|tables|kitchen|split-sales/],
   ['Housekeeping', /housekeeping|cleaning|maintenance|service-requests|departments|laundry/],
   ['Rooms', /rooms|room-stock/],
-  ['Catalogue', /menu|products|categories|pricing|catalog/],
+  ['Catalogue', /menu|products|product-workspace|allergen-policy|categories|pricing|catalog/],
   ['Marketing', /promotions|loyalty|greetings|campaigns/],
   ['Reports', /reports|oversight|analytics/],
-  ['Printing', /printing|printers|receipts/],
+  ['Printing', /printing|print-management|printers|receipts|\/qr\b/],
   [
     'Hotel operations',
-    /hotel-controls|hotel-operations|desks|outlets|hotel-information|outlet-menu/,
+    /hotel-controls|hotel-operations|desks|outlets|hotel-information|guest-information|guest-experience|currency-display|brand|outlet-menu/,
   ],
 ] as const;
 export const modules = routes.map(([name]) => name);
@@ -260,7 +260,8 @@ export class BusinessInterceptor implements NestInterceptor {
       { p: string }[]
     >`select distinct property_id p from hotel_approval_policy where property_id=any(${properties}::text[])`;
     if (!configured.length) return;
-    const bound = params.propertyId || params.property;
+    const bound = params.propertyId || params.property ||
+      (path.includes('/admin/properties/:id') || path.includes('/staff/property/:id') ? params.id : undefined);
     let p = bound || (properties.length === 1 ? properties[0] : undefined);
     if (!p) p = (await new RolesGuard(this.reflector, this.db).resolveScope(req))?.propertyId;
     if (!p || !properties.includes(p)) {

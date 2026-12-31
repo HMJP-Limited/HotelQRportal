@@ -56,6 +56,7 @@ export const secondary: Record<string, string> = {
   '/transactions': 'Transaction Centre',
   '/reception': 'Reception',
   '/management/hotel-controls': 'Hotel controls',
+  '/business-approvals': 'Business approvals',
   '/guides': 'Guide library',
   '/people': 'People & Payroll',
   '/my-orders': 'My orders',
@@ -105,6 +106,7 @@ export function canSee(
   property?: string,
   outlet?: string,
 ) {
+  if (path === '/business-approvals') return user.roles.some(r => !property || r.propertyId === property);
   if (path === '/greetings')
     return user.roles.some(
       (r) =>
@@ -618,6 +620,8 @@ export function groupActions(
   switch (path) {
     case '/':
       return ['Open assigned workspaces', ...(lead ? ['Monitor live service'] : [])];
+    case '/business-approvals':
+      return ['Review your requests and authorised decisions'];
     case '/security':
       return ['Change password and PIN', 'Manage passkeys, cards and sessions'];
     case '/assisted-orders':
