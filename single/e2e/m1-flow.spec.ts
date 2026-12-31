@@ -1,7 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { PrismaClient } from '@prisma/client';
 import { readFile } from 'node:fs/promises';
-import { approveFixtureAction, signInStaff } from './support/staff-auth.js';
+import {
+  approveFixtureAction,
+  signInStaff,
+  waitForStaffApprovalWindow,
+} from './support/staff-auth.js';
 import { gotoNamedPage, openStaffWorkspace } from './support/navigation.js';
 
 const prisma = new PrismaClient({
@@ -175,6 +179,8 @@ test('M-1 staff can authenticate and open the catalog workspace', async ({ page 
 test('V1 KDS filters stations and replays an offline daypart action on reconnect', async ({
   page,
 }) => {
+  test.setTimeout(100_000);
+  await waitForStaffApprovalWindow();
   let outletId = '';
   try {
     await signInStaff(page);
@@ -212,6 +218,8 @@ test('V1 KDS filters stations and replays an offline daypart action on reconnect
 test('V1 manager schedules scoped staff coverage and reads property analytics', async ({
   page,
 }) => {
+  test.setTimeout(100_000);
+  await waitForStaffApprovalWindow();
   const email = 'schedule.runner@hotelqr.test';
   try {
     await signInStaff(page);
