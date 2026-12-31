@@ -810,12 +810,16 @@ function SummaryGroups({ report, money }: { report: Report; money: (n: number) =
   const groups = new Map<string, [string, string][]>();
   let title = 'Combined sales';
   const heads = new Map<string, string>();
+  const footers = new Map<string, string>();
   for (const b of dailyBlocks(report)) {
     groups.set(
       b.title,
       b.lines.length ? b.lines.map(([n, v]) => [n, money(v)]) : [['No orders', '']],
     );
-    if (b.total !== undefined) heads.set(b.title, money(b.total));
+    if (b.total !== undefined) {
+      heads.set(b.title, b.next ? money(b.total) : report.currency);
+      if (!b.next) footers.set(b.title, money(b.total));
+    }
   }
   const entries = fields(report);
   for (const [label, value] of report.daily
@@ -859,6 +863,12 @@ function SummaryGroups({ report, money }: { report: Report; money: (n: number) =
                 <dd>{value}</dd>
               </div>
             ))}
+            {footers.has(name) && (
+              <div className="summary-box-total">
+                <dt>TOTAL</dt>
+                <dd>{footers.get(name)}</dd>
+              </div>
+            )}
           </dl>
         </section>
       ))}

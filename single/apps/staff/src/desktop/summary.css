@@ -487,6 +487,16 @@ html[data-pos] .staff-shell .assisted-cashier-workspace .cashier-manual ul {
   font-variant-numeric: tabular-nums;
   font-weight: 650;
 }
+.daily-summary .summary-group dl div.summary-box-total {
+  border: 2px solid var(--staff-brand, #174936);
+  background: var(--staff-soft, #eef4fa);
+  color: var(--staff-ink, #142744);
+  padding: 11px 12px;
+}
+.daily-summary .summary-group dl .summary-box-total :is(dt,dd) {
+  font-size: 16px;
+  font-weight: 800;
+}
 .staff-route-content[data-workspace] main.daily-summary.summary-page {
   border: none;
   border-radius: 0;

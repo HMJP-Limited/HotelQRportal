@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { itemCounts, stockMovements } from './item-counts.js';
 import {
   billState,
+  dailyBlocks,
   sheet,
   documentPdf,
   summaryPrintReference,
@@ -692,9 +693,30 @@ it.each(['58mm', '76mm', '80mm', 'a4'] as const)('two-part daily report %s', asy
     expect(pdf.getPageCount()).toBe(2);
     const printed = spy.mock.calls.map((c) => c[0]).join('|');
     expect(printed).toMatch(
-      /MY SALES.*100,000.00.*Breakfast.*85,000.00.*INCOMING SPLIT ORDERS.*OUTGOING SPLIT ORDERS.*EXECUTIVE ORDERS.*EX-102.*RESTAURANT TOTAL SALES.*107,000.00.*VAT REPORT.*SALES \+ EXECUTIVE ORDERS.*COLLECTIONS.*SUPERVISOR CERTIFICATION/,
+      /MY SALES.*NGN.*Breakfast.*85,000.00.*Service Charge.*TOTAL.*100,000.00.*INCOMING SPLIT ORDERS.*TOTAL.*7,000.00.*OUTGOING SPLIT ORDERS.*TOTAL.*3,500.00.*EXECUTIVE ORDERS.*EX-102.*RESTAURANT TOTAL SALES.*107,000.00.*VAT REPORT.*SALES \+ EXECUTIVE ORDERS.*COLLECTIONS.*SUPERVISOR CERTIFICATION/,
     );
   } finally {
     spy.mockRestore();
   }
+});
+
+it('totals both split directions without treating balances as additional sales', () => {
+  const r = {
+    ...report,
+    daily: { incoming: 500, service: 0, showBreakfast: false, breakfast: 0, incomingVat: 0 },
+  };
+  expect(
+    dailyBlocks(r)
+      .slice(1, 3)
+      .map((b) => b.total),
+  ).toEqual([0, 0]);
+  const blocks = dailyBlocks({
+    ...r,
+    splitFlows: [
+      { incoming: true, outlet: 'A', orders: 2, sales: 200, executive: 100, due: 150 },
+      { incoming: true, outlet: 'B', orders: 1, sales: 300, executive: 0, due: 100 },
+      { incoming: false, outlet: 'C', orders: 1, sales: 250, executive: 100, due: 50 },
+    ],
+  });
+  expect(blocks.slice(0, 5).map((b) => b.total)).toEqual([total - 500, 600, 350, undefined, total]);
 });
