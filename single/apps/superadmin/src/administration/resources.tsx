@@ -71,7 +71,7 @@ type Report = {
         pending: { files: number; bytes: number };
         review: number;
         protected: number;
-        layers: number;
+        layers: number; images?:{app:string;size:number;delta:number|null}[]; retired?:number;
       };
     };
     cpu: number;
@@ -335,6 +335,8 @@ export function Resources({ propertyId }: { propertyId: string }) {
                 or active layers · {disk.audit.review} other images for manual review
               </p>
               <small>
+                {disk.audit.images?.map(x=><span key={x.app}>{x.app.toUpperCase()} image · {size(x.size)} {x.delta===null?'baseline':(x.delta<0?'−':'+')+size(Math.abs(x.delta))} <br/></span>)}
+                Restored and retired workspaces · {size(disk.audit.retired??0)} reclaimed <br/>
                 Inventory at {stamp(disk.audit.at)} · Keep rollback images and shared layers.
               </small>
             </>

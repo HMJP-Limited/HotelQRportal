@@ -1,3 +1,4 @@
+import {reviewRows} from './import-review'
 import {draftNumbers} from './commission-tools';
 import { sheetDownload } from './spreadsheet';
 import { useState } from 'react';
@@ -41,7 +42,7 @@ export async function workbook(file: File) {
     })
     .join('\n');
 }
-export function Batch({ form, post, reserved=[] }: { reserved?:string[]; form: Form; post: (rows: Fields[]) => Promise<void> }) {
+export function Batch({ form, post, reserved=[],linked=[] }: { linked?:string[];reserved?:string[]; form: Form; post: (rows: Fields[]) => Promise<void> }) {
   const [value, set] = useState(''),
     [error, fail] = useState(''),
     [busy, wait] = useState(false);
@@ -51,6 +52,7 @@ export function Batch({ form, post, reserved=[] }: { reserved?:string[]; form: F
   const keys = form.fields.map((f) => f.key);
   const lines = value.split(/\r?\n/).filter((s) => s.trim());
   if (lines[0] === keys.join('\t')) lines.shift();
+  const issues=reviewRows(form.fields,lines,reserved,linked)
   function link(line: string) {
     const a = line.split('\t'),
       index = keys.indexOf('login');
@@ -296,13 +298,15 @@ export function Batch({ form, post, reserved=[] }: { reserved?:string[]; form: F
         }}
       />
       <textarea
+        placeholder="Paste tab-separated rows or choose a workbook"
         aria-label="Batch preview"
         disabled={busy}
         value={value}
         onChange={(e) => set(e.target.value)}
       />
       {error && <p role="alert">{error}</p>}
-      <button type="button" disabled={!lines.length || busy} onClick={submit}>
+      {!!lines.length&&<section aria-live="polite"><strong>{issues.length} checks to resolve · {lines.length} rows</strong>{!!issues.length&&<><button type="button" onClick={()=>sheetDownload('Corrections',issues,'xlsx')}>Download corrections</button><ol>{issues.slice(0,8).map((r,i)=><li key={i}>Row {r.row} · {r.field} · {r.problem}</li>)}</ol></>}</section>}
+      <button type="button" disabled={!lines.length || busy || !!issues.length} onClick={submit}>
         Send {lines.length} for review
       </button>
     </details>

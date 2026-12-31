@@ -1,3 +1,4 @@
+import * as rollout from './operations334.js'
 import * as ops from './operations324.js';
 import {posAttendance} from './workforce-planning.js';
 import {personnelReview,specialistRisks} from './workforce-readiness.js';
@@ -401,6 +402,7 @@ export async function workforce(
   };
   const allowed = (k: string) =>
     (k !== 'MyContacts' || (!!me && enabled('Personnel files'))) &&
+    (k !== 'OpeningTrial'||policy?.preview==='Enabled') &&
     (k !== 'PayInquiry' || (desk && review)) &&
     enabled(modules[k]) &&
     Object.hasOwn(forms, k) &&
@@ -421,6 +423,7 @@ export async function workforce(
     const k = r.kind;
     if (k === 'PayInquiry') return review && desk;
     if (k === 'FilingStage' || k === 'FilingLayout') return pay || review;
+    if(k==='OpeningTrial')return pay||review;
     if(k==='VarianceSignoff')return pay||review;
     if (k === 'Rehearsal') return review || treasury;
     if (settlementKinds.includes(k)) return review || (treasury && k !== 'PayrollClose');
@@ -504,6 +507,7 @@ export async function workforce(
     )
       return review;
     if (r.kind === 'FilingStage' || r.kind === 'FilingLayout') return review;
+    if(r.kind==='OpeningTrial')return review&&!pay;
     if(r.kind==='VarianceSignoff')return review && !pay;
     if (r.kind === 'Rehearsal') return review;
     if (settlementKinds.includes(r.kind)) return review && !treasury;
@@ -1302,6 +1306,10 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if((pay||review)&&policy?.preview==='Enabled'){sheets.push({area:'Payroll',title:'Payroll migration · calculated minus historical NGN',rows:rollout.migration(rows)});sheets.push({area:'Payroll',title:'Opening balances · trial only',rows:rows.filter(r=>r.kind==='OpeningTrial').map(r=>rollout.openingTrial(r.fields))})}
+    if(hr&&enabled('Roster planner'))sheets.push({area:'Roster',title:'Relief candidates and NGN forecast · 22–06 nights, premiums excluded, full window',rows:rollout.staffing(rows)})
+    if(hr&&policy?.timekeeping==='Enabled')sheets.push({area:'Attendance',title:'Duty and punch exceptions · approved evidence',rows:rollout.attendanceAudit(rows.filter(x=>x.kind!=='KioskEvent'||enabled('Station')),hotel.now,hotel.tz)})
+    if(me&&rights.self&&enabled('My workspace')&&enabled('Personnel files'))sheets.push({area:'Self service',title:'My renewals',rows:rollout.renewals(rows,me.id,hotel.today)})
     if (admin) sheets.push({area:'QR Admin',title:'Specialist access expiry and incident review',rows:ops.accessReview(rows,staff,hotel.today)});
     if ((pay||review)&&!!latest) sheets.push({area:'Payroll',title:'Pre-payment exceptions · latest reconciled period',rows:ops.variance(rows.filter(x=>x.kind!=="Run"||reconciled.includes(x)),latest!)});
     if (hr && enabled('Roster planner')) sheets.push({area:'Roster',title:'Occupancy coverage, leave conflicts and relief needed',rows:ops.coverage(rows)});
@@ -2583,6 +2591,16 @@ export async function workforce(
           : {}),
       },
     }));
+    if(admin){
+      const signals:Data[]=[]
+      const matrix=rollout.readiness(rows,hotel.today);sheets.push({area:'QR Admin',title:'Department acceptance matrix',rows:matrix});for(const team of new Set(matrix.map(x=>x.serviceTeam))){const count=matrix.filter(x=>x.serviceTeam===team&&x.status!=='Verified').length;if(count)signals.push({code:'TRAIN-'+team.toUpperCase().replace(/[^A-Z0-9]+/g,'-'),reason:team+' · '+count+' outstanding tests'})}
+      for(const r of launchSteps(rows,hotel.today))if(r.next!=='Complete')signals.push({code:'LAUNCH-'+r.step.toUpperCase().replace(/[^A-Z0-9]+/g,'-'),reason:r.step+' · '+r.next})
+      for(const s of sheets){
+        const matches=s.rows.filter(r=>s.title.startsWith('Payroll migration ·')?r.status!=='Agrees':s.title.startsWith('Duty and punch exceptions')?!['Verified hours','Covered'].includes(r.status):['Investigate with provider','Outstanding handovers','Attendance follow-up'].includes(s.title))
+        if(matches.length)signals.push({code:s.title.split(' ·')[0].toUpperCase().replace(/[^A-Z0-9]+/g,'-'),reason:s.title+' · '+matches.length})
+      }
+      sheets.push({area:'QR Admin',title:'Management follow-up',rows:rollout.followUp(rows,hotel.today,signals)})
+    }
     return {
       plans: pay
         ? repayments(rows).map((x) => ({
@@ -2831,6 +2849,7 @@ export async function workforce(
   const k = deciding ? target!.kind : input.kind,
     v = deciding ? target!.fields : input.fields;
   permit(enabled(modules[k]));
+  if(deciding&&k==='PersonnelCase'&&v.caseType){v.personnelStage=v.caseType;delete v.caseType}
   if(k==='MyContacts'){
     const linked=employees.find(e=>e.fields.login===(deciding?target!.author:who))
     permit(enabled('Personnel files')&&linked && (!deciding||linked.id===v.employee))
@@ -3528,6 +3547,8 @@ export async function workforce(
       employees.some((x) => x.id === v.employee),
       'Unknown employee',
     );
+  if(k==='ActionCase'){unique('reference');requireThat(/^[A-Z0-9._-]{2,80}$/.test(v.issueCode)&&v.day<=hotel.today&&v.deadline>=v.day&&v.milestoneStatus!=='Waived'&&v.outcomeNote.trim().length>=8,'Use a valid issue code, update date, deadline and action details')}
+  if(k==='OpeningTrial'){requireThat(policy?.preview==='Enabled','Enable payroll previews');rollout.openingTrial(v);unique('reference')}
   if(k==='PersonnelCase')ops.caseCheck(rows,v)
   if(k==='ReleaseRule')requireThat(+v.budget>0&&+v.percent>0&&+v.percent<=100,'Set positive limits up to 100 percent')
   if(k==='VarianceSignoff')requireThat(v.outcomeNote.trim().length>=10&&reconciled.some(x=>x.id===v.run&&(!deciding||x.author!==who)),'Review the reconciled run independently and explain the differences')

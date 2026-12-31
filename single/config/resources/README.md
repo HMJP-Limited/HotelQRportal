@@ -128,3 +128,24 @@ Use `consolidate-edge.sh BASE_IMAGE PUBLIC_TREE REVISION NEW_IMAGE` with a fixed
 
 ### Idle API builds
 Run `python3 archive-builds.py` for the candidate list. With `--apply` the job serialises with deployments, archives idle untracked API build outputs older than two days in each release root and checks the archive against the original files before removal. Restore with `tar -xzf archived-api-build.tar.gz` in an empty recovery directory. Storage monitoring uses a 30 GiB target. A blocked scheduled sweep retries after two minutes.
+
+### Compact web releases
+
+For every portal release build a clean base from the exact running image using
+`edge-runtime.Dockerfile` with RUNTIME set to that image. Compare the Caddy
+binary and module list with the live server. Refresh this Dockerfile when
+the pinned runtime changes. Use `compact-edge.py CONTAINER NEW_DIRECTORY RECEIPT...`
+with the configured number of previous sealed release manifests. It reads
+only the listed assets and public download sidecars. Overlay the two new
+dist trees and check every file hash in the candidate image. Keep existing
+rollback images intact. Never recursively copy the live /srv tree for testing.
+
+Hand off only closed, disposable test directories by atomic rename into
+/srv/hotelqr-provisioning/completed-workspaces/NAME.ready. The directory must be root
+owned, free from open files, links and mounts, and below 512 MiB. Never hand off
+live sources or production data. HOLD blocks retirement. Install retire-workspace.py
+and a root-only box SSH wrapper in /usr/local/libexec/hotelqr-completed.
+The hourly timer respects the testing cleanup switch. It encrypts to the recovery
+recipient and an ephemeral key, reads back the remote copy and verifies each
+file before removal. Keep the recovery key separately. To restore, verify the
+SHA-256 in the archive name and decrypt the archive to an empty directory.

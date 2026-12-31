@@ -1,0 +1,11 @@
+[Unit]
+Description=Restore-check completed HotelQR test workspaces offsite before retirement
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/hotelqr-completed/retire-workspace.py
+Nice=15
+ProtectSystem=strict
+ReadWritePaths=/srv/hotelqr-provisioning/completed-workspaces /var/lib/hotelqr-resources /dev/shm
+ProtectHome=read-only
+NoNewPrivileges=yes
+TimeoutStartSec=30min
