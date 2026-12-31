@@ -82,6 +82,8 @@ export function StayScenario({
   bands: Band[];
   quote: (count: number) => Promise<number>;
 }) {
+  const [termsRef,setTerms]=useState('');
+  const [ceiling,setCeiling]=useState(0);
   const [inputs, set] = useState([1, 0, 2, 1, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0]),
     [result, show] = useState(''),
     [busy, wait] = useState(false);
@@ -123,6 +125,7 @@ export function StayScenario({
         throw Error(
           'Match the quoted guest total and the room capacity. At least one adult is required.',
         );
+      if(discount>0&&(!termsRef.trim()||discount>ceiling||!Number.isFinite(ceiling)||ceiling>100))throw Error('Enter a negotiated terms reference and stay within the authorised discount limit.');
       const total = await quote(guests);
       const terms = groupTerms(total, sold, minimum, discount, deposit);
       const r = scenario(
@@ -164,6 +167,8 @@ export function StayScenario({
         This estimate creates no charge.
       </p>
       <fieldset disabled={busy}>
+        <label>Negotiated terms reference<input value={termsRef} maxLength={80} onChange={e=>{setTerms(e.target.value);show('')}}/></label>
+        <label>Contract discount ceiling %<input type="number" min={0} max={100} value={ceiling} onChange={e=>{setCeiling(Number(e.target.value));show('')}}/></label>
         {[
           'Adults',
           'Children',
