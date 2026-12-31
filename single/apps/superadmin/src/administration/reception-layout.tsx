@@ -1,3 +1,4 @@
+import {ReceptionPractice} from './reception-practice'
 import { useState, useEffect } from 'react';
 import { ownerApi } from '../api.js';
 import './booking-inventory.css';
@@ -31,6 +32,7 @@ export function ReceptionLayout({ property }: { property: string }) {
   }, [path]);
   return (
     <section className="booking-register">
+      <ReceptionPractice/>
       <h2>Reception layout</h2>
       <p>
         Choose a layout before opening reception. Narrow screens use a compact view and retain this
