@@ -119,6 +119,10 @@ describe('MCP permission boundaries', () => {
       k.startsWith('report.') ||
       k.startsWith('drawer.') ||
       k.startsWith('repair.') ||
+      // Interactive shift reports and exports never confer delegated shift-management rights.
+      k === 'shifts.history' ||
+      k === 'shifts.print' ||
+      k === 'shifts.spreadsheet' ||
       k === 'shifts.backdate' ||
       k === 'shifts.create_missing' ||
       k.startsWith('roomstock.')

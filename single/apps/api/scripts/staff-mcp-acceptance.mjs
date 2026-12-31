@@ -98,7 +98,7 @@ try {
   const roles = [
     'group_admin',
     'property_admin',
-    'manager',
+    'hotel_manager',
     'kitchen',
     'bar',
     'runner',
@@ -123,17 +123,50 @@ try {
         },
       },
     });
+    if (['cashier', 'waiter', 'front_desk', 'runner', 'kitchen', 'bar'].includes(role))
+      await db.staffShift.create({
+        data: {
+          origin: 'staff_login',
+          propertyId,
+          outletId,
+          userId: u.id,
+          role,
+          createdBy: u.id,
+          startsAt: new Date(Date.now() - 60000),
+          endsAt: new Date(Date.now() + 3600000),
+        },
+      });
+    const fid = role === 'group_admin' ? uuid() : undefined;
+    if (fid) {
+      const until = new Date(Date.now() + 30 * 60_000);
+      await db.staffRefreshSession.create({
+        data: {
+          id: fid,
+          familyId: fid,
+          userId: u.id,
+          tokenHash: uuid(),
+          expiresAt: until,
+          idleMinutes: 30,
+          idleUntil: until,
+          mfaAt: new Date(),
+        },
+      });
+    }
     return {
       ...u,
+      role,
       headers: bearer(
         jwt.signJwt({
           sub: u.id,
           type: 'access',
           av: u.authVersion,
+          fid,
           ...(MFA_ROLES.has(role) ? { mfaAt: Date.now() } : {}),
         }),
       ),
-      step: jwt.signJwt({ sub: u.id, type: 'step_up' }, 300),
+      get step() {
+        return jwt.signJwt({ sub: u.id, type: 'step_up', fid, jti: uuid() }, 300);
+      },
     };
   }
   const people = Object.fromEntries(
@@ -146,19 +179,27 @@ try {
   );
   const external = await user('group_admin', foreign.id, null);
   const admin = people.group_admin,
-    ownerHeaders = { ...admin.headers, 'x-step-up-token': admin.step };
+    ownerHeaders = () => ({ ...admin.headers, 'x-step-up-token': admin.step });
+  const interactive = (account) =>
+    account.role === 'group_admin'
+      ? { ...account.headers, 'x-step-up-token': account.step }
+      : account.headers;
   const base = '/api/v1/superadmin/staff-mcp/' + hotel.id;
   const noMfa = bearer(jwt.signJwt({ sub: admin.id, type: 'access', av: admin.authVersion }));
   assert.equal((await call('GET', base, noMfa)).statusCode, 401);
   assert.equal((await call('GET', base, external.headers)).statusCode, 403);
   assert.equal((await call('GET', base, people.bar.headers)).statusCode, 403);
   assert.equal((await call('PUT', base, admin.headers, { enabled: true })).statusCode, 403);
-  success(await call('PUT', base, ownerHeaders, { enabled: true }));
+  const once = ownerHeaders();
+  success(await call('PUT', base, once, { enabled: true }));
+  const replay = await call('PUT', base, once, { enabled: true });
+  assert.equal(replay.statusCode, 403);
+  assert.equal(replay.json().error.code, 'STEP_UP_REQUIRED');
   const client = success(
-    await call('POST', base + '/clients', ownerHeaders, {
+    await call('POST', base + '/clients', ownerHeaders(), {
       name: 'Fixture client',
       redirects: [redirect],
-      roles: [...roles, 'director', 'stock_keeper'],
+      roles: [...roles, 'director', 'stock_keeper', 'supervisor'],
       groups,
       outletIds: [],
     }),
@@ -198,11 +239,11 @@ try {
       assert.equal(denied.json().error.code, 'MFA_REQUIRED');
     }
     const preview = success(
-      await call('POST', '/api/v1/staff/mcp/connection', account.headers, { request: req }),
+      await call('POST', '/api/v1/staff/mcp/connection', interactive(account), { request: req }),
     );
     assert.equal(preview.redirect, callback);
     const input = { request: req, outletId, allow: true };
-    const consent = await call('POST', '/api/v1/staff/mcp/consent', account.headers, input);
+    const consent = await call('POST', '/api/v1/staff/mcp/consent', interactive(account), input);
     const link = new URL(success(consent).redirect);
     assert.equal(link.origin + link.pathname, callback);
     assert.equal(link.searchParams.get('iss'), process.env.STAFF_MCP_ORIGIN);
@@ -330,11 +371,11 @@ try {
       callback,
     );
     assert.equal(t.scope, 'identity orders');
-    const before =
-      role === 'accountant'
-        ? []
-        : (await tool(t.access_token, 'list_orders', { outletId: one.id })).items;
-    if (role === 'accountant') await denied(t.access_token, 'list_orders', { outletId: one.id });
+    const before = ['accountant', 'hotel_manager'].includes(role)
+      ? []
+      : (await tool(t.access_token, 'list_orders', { outletId: one.id })).items;
+    if (['accountant', 'hotel_manager'].includes(role))
+      await denied(t.access_token, 'list_orders', { outletId: one.id });
     assert.ok(before.every((o) => o.id !== otherOutlet.id && o.id !== otherHotel.id));
     await denied(t.access_token, 'get_order', { outletId: two.id, orderId: otherOutlet.id });
     assert.ok(
@@ -342,7 +383,12 @@ try {
         (x) => x.name === 'place_assisted_order',
       ),
     );
-    assert.equal((await tool(t.access_token, 'get_my_scope', {})).roles[0].role, role);
+    if (role === 'hotel_manager')
+      assert.equal(
+        (await app.get(McpAccessService).bearer('Bearer ' + t.access_token)).actor.roles[0].role,
+        role,
+      );
+    else assert.equal((await tool(t.access_token, 'get_my_scope', {})).roles[0].role, role);
   }
   const alternateTokens = await connect(
     waiterSession,
@@ -405,7 +451,7 @@ try {
       });
       const path = '/api/v1/staff/oversight/' + hotel.id + '/permissions/' + specialist.id;
       success(
-        await call('PUT', path, ownerHeaders, {
+        await call('PUT', path, ownerHeaders(), {
           director: true,
           granular: true,
           revision: 0,
@@ -429,16 +475,18 @@ try {
     await denied(session.access_token, 'list_orders', { outletId: one.id });
     console.log('PASS specialist', role);
   }
-  const monitor = await user('manager', hotel.id, one.id);
+  const monitor = await user('supervisor', hotel.id, one.id);
   await db.staffJobTitle.create({ data: { propertyId: hotel.id, name: 'Shift Supervisor' } });
   await db.user.update({
     where: { id: monitor.id },
     data: { staffDirectoryPropertyId: hotel.id, jobTitle: 'Shift Supervisor' },
   });
   const monitorToken = (await connect(monitor)).access_token;
-  const monitorScope = await tool(monitorToken, 'get_my_scope');
+  const scopeFor = (token) => app.get(McpAccessService).bearer('Bearer ' + token);
+  const monitorScope = await scopeFor(monitorToken);
+  const monitorTools = (await rpc(monitorToken, 'tools/list')).result.tools.map((t) => t.name);
   assert.deepEqual(monitorScope.oversight, ['transactions']);
-  assert(!monitorScope.tools.includes('get_team') && !monitorScope.tools.includes('export_team'));
+  assert(!monitorTools.includes('get_team') && !monitorTools.includes('export_team'));
   await db.user.update({ where: { id: monitor.id }, data: { jobTitle: null } });
   const tokens = {};
   for (const role of roles) {
@@ -452,11 +500,7 @@ try {
     });
     assert.equal(init.result.serverInfo.name, 'hotelqr-staff');
     const names = (await rpc(token, 'tools/list')).result.tools.map((t) => t.name);
-    assert.equal(
-      names.includes('accept_ticket'),
-      ['kitchen', 'manager', 'group_admin'].includes(role),
-      role,
-    );
+    assert.equal(names.includes('accept_ticket'), ['kitchen', 'group_admin'].includes(role), role);
     assert.equal(
       names.includes('place_assisted_order'),
       ['cashier', 'waiter', 'front_desk', 'group_admin'].includes(role),
@@ -472,25 +516,33 @@ try {
       ['cashier', 'group_admin'].includes(role),
       role,
     );
+    if (role === 'hotel_manager') {
+      assert.equal((await scopeFor(token)).actor.roles[0].role, role);
+      for (const name of [
+        'list_orders',
+        'place_assisted_order',
+        'accept_ticket',
+        'confirm_collection',
+      ]) {
+        assert(!names.includes(name));
+        await denied(token, name, { outletId: one.id });
+      }
+      continue;
+    }
     assert.deepEqual((await tool(token, 'get_my_scope', {})).tools, [...names].sort());
     await tool(token, 'get_hotel_information', {});
     assert.equal(names.includes('get_folio_pdf'), false);
     assert.equal(
       names.includes('get_kitchen_ticket'),
-      ['kitchen', 'manager', 'property_admin', 'group_admin'].includes(role),
+      ['kitchen', 'property_admin', 'group_admin'].includes(role),
     );
     assert.equal(
       names.includes('get_bar_ticket'),
-      ['bar', 'manager', 'property_admin', 'group_admin'].includes(role),
+      ['bar', 'property_admin', 'group_admin'].includes(role),
     );
-    const sales = [
-      'waiter',
-      'front_desk',
-      'cashier',
-      'manager',
-      'property_admin',
-      'group_admin',
-    ].includes(role);
+    const sales = ['waiter', 'front_desk', 'cashier', 'property_admin', 'group_admin'].includes(
+      role,
+    );
     assert.equal(names.includes('get_order_document'), sales);
     assert.equal(names.includes('mark_incoming_order_seen'), sales);
     await denied(token, 'get_order_document', {
@@ -507,10 +559,8 @@ try {
       list_my_orders: sales,
       list_incoming_orders: sales,
       get_my_daily_summary: sales,
-      get_my_activity: role !== 'accountant',
-      get_outlet_daily_summary: ['manager', 'accountant', 'property_admin', 'group_admin'].includes(
-        role,
-      ),
+      get_my_activity: !['accountant', 'hotel_manager'].includes(role),
+      get_outlet_daily_summary: ['accountant', 'property_admin', 'group_admin'].includes(role),
     })) {
       assert.equal(names.includes(name), allowed, role + ' ' + name);
       await denied(token, name, { outletId: two.id });
@@ -608,7 +658,7 @@ try {
   const adminConfirm = confirm.replace(manual.id, adminBill.id);
   assert.equal((await call('POST', adminConfirm, noMfa, proof)).statusCode, 401);
   success(
-    await call('POST', adminConfirm, admin.headers, { ...proof, reference: 'TEST-' + uuid() }),
+    await call('POST', adminConfirm, ownerHeaders(), { ...proof, reference: 'TEST-' + uuid() }),
   );
   assert.equal(await db.payment.count({ where: { orderId: adminBill.id, status: 'captured' } }), 1);
   for (const role of roles.filter((r) => !['cashier', 'group_admin'].includes(r))) {
@@ -655,7 +705,7 @@ try {
   const invitation = {
     name: 'Fixture Manager',
     email,
-    role: 'manager',
+    role: 'hotel_manager',
     outletId: null,
     idempotencyKey: uuid(),
   };
@@ -835,7 +885,7 @@ try {
   assert.equal(success(await call('GET', actionPath, admin.headers)).requiresStepUp, true);
   assert.equal((await call('POST', actionPath, admin.headers, { approve: true })).statusCode, 403);
   assert.equal(
-    success(await call('POST', actionPath, admin.headers, { approve: false })).status,
+    success(await call('POST', actionPath, ownerHeaders(), { approve: false })).status,
     'declined',
   );
   assert.equal(
@@ -874,7 +924,7 @@ try {
   assert.deepEqual(prepared.preview, {
     name: invitation.name,
     email,
-    role: 'Shift manager',
+    role: 'General Manager (Hotel Manager)',
     property: hotel.name,
     outlet: 'Entire property',
   });
@@ -889,17 +939,17 @@ try {
     ),
   );
   assert.equal((await call('GET', reviewPath, external.headers)).statusCode, 403);
-  assert.equal((await call('GET', reviewPath, people.manager.headers)).statusCode, 403);
+  assert.equal((await call('GET', reviewPath, people.hotel_manager.headers)).statusCode, 403);
   assert.equal(
     (
-      await call('POST', '/api/v1/staff/mcp/actions/' + prepared.commandId, ownerHeaders, {
+      await call('POST', '/api/v1/staff/mcp/actions/' + prepared.commandId, ownerHeaders(), {
         approve: true,
       })
     ).statusCode,
     404,
   );
   assert.equal(
-    (await call('POST', reviewPath, ownerHeaders, { approve: true, role: 'group_admin' }))
+    (await call('POST', reviewPath, ownerHeaders(), { approve: true, role: 'group_admin' }))
       .statusCode,
     400,
   );
@@ -918,7 +968,7 @@ try {
   });
   assert.equal(
     success(
-      await call('POST', base + '/invitations/' + second.commandId, admin.headers, {
+      await call('POST', base + '/invitations/' + second.commandId, ownerHeaders(), {
         approve: false,
       }),
     ).status,
@@ -926,7 +976,7 @@ try {
   );
   assert.equal(
     success(
-      await call('POST', base + '/invitations/' + second.commandId, ownerHeaders, {
+      await call('POST', base + '/invitations/' + second.commandId, ownerHeaders(), {
         approve: true,
       }),
     ).status,
@@ -942,7 +992,7 @@ try {
   });
   assert.equal(
     (
-      await call('POST', base + '/invitations/' + expired.commandId, ownerHeaders, {
+      await call('POST', base + '/invitations/' + expired.commandId, ownerHeaders(), {
         approve: true,
       })
     ).statusCode,
@@ -995,7 +1045,7 @@ try {
   assert.equal(approved.status, 'completed');
   assert.deepEqual(approved.result, { emailDelivery: 'email_accepted' });
   assert.equal(
-    success(await call('POST', reviewPath, ownerHeaders, { approve: true })).status,
+    success(await call('POST', reviewPath, ownerHeaders(), { approve: true })).status,
     'completed',
   );
   const inviteReceipt = await tool(ownerGrant, 'get_command_status', {
@@ -1009,7 +1059,7 @@ try {
   );
   assert.ok(
     (
-      await call('POST', base + '/invitations/' + blockedDuplicate.commandId, ownerHeaders, {
+      await call('POST', base + '/invitations/' + blockedDuplicate.commandId, ownerHeaders(), {
         approve: true,
       })
     ).statusCode >= 400,
@@ -1022,7 +1072,7 @@ try {
   assert.equal(invited.status, 'invited');
   assert.deepEqual(
     invited.roleAssignments.map((r) => [r.role, r.propertyId, r.outletId]),
-    [['manager', hotel.id, null]],
+    [['hotel_manager', hotel.id, null]],
   );
   assert.equal(await db.staffCredentialToken.count({ where: { userId: invited.id } }), 1);
   assert.equal(
@@ -1035,7 +1085,7 @@ try {
   const recipient = pendingInvites.items[0];
   assert.equal(recipient.staffId, invited.id);
   assert.equal(recipient.status, 'awaiting_activation');
-  assert.equal(recipient.assignments[0].role, 'manager');
+  assert.equal(recipient.assignments[0].role, 'hotel_manager');
   assert.equal(recipient.emailDelivery.status, 'accepted');
   assert.equal(recipient.emailDelivery.evidence, 'linked');
   assert.ok(!JSON.stringify(pendingInvites).includes(email));
@@ -1098,7 +1148,7 @@ try {
   const directBody = {
     name: 'Direct Invite Fixture',
     email: directEmail,
-    role: 'manager',
+    role: 'hotel_manager',
     outletId: null,
     propertyId: hotel.id,
   };
@@ -1107,6 +1157,12 @@ try {
     await call('POST', '/api/v1/auth/login', {}, { email: admin.email, password, mfaCode: code }),
   );
   const signedInOwner = bearer(ownerLogin.accessToken);
+  const { fid } = jwt.verifyJwt(ownerLogin.accessToken);
+  assert.ok(fid);
+  const confirmedOwner = () => ({
+    ...signedInOwner,
+    'x-step-up-token': jwt.signJwt({ sub: admin.id, type: 'step_up', fid, jti: uuid() }, 300),
+  });
   for (const [headers, expected] of [
     [{}, 401],
     [waiterSession.headers, 403],
@@ -1116,7 +1172,7 @@ try {
     assert.equal((await call('POST', directPath, headers, directBody)).statusCode, expected);
   }
   assert.equal(
-    (await call('POST', directPath, signedInOwner, { ...directBody, propertyId: foreign.id }))
+    (await call('POST', directPath, confirmedOwner(), { ...directBody, propertyId: foreign.id }))
       .statusCode,
     403,
   );
@@ -1129,11 +1185,11 @@ try {
     sent++;
     return 'direct-fixture-message';
   };
-  const direct = success(await call('POST', directPath, signedInOwner, directBody));
+  const direct = success(await call('POST', directPath, confirmedOwner(), directBody));
   assert.equal(direct.delivery, 'email_accepted');
   const role = await db.roleAssignment.findFirstOrThrow({ where: { userId: direct.user.id } });
   assert.equal(role.propertyId, hotel.id);
-  assert.equal(role.role, 'manager');
+  assert.equal(role.role, 'hotel_manager');
   assert.equal(role.outletId, null);
   assert.equal(sent, 2);
   const resendTool = 'prepare_staff_invitation_resend';
@@ -1170,7 +1226,7 @@ try {
     [{ propertyId: foreign.id }, 403],
   ]) {
     assert.equal(
-      (await call('POST', resendUrl, signedInOwner, { ...resendBody, ...patch })).statusCode,
+      (await call('POST', resendUrl, confirmedOwner(), { ...resendBody, ...patch })).statusCode,
       expected,
     );
   }
@@ -1194,7 +1250,7 @@ try {
   );
   assert.equal(
     (
-      await call('POST', '/api/v1/staff/mcp/actions/' + resend.commandId, ownerHeaders, {
+      await call('POST', '/api/v1/staff/mcp/actions/' + resend.commandId, ownerHeaders(), {
         approve: true,
       })
     ).statusCode,
@@ -1202,17 +1258,20 @@ try {
   );
   assert.equal(sent, 2);
   for (let i = 0; i < 2; i++) {
-    const receipt = success(await call('POST', resendReview, ownerHeaders, { approve: true }));
+    const receipt = success(await call('POST', resendReview, ownerHeaders(), { approve: true }));
     assert.deepEqual(receipt.result, { emailDelivery: 'email_accepted' });
     assert.ok(!/activationUrl|hqs_invite_|tokenHash/.test(JSON.stringify(receipt)));
   }
   assert.equal(sent, 3);
   assert.equal(
-    (await call('POST', base + '/invitations/' + stale.commandId, ownerHeaders, { approve: true }))
-      .statusCode,
+    (
+      await call('POST', base + '/invitations/' + stale.commandId, ownerHeaders(), {
+        approve: true,
+      })
+    ).statusCode,
     409,
   );
-  assert.equal((await call('POST', resendUrl, signedInOwner, resendBody)).statusCode, 409);
+  assert.equal((await call('POST', resendUrl, confirmedOwner(), resendBody)).statusCode, 409);
   const current = await getDirect();
   assert.deepEqual(current.roleAssignments, prior.roleAssignments);
   const links = await db.staffCredentialToken.findMany({
@@ -1229,7 +1288,7 @@ try {
 
   // A pending, unassigned waiter must stay unassigned even after a concurrent resend.
   const unassigned = success(
-    await call('POST', directPath, signedInOwner, {
+    await call('POST', directPath, confirmedOwner(), {
       ...directBody,
       role: 'waiter',
       outletId: 'unassigned',
@@ -1245,7 +1304,7 @@ try {
   assert.match(unassignedPreview.preview.outlet, /Unassigned/);
   assert.match(unassignedPreview.preview.role, /intended/);
   const attempts = await Promise.all(
-    [1, 2].map(() => call('POST', resendUrl, signedInOwner, unassignedBody)),
+    [1, 2].map(() => call('POST', resendUrl, confirmedOwner(), unassignedBody)),
   );
   assert.deepEqual(attempts.map((r) => r.statusCode).sort(), [201, 409]);
   assert.equal(sent, 5);
@@ -1278,7 +1337,7 @@ try {
   };
   await denied(ownerGrant, reissueTool, { staffId: prior.id, idempotencyKey: uuid() });
   const oldBody = { ...unassignedBody, invitedAt: unchanged.invitedAt.toISOString() };
-  assert.equal((await call('POST', reissueUrl, signedInOwner, oldBody)).statusCode, 409);
+  assert.equal((await call('POST', reissueUrl, confirmedOwner(), oldBody)).statusCode, 409);
   await revokeCurrent();
   const correctedEmail = uuid() + '@example.invalid';
   await db.user.update({ where: { id: prior.id }, data: { email: correctedEmail } });
@@ -1307,14 +1366,14 @@ try {
   await denied(ownerGrant, reissueTool, { email: directEmail, idempotencyKey: uuid() });
   await denied(ownerGrant, reissueTool, { staffId: invited.id, idempotencyKey: uuid() });
   await denied(ownerGrant, reissueTool, { ...reissueInput, role: 'cashier' });
-  assert.equal((await call('POST', resendUrl, signedInOwner, correctedBody)).statusCode, 409);
-  assert.equal((await call('POST', reissueUrl, signedInOwner, oldBody)).statusCode, 409);
+  assert.equal((await call('POST', resendUrl, confirmedOwner(), correctedBody)).statusCode, 409);
+  assert.equal((await call('POST', reissueUrl, confirmedOwner(), oldBody)).statusCode, 409);
   assert.equal(
     (await call('POST', reissueUrl, waiterSession.headers, correctedBody)).statusCode,
     403,
   );
   assert.equal(
-    (await call('POST', reissueUrl, signedInOwner, { ...correctedBody, propertyId: foreign.id }))
+    (await call('POST', reissueUrl, confirmedOwner(), { ...correctedBody, propertyId: foreign.id }))
       .statusCode,
     403,
   );
@@ -1329,7 +1388,7 @@ try {
   );
   assert.equal(sent, 5);
   for (let i = 0; i < 2; i++) {
-    const receipt = success(await call('POST', reissueReview, ownerHeaders, { approve: true }));
+    const receipt = success(await call('POST', reissueReview, ownerHeaders(), { approve: true }));
     assert.deepEqual(receipt.result, { emailDelivery: 'email_accepted' });
     assert.ok(!/activationUrl|hqs_invite_|tokenHash/.test(JSON.stringify(receipt)));
   }
@@ -1337,11 +1396,11 @@ try {
   assert.equal((await correctedStatus()).emailDelivery.evidence, 'linked');
   assert.equal((await correctedStatus()).status, 'awaiting_activation');
   assert.deepEqual((await getDirect()).roleAssignments, []);
-  assert.equal((await call('POST', reissueUrl, signedInOwner, correctedBody)).statusCode, 409);
+  assert.equal((await call('POST', reissueUrl, confirmedOwner(), correctedBody)).statusCode, 409);
   await revokeCurrent();
   const nextBody = { ...correctedBody, invitedAt: (await getDirect()).invitedAt.toISOString() };
   const concurrent = await Promise.all(
-    [1, 2].map(() => call('POST', reissueUrl, signedInOwner, nextBody)),
+    [1, 2].map(() => call('POST', reissueUrl, confirmedOwner(), nextBody)),
   );
   assert.deepEqual(concurrent.map((r) => r.statusCode).sort(), [201, 409]);
   assert.equal(sent, 7);
@@ -1382,19 +1441,19 @@ try {
     const body = action === 'delete' ? snapshot(afterReissue) : correctedRequest;
     assert.equal((await call('POST', path, waiterSession.headers, body)).statusCode, 403);
     assert.equal(
-      (await call('POST', path, signedInOwner, { ...body, propertyId: foreign.id })).statusCode,
+      (await call('POST', path, confirmedOwner(), { ...body, propertyId: foreign.id })).statusCode,
       403,
     );
     assert.equal(
-      (await call('POST', path, signedInOwner, { ...body, role: 'manager' })).statusCode,
+      (await call('POST', path, confirmedOwner(), { ...body, role: 'hotel_manager' })).statusCode,
       400,
     );
     assert.equal(
-      (await call('POST', path, signedInOwner, { ...body, email: directEmail })).statusCode,
+      (await call('POST', path, confirmedOwner(), { ...body, email: directEmail })).statusCode,
       409,
     );
     assert.equal(
-      (await call('POST', path.replace(prior.id, invited.id), signedInOwner, body)).statusCode,
+      (await call('POST', path.replace(prior.id, invited.id), confirmedOwner(), body)).statusCode,
       409,
     );
   }
@@ -1404,13 +1463,14 @@ try {
     [admin.email, 409],
   ]) {
     assert.equal(
-      (await call('POST', correctUrl, signedInOwner, { ...correctedRequest, newEmail })).statusCode,
+      (await call('POST', correctUrl, confirmedOwner(), { ...correctedRequest, newEmail }))
+        .statusCode,
       status,
     );
   }
   await denied(ownerGrant, correctTool, { ...editInput, newEmail: admin.email });
   await denied(ownerGrant, deleteTool, editInput);
-  const approveInvite = (command, headers = ownerHeaders) =>
+  const approveInvite = (command, headers = ownerHeaders()) =>
     call('POST', base + '/invitations/' + command.commandId, headers, { approve: true });
   const correction = await tool(ownerGrant, correctTool, editInput);
   assert.equal(correction.preview.newEmail, revisedEmail);
@@ -1434,7 +1494,10 @@ try {
     });
   assert.deepEqual(recipients, [revisedEmail]);
   assert.equal((await approveInvite(staleDelete)).statusCode, 409);
-  assert.equal((await call('POST', correctUrl, signedInOwner, correctedRequest)).statusCode, 409);
+  assert.equal(
+    (await call('POST', correctUrl, confirmedOwner(), correctedRequest)).statusCode,
+    409,
+  );
   assert.equal((await correctedStatus()).emailDelivery.evidence, 'linked');
   const revised = await getDirect();
   assert.equal(revised.email, revisedEmail);
@@ -1462,7 +1525,8 @@ try {
   const batchPath = '/api/v1/admin/properties/' + hotel.id + '/staff-invitation-queue';
   const batchRow = { ...directBody, expiresInHours: 48 };
   const otherRow = { ...batchRow, email: uuid() + '@example.invalid' };
-  const draftPatch = (row, newEmail) => call('PATCH', batchPath, signedInOwner, { row, newEmail });
+  const draftPatch = (row, newEmail) =>
+    call('PATCH', batchPath, confirmedOwner(), { row, newEmail });
   try {
     await cache.set(batchKey, JSON.stringify([batchRow, otherRow]), 'EX', 180);
     const rows = success(await call('GET', batchPath, signedInOwner));
@@ -1470,13 +1534,19 @@ try {
     assert.equal((await draftPatch(rows[0], otherRow.email)).statusCode, 409);
     success(await draftPatch(rows[0], revisedEmail));
     assert.ok((await cache.ttl(batchKey)) > 0);
-    assert.equal((await call('POST', batchPath + '/send', signedInOwner, rows[0])).statusCode, 409);
+    assert.equal(
+      (await call('POST', batchPath + '/send', confirmedOwner(), rows[0])).statusCode,
+      409,
+    );
     const [edited, remove] = success(await call('GET', batchPath, signedInOwner));
     assert.equal(edited.email, revisedEmail);
     success(await draftPatch(remove, null));
-    assert.equal((await call('POST', batchPath + '/send', signedInOwner, remove)).statusCode, 409);
+    assert.equal(
+      (await call('POST', batchPath + '/send', confirmedOwner(), remove)).statusCode,
+      409,
+    );
     assert.deepEqual(recipients, [revisedEmail]);
-    success(await call('POST', batchPath + '/send', signedInOwner, edited));
+    success(await call('POST', batchPath + '/send', confirmedOwner(), edited));
     assert.equal(await cache.exists(batchKey), 0);
   } finally {
     cache.disconnect();
@@ -1487,11 +1557,11 @@ try {
       include: { roleAssignments: true },
     });
   const issuedAgain = await readAgain();
-  assert.equal(issuedAgain.roleAssignments[0].role, 'manager');
+  assert.equal(issuedAgain.roleAssignments[0].role, 'hotel_manager');
   const changeAgain = async (person) => {
     const newEmail = uuid() + '@example.invalid';
     const answer = success(
-      await call('POST', correctUrl.replace(prior.id, person.id), signedInOwner, {
+      await call('POST', correctUrl.replace(prior.id, person.id), confirmedOwner(), {
         ...snapshot(person),
         newEmail: newEmail.toUpperCase(),
       }),
@@ -1521,7 +1591,7 @@ try {
     await call(
       'POST',
       deleteUrl.replace(prior.id, issuedAgain.id),
-      signedInOwner,
+      confirmedOwner(),
       snapshot(afterRevocation),
     ),
   );
@@ -1565,18 +1635,18 @@ try {
     403,
   );
   assert.equal(
-    (await call('PATCH', activePath, ownerHeaders, { ...activeInput, newEmail: admin.email }))
+    (await call('PATCH', activePath, ownerHeaders(), { ...activeInput, newEmail: admin.email }))
       .statusCode,
     409,
   );
   assert.equal(
-    (await call('PATCH', activePath, ownerHeaders, { ...activeInput, propertyId: foreign.id }))
+    (await call('PATCH', activePath, ownerHeaders(), { ...activeInput, propertyId: foreign.id }))
       .statusCode,
     403,
   );
   assert.equal(
     (
-      await call('PATCH', activePath, ownerHeaders, {
+      await call('PATCH', activePath, ownerHeaders(), {
         ...activeInput,
         updatedAt: new Date(0).toISOString(),
       })
@@ -1584,7 +1654,7 @@ try {
     409,
   );
   assert.equal(
-    success(await call('PATCH', activePath, ownerHeaders, activeInput)).sessionsRevoked,
+    success(await call('PATCH', activePath, ownerHeaders(), activeInput)).sessionsRevoked,
     true,
   );
   const changedActive = await db.user.findUniqueOrThrow({
@@ -1621,18 +1691,20 @@ try {
   );
   ReportMail.prototype.send = originalMail;
   console.log(
-    'Direct owner invitation accepted with sign-in MFA alone, with property and email verified.',
+    'Direct owner invitation accepted with fresh action MFA, with property and email verified.',
   );
   console.log(
     'Owner invitation review, MFA gate, scoped tools, expiry, decline, email handoff and replay verified.',
   );
+  // Keep the fresh quote distinct from the kitchen tickets seeded above.
+  const quotedProduct = await product('general');
   const draft = {
     outletId: one.id,
     destination: { kind: 'pickup' },
     items: [
       {
-        outletMenuItemId: food.id,
-        unitPriceMinor: food.priceMinor,
+        outletMenuItemId: quotedProduct.id,
+        unitPriceMinor: quotedProduct.priceMinor,
         quantity: 1,
         selectedModifiers: [],
         notes: null,
@@ -1641,8 +1713,8 @@ try {
     payment: { method: 'cash_on_delivery' },
   };
   const quote = await tool(tokens.waiter, 'quote_order', draft);
-  assert.ok(quote.quoteId && Number(quote.totals.total) >= food.priceMinor);
-  await denied(tokens.manager, 'place_assisted_order', {
+  assert.ok(quote.quoteId && Number(quote.totals.total) >= quotedProduct.priceMinor);
+  await denied(tokens.hotel_manager, 'place_assisted_order', {
     ...draft,
     quoteId: quote.quoteId,
     idempotencyKey: uuid(),
@@ -1671,7 +1743,7 @@ try {
   assert.equal(history.orders[0].id, actual.id);
   assert.equal(
     (
-      await tool(tokens.manager, 'list_my_orders', {
+      await tool(tokens.property_admin, 'list_my_orders', {
         outletId: one.id,
         day: 'all',
         q: actual.number,
@@ -1695,7 +1767,7 @@ try {
   const live = new Client({ name: 'HotelQR acceptance client', version: '1' });
   await live.connect(
     new StreamableHTTPClientTransport(new URL('http://127.0.0.1:' + address.port + '/mcp'), {
-      requestInit: { headers: bearer(tokens.manager) },
+      requestInit: { headers: bearer(tokens.property_admin) },
     }),
   );
   const pdf = await live.callTool({
@@ -1709,7 +1781,7 @@ try {
   );
   console.log('Verified personal history isolation and guest check attachment.');
   {
-    const lead = await user('manager', hotel.id, null);
+    const lead = await user('property_admin', hotel.id, null);
     await db.staffJobTitle.create({ data: { propertyId: hotel.id, name: 'Supervisor' } });
     await db.user.update({
       where: { id: lead.id },
@@ -1809,7 +1881,7 @@ try {
     assert(!preview.staff.some((s) => s.id === admin.id));
     assert(preview.staff.some((s) => s.id === recipient.id));
     assert(!preview.staff.some((s) => s.id === people.waiter.id));
-    for (const t of [tokens.waiter, tokens.manager])
+    for (const t of [tokens.waiter, tokens.hotel_manager])
       await denied(t, 'preview_order_reassignment', { orderIds });
     await denied(scope, 'prepare_order_reassignment', {
       idempotencyKey: uuid(),
@@ -1828,7 +1900,7 @@ try {
     assert.equal(cmd.preview.moving, 3);
     assert.equal((await run('prepare_order_reassignment', args)).commandId, cmd.commandId);
     assert.equal((await approve(cmd, lead.headers)).statusCode, 403);
-    assert.equal((await approve(cmd, ownerHeaders)).statusCode, 404);
+    assert.equal((await approve(cmd, ownerHeaders())).statusCode, 404);
     const stale = await proposal('prepare_order_reassignment', {
       orderIds: [orderId],
       staffId: recipient.id,
@@ -1933,8 +2005,8 @@ try {
   assert.ok((await live.listPrompts()).prompts.some((p) => p.name === 'handover'));
   assert.ok((await live.readResource({ uri: 'hotelqr://staff/get_my_scope' })).contents.length);
   for (const name of ['list_checks', 'get_service_rates', 'get_handover', 'list_business_days'])
-    await tool(tokens.manager, name, { outletId: one.id });
-  await tool(tokens.manager, 'get_finance_summary', {
+    await tool(tokens.property_admin, name, { outletId: one.id });
+  await tool(tokens.property_admin, 'get_finance_summary', {
     outletId: one.id,
     period: { from: '2026-12-01', to: '2026-12-03' },
   });
@@ -2014,18 +2086,22 @@ try {
   const editedClient = {
     name: 'Fixture client',
     redirects: [redirect],
-    roles: [...roles, 'director', 'stock_keeper'],
+    roles: [...roles, 'director', 'stock_keeper', 'supervisor'],
     groups,
     outletIds: [],
     blockedTools: ['prepare_collection'],
   };
   const editPath = base + '/clients/' + client.id;
   assert.equal(
-    (await call('PUT', editPath, ownerHeaders, { ...editedClient, blockedTools: ['unknown_tool'] }))
-      .statusCode,
+    (
+      await call('PUT', editPath, ownerHeaders(), {
+        ...editedClient,
+        blockedTools: ['unknown_tool'],
+      })
+    ).statusCode,
     400,
   );
-  success(await call('PUT', editPath, ownerHeaders, editedClient));
+  success(await call('PUT', editPath, ownerHeaders(), editedClient));
   assert.equal((await call('GET', '/mcp', bearer(propertyOwner))).statusCode, 401);
   // Every connection tests invalid PKCE and replay. Allow the shared IP quota to reset.
   const delay = firstExchange + 61000 - Date.now();
@@ -2034,7 +2110,7 @@ try {
   const newTools = (await rpc(revisedToken, 'tools/list')).result.tools.map((t) => t.name);
   assert.ok(!newTools.includes('prepare_collection') && newTools.includes('confirm_collection'));
   await denied(revisedToken, 'prepare_collection', { outletId: one.id });
-  success(await call('PUT', base, ownerHeaders, { enabled: false }));
+  success(await call('PUT', base, ownerHeaders(), { enabled: false }));
   assert.equal((await call('GET', '/mcp', bearer(revisedToken))).statusCode, 401);
   assert.equal((await call('GET', '/mcp', bearer(tokens.group_admin))).statusCode, 401);
   assert.equal((await register(callback)).statusCode, 403);
