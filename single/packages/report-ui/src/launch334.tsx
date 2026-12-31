@@ -171,6 +171,17 @@ export function FollowUp({ rows, open }: { rows: Row[]; open: OpenTask }) {
     </section>
   );
 }
+const exercises:Record<string,string>={
+ 'HR file review':'Use two sample employees with the same name. Verify identifiers, expiry warnings and restricted document access.',
+ 'Accountant parallel payroll':'Import a reference pay run. Include offsetting variances and check each exception before signing.',
+ 'Supervisor attendance':'Compare an overnight duty, missing clock-out and overtime request. Check approved minutes before payroll.',
+ 'Manager operations':'Match the signed daily summary to the register. Check both split directions and assign one discrepancy.',
+ 'Director oversight':'Trace a disputed exception to the owner, deadline and independent decision in history.',
+ 'QR Admin recovery':'Review key escrow and backup dates. Record escalation and owner for an overdue drill.',
+ 'Year-end reconciliation':'Match gross, deductions, net and employer cost across the final month and next opening balances.',
+ 'Transfer interruption':'Simulate a lost acknowledgement. Verify the original reference before retry and confirm a single payment.',
+ 'Backup restore':'Restore an encrypted sample to an isolated database. Compare record counts and sign the evidence.'
+};
 export function Acceptance({ rows, open }: { rows: Row[]; open: OpenTask }) {
   const [team, set] = useState('');
   const selected = team || rows[0]?.serviceTeam,
@@ -179,6 +190,8 @@ export function Acceptance({ rows, open }: { rows: Row[]; open: OpenTask }) {
   return (
     <section className="pp-batch">
       <h2>Department training and acceptance</h2>
+      <progress aria-label="Current department checks" value={list.filter(r=>r.status==='Verified').length} max={list.length}/>
+      <details><summary>Practice guide · {selected}</summary>{list.map(r=><p key={r.trialArea}><strong>{r.trialArea}</strong> · {exercises[r.trialArea]}</p>)}</details>
       <select
         aria-label="Department to verify"
         value={selected}

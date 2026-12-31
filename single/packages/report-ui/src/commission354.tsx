@@ -99,6 +99,7 @@ export function controlTotals(rows: Data[], group: string, pass: string): Data[]
       records: String(lines.length),
       exceptions: String(pending.length),
       ...sums,
+      ...(group==='serviceTeam'?{readiness:Math.floor((lines.length-pending.length)*100/lines.length)+'%'}:{}),
       conclusion: pending.length ? 'Review required' : 'Ready for independent review',
     };
   });
