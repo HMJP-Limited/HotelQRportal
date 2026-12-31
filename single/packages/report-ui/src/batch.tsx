@@ -1,7 +1,7 @@
 import {reviewRows} from './import-review'
 import {draftNumbers} from './commission-tools';
 import { sheetDownload } from './spreadsheet';
-import { useState } from 'react';
+import { useState,useEffect,useRef } from 'react';
 import { unzipSync, strFromU8 } from 'fflate';
 type Fields = Record<string, string>;
 type Form = {
@@ -338,6 +338,30 @@ export function Planner({
   const [state, set] = useState<{ pin: string; qr: string; draft: Fields[] }>(),
     [error, fail] = useState(''),
     [busy, wait] = useState(false);
+  const [rotate,toggle]=useState(false),[remaining,count]=useState(0);
+  const issued=useRef(0),point=useRef(''),generation=useRef(0);
+  const request=useRef(call);request.current=call;
+  useEffect(()=>{
+    if(!state?.pin)return;
+    let active=true;
+    const id=setInterval(async()=>{
+      const left=Math.max(0,120-Math.ceil((Date.now()-issued.current)/1000));count(left);
+      if(left>15||(!rotate&&left))return;
+      clearInterval(id);
+      if(!rotate||document.hidden){set(undefined);toggle(false);return}
+      const token=generation.current;
+      const start=Date.now();
+      set(undefined);
+      wait(true);
+      try{
+        const data=await request.current('Station',{outlet:point.current});
+        if(token===generation.current){issued.current=start;count(120);set(data)}
+      }catch(e){fail((e as Error).message);toggle(false)}finally{wait(false)}
+    },1000);
+    const hide=()=>{if(document.hidden&&active){generation.current++;set(undefined);toggle(false)}};
+    document.addEventListener('visibilitychange',hide);
+    return ()=>{active=false;clearInterval(id);document.removeEventListener('visibilitychange',hide)};
+  },[state,rotate]);
   return (
     <details className="pp-batch">
       <summary>Generate a roster or display an attendance code</summary>
@@ -352,6 +376,7 @@ export function Planner({
           wait(true);
           fail('');
           try {
+            point.current=f.outlet;issued.current=Date.now();count(120);set(undefined);
             set(
               await call(((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement).value, f),
             );
@@ -361,7 +386,7 @@ export function Planner({
             wait(false);
           }
         }}
-        onChange={() => set(undefined)}
+        onChange={() => {generation.current++;set(undefined);toggle(false)}}
       >
         <label>
           Outlet
@@ -373,7 +398,10 @@ export function Planner({
         {state?.pin && (
           <figure>
             <img src={state.qr} alt="Attendance PIN" />
-            <figcaption>{state.pin}</figcaption>
+            <figcaption>{state.pin} · {remaining}s remaining · {point.current}</figcaption>
+            <button type="button" onClick={()=>toggle(!rotate)}>{rotate?'Stop automatic renewal':'Renew every 105 seconds'}</button>
+            <button type="button" onClick={()=>{generation.current++;set(undefined);toggle(false)}}>Hide code</button>
+            <p>Keep this tab visible. Hidden codes remain valid until replaced or expired.</p>
           </figure>
         )}
         <div className="pp-actions">
