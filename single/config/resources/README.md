@@ -128,3 +128,14 @@ Use `consolidate-edge.sh BASE_IMAGE PUBLIC_TREE REVISION NEW_IMAGE` with a fixed
 
 ### Idle API builds
 Run `python3 archive-builds.py` for the candidate list. With `--apply` the job serialises with deployments, archives idle untracked API build outputs older than two days in each release root and checks the archive against the original files before removal. Restore with `tar -xzf archived-api-build.tar.gz` in an empty recovery directory. Storage monitoring uses a 30 GiB target. A blocked scheduled sweep retries after two minutes.
+
+### Compact web releases
+
+For every portal release build a clean base from the exact running image using
+`edge-runtime.Dockerfile` with RUNTIME set to that image. Compare the Caddy
+binary and module list with the live server. Refresh this Dockerfile when
+the pinned runtime changes. Use `compact-edge.py CONTAINER NEW_DIRECTORY RECEIPT...`
+with the configured number of previous sealed release manifests. It reads
+only the listed assets and public download sidecars. Overlay the two new
+dist trees and check every file hash in the candidate image. Keep existing
+rollback images intact. Never recursively copy the live /srv tree for testing.
