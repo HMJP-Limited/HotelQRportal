@@ -1,3 +1,4 @@
+import {MigrationDesk} from './commission354';
 import { MyDesk, Launch, FollowUp, Acceptance, type OpenTask } from './launch334';
 import {SalaryScenario} from './salary-scenario'
 import {Commission} from './commission';
@@ -740,6 +741,7 @@ export function People({
               </button>
             ))}
           </nav>
+          {area==='People'&&forms.some(f=>f.kind==='Employee')&&<MigrationDesk key={url} open={openTask} rows={state.sheets?.find(s=>s.title==='Staff migration register')?.rows??[]}/>}
           {area==='People'&&unlinked.length>0&&<details className="pp-batch"><summary>Accounts without a staff file · {unlinked.length}</summary>
           <p>Confirm identity and number before creating a file. Existing roles stay unchanged.</p>
           <table><thead><tr><th>Staff login</th><th>Identity check</th><th>Action</th></tr></thead><tbody>{unlinked.map(([id,name])=><tr key={id}><td>{name} · {id.slice(-6)}</td><td>{unlinked.filter(x=>x[1]===name).length>1?'Same name · verify account':'Check staff number'}</td><td><button type="button" onClick={()=>{editForm('Employee');setSubject(id);requestAnimationFrame(()=>document.querySelector('.pp-fields')?.scrollIntoView({block:'center'}))}}>Prepare file</button></td></tr>)}</tbody></table></details>}

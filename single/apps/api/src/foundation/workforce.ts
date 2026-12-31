@@ -1319,6 +1319,12 @@ export async function workforce(
         : undefined;
     const sheets: Sheet[] = [];
     if(hr&&enabled('Personnel files')){
+      sheets.push({area:'People',title:'Staff migration register',rows:Array.from(new Map(staff.map(s=>[s.id,s])).values()).map(s=>{
+        const e=all.find(x=>x.kind==='Employee'&&x.decision!=='Declined'&&x.fields.login===s.id);
+        const invite=rows.filter(x=>x.kind==='StaffInvite'&&x.fields.login===s.id).sort((a,b)=>b.fields.verifiedThrough.localeCompare(a.fields.verifiedThrough))[0];
+        const expiry=invite?.fields.verifiedThrough||'';
+        return {login:s.id,name:s.name,role:[...new Set(staff.filter(a=>a.id===s.id).map(a=>a.role))].join(', '),number:e?.fields.number||'',expiry,check:staff.some(a=>a.id!==s.id&&a.name.trim().toLowerCase()===s.name.trim().toLowerCase())?' · Same name':'',status:e?employees.some(a=>a.id===e.id)?'Linked':'Pending review':!invite?'Unlinked':rows.some(a=>a.kind==='Starter'&&a.fields.inviteId===invite.id)?'Details received':expiry<hotel.today?'Expired':'Awaiting onboarding'};
+      })})
       sheets.push({area:'People',title:'Employee file completeness',rows:rollout344.completeness(rows,hotel.today)})
       sheets.push({area:'People',title:'Staff invitations',rows:rows.filter(r=>r.kind==='StaffInvite').map(r=>({invitation:r.id,recipient:staff.find(s=>s.id===r.fields.login)?.name||'Inactive',expiry:r.fields.verifiedThrough,status:employees.some(e=>e.fields.login===r.fields.login)?'Registered':rows.some(a=>a.kind==='Starter'&&a.fields.inviteId===r.id)?'Reviewed':r.fields.verifiedThrough<hotel.today?'Expired':'Awaiting onboarding'}))})
     }
