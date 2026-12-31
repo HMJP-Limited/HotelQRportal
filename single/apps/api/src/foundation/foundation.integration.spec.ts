@@ -1692,6 +1692,19 @@ it('does not infer checkout for an overdue desk stay', async () => {
   await expect(confirm(later)).rejects.toMatchObject({ status: 400 });
 });
 
+it('P08-06 R01 and R03: one room-night survives competing holds and late confirmation', async () => {
+  const { hold, claims, expire, confirm } = await reservationFixture();
+  const results = await Promise.allSettled([hold(1, 2), hold(1, 2)]);
+  const winners = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+  expect(winners).toHaveLength(1);
+  expect((await claims()).map((row) => row.booking)).toEqual(winners);
+  await expire(winners[0]!);
+  const replacement = await hold(1, 2);
+  await expect(confirm(winners[0]!)).rejects.toMatchObject({ status: 400 });
+  await confirm(replacement);
+  expect((await claims()).map((row) => row.booking)).toEqual([replacement]);
+});
+
 it('serializes competing overlapping holds and maintenance without partial claims', async () => {
   const { p, post, admin, room, hold, claims, search } = await reservationFixture();
   const results = await Promise.allSettled([

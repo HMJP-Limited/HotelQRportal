@@ -1642,11 +1642,11 @@ it('isolates delayed Paystack verification, duplicate callbacks and refund or re
     secure,
     gateway as unknown as CollectionsService,
   );
-  const check = () =>
+  const check = (id = uuid()) =>
     controller.folioAction(
       supervisor,
       p,
-      folioInput.parse({ ...q, booking, id: uuid(), op: 'checkOnline' }),
+      folioInput.parse({ ...q, booking, id, op: 'checkOnline' }),
       'verified',
     );
   await check();
@@ -1654,10 +1654,21 @@ it('isolates delayed Paystack verification, duplicate callbacks and refund or re
   await check();
   expect((await list()).paid).toBe(0);
   amount = 24600;
-  await check();
+  const verification = uuid();
+  await check(verification);
+  await check(verification);
   expect((await list()).paid).toBe(24600);
   await register();
-  await run(admit((await preview()).options[0]));
+  const arrival = admit((await preview()).options[0]);
+  await run(arrival);
+  expect(await run(arrival)).toMatchObject({ stay: booking, message: 'Already recorded' });
+  expect(await list()).toMatchObject({ paid: 24600, applied: 24600 });
+  expect(
+    await db.$queryRaw`select role from stay_occupants where property_id=${p} and stay=${booking}`,
+  ).toEqual([{ role: 'Lead' }]);
+  expect(
+    await db.$queryRaw`select stay from stay_segments where property_id=${p} and booking=${booking}`,
+  ).toEqual([{ stay: booking }]);
   await legacy('Departure', { total: '0' });
   for (const event of ['refund.processed', 'charge.dispute.create', 'charge.reversed']) {
     const report = {

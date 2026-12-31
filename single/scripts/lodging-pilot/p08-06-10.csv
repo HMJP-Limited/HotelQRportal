@@ -1,0 +1,20 @@
+Date UTC,Runtime,ID,Case,Isolated evidence,Result,Follow-up
+2026-12-31,3d1d11e6,R01,Concurrent holds,Two simultaneous claims produced one booking and one room-night.,Passed,Hotel review pending
+2026-12-31,3d1d11e6,R02,Future availability,Adjacent nights were bookable. Unknown and overdue departures blocked unsafe sales.,Passed,Hotel review pending
+2026-12-31,3d1d11e6,R03,Expired holds,A replacement took the released night. Late confirmation of the old hold failed.,Passed,Hotel review pending
+2026-12-31,3d1d11e6,R04,Walk-ins,"Competing claims, occupancy and stale inspections blocked admission. A clean replacement succeeded once.",Passed,Hotel review pending
+2026-12-31,3d1d11e6,R05,Check-in replay,"Repeated prepaid admission retained one stay, one lead and one applied ₦246 payment.",Passed,Hotel review pending
+2026-12-31,3d1d11e6,R06,Moves and dates,The original bill survived a move and late posting. A conflicting extension was refused.,Passed,Hotel review pending
+2026-12-31,3d1d11e6,R07,Turnover,Repeated close produced one task. Self-inspection and stale release were refused.,Passed,Hotel review pending
+2026-12-31,3d1d11e6,R08,Maintenance,Unsafe destinations blocked arrivals and moves. Release required independent checks and cleaning.,Passed,Hotel review pending
+2026-12-31,3d1d11e6,R09,Reconnect,A stale price was rejected. Exclusive permits blocked competing admissions. An enquiry replayed as a draft.,Passed,Hotel review pending
+2026-12-31,3d1d11e6,R10,Export scope,Foreign export refused. The target property audit count did not change. Masking passed separately.,Blocked,Trace one rejected foreign export to its redacted denial log.
+2026-12-31,3d1d11e6,F01,Deposit replay,"Delayed verification, repeated deposit verification and duplicate post-departure callbacks left one ₦246 advance.",Passed,Hotel review pending
+2026-12-31,3d1d11e6,F02,Receipt matching,"Pending claims stayed unpaid. Invalid beneficiary, reference, currency and amount went to review.",Passed,Hotel review pending
+2026-12-31,3d1d11e6,F03,Credit checkout,"Unsettled extras blocked bypass. Independent credit approval, limits and one-time billing passed.",Passed,Hotel review pending
+2026-12-31,3d1d11e6,F04,Night recovery,Two recovery workers resumed a partial run. The stay posted once and the business day advanced once.,Passed,Hotel review pending
+2026-12-31,3d1d11e6,F05,Drawer totals,"Cash, POS and verified transfers stayed distinct. A ₦1,000 shortage retained its owner during review.",Passed,Hotel review pending
+2026-12-31,3d1d11e6,F06,Last bar item,One of two sales won. Voiding the winner restored one unit. Retrying the void left one unit.,Passed,Hotel review pending
+2026-12-31,3d1d11e6,F07,Move and reprint,"Order routing, move replay, late posting and marked thermal copies passed separately.",Blocked,Follow one QR order through a move to a marked physical reprint and compare the ledger.
+2026-12-31,3d1d11e6,F08,Business date,Lagos midnight and lodging cutoff stayed independent. Corrections retained earlier dated events.,Passed,Hotel review pending
+2026-12-31,3d1d11e6,F09,Restore and replay,A restored Android batch was resubmitted and reviewed twice. One ₦500 POS payment remained.,Passed,Hotel review pending

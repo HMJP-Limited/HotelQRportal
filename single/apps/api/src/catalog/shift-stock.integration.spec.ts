@@ -149,6 +149,16 @@ it('serializes concurrent last-unit sales and rolls back the losing order', asyn
   expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
   expect(await count(inner)).toBe(0);
   expect(await db.order.count({ where: { outletId: inner } })).toBe(1);
+  const sale = await db.order.findFirstOrThrow({
+    where: { outletId: inner },
+    include: { items: true },
+  });
+  expect(sale.items).toHaveLength(1);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await db.orderItem.update({ where: { id: sale.items[0]!.id }, data: { status: 'voided' } });
+    await db.order.update({ where: { id: sale.id }, data: { status: 'voided' } });
+    expect(await count(inner)).toBe(1);
+  }
 });
 it('holds card stock immediately, releases abandoned attempts and never debits twice', async () => {
   const { inner, stock, count, order } = await fixture();
