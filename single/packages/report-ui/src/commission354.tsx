@@ -81,7 +81,7 @@ export function MigrationDesk({
     </details>
   );
 }
-export function controlTotals(rows: Data[], group: string, pass: string) {
+export function controlTotals(rows: Data[], group: string, pass: string): Data[] {
   return [...new Set(rows.map((x) => x[group]))].sort().map((value) => {
     const lines = rows.filter((x) => x[group] === value);
     const pending = lines.filter((x) => x.status !== pass);
