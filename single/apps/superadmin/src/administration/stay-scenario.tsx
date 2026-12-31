@@ -49,11 +49,25 @@ export function scenario(
     gross: arrivals * (total + early + late) + noShow * Math.round((total * penalty) / 100),
   };
 }
-export function groupTerms(base:number,rooms:number,minimum:number,discount:number,deposit:number){
- if(![base,rooms,minimum,discount,deposit].every(x=>Number.isSafeInteger(x)&&x>=0)||minimum<1||rooms<minimum||discount>100||deposit>100||!Number.isSafeInteger(base*rooms*100))throw Error('Check group minimum, rooms and percentages.');
- const price=base-Math.round(base*discount/100);
- const advance=Math.round(price*deposit/100)*rooms;
- return {price,advance,remaining:price*rooms-advance};
+export function groupTerms(
+  base: number,
+  rooms: number,
+  minimum: number,
+  discount: number,
+  deposit: number,
+) {
+  if (
+    ![base, rooms, minimum, discount, deposit].every((x) => Number.isSafeInteger(x) && x >= 0) ||
+    minimum < 1 ||
+    rooms < minimum ||
+    discount > 100 ||
+    deposit > 100 ||
+    !Number.isSafeInteger(base * rooms * 100)
+  )
+    throw Error('Check group minimum, rooms and percentages.');
+  const price = base - Math.round((base * discount) / 100);
+  const advance = Math.round((price * deposit) / 100) * rooms;
+  return { price, advance, remaining: price * rooms - advance };
 }
 export function StayScenario({
   start,
@@ -68,11 +82,25 @@ export function StayScenario({
   bands: Band[];
   quote: (count: number) => Promise<number>;
 }) {
-  const [inputs, set] = useState([1, 0, 2, 1, 1, 0, 0, 0, 0, 0, 0,1,0,0]),
+  const [inputs, set] = useState([1, 0, 2, 1, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0]),
     [result, show] = useState(''),
     [busy, wait] = useState(false);
-  const [adults, children, max, stock, sold, cancel, noShow, penalty, early, late, childFee,minimum,discount,deposit] =
-    inputs;
+  const [
+    adults,
+    children,
+    max,
+    stock,
+    sold,
+    cancel,
+    noShow,
+    penalty,
+    early,
+    late,
+    childFee,
+    minimum,
+    discount,
+    deposit,
+  ] = inputs;
   const n = (Date.parse(end) - Date.parse(start)) / 86400000;
   const errors = !(n > 0 && n <= 365)
     ? ['Select a stay of 1 to 365 nights']
@@ -96,7 +124,7 @@ export function StayScenario({
           'Match the quoted guest total and the room capacity. At least one adult is required.',
         );
       const total = await quote(guests);
-      const terms=groupTerms(total,sold,minimum,discount,deposit);
+      const terms = groupTerms(total, sold, minimum, discount, deposit);
       const r = scenario(
         terms.price + children * childFee * n * 100,
         stock,
@@ -114,7 +142,11 @@ export function StayScenario({
           r.occupancy +
           '% occupancy · ₦' +
           (r.gross / 100).toLocaleString('en-NG') +
-          ' projected gross · Room deposits ₦'+(terms.advance/100).toLocaleString('en-NG')+' · Room balance before cancellations and extras ₦'+(terms.remaining/100).toLocaleString('en-NG')+(discount?' · Confirm negotiated rate approval before booking':''),
+          ' projected gross · Room deposits ₦' +
+          (terms.advance / 100).toLocaleString('en-NG') +
+          ' · Room balance before cancellations and extras ₦' +
+          (terms.remaining / 100).toLocaleString('en-NG') +
+          (discount ? ' · Confirm negotiated rate approval before booking' : ''),
       );
     } catch (e) {
       show(e instanceof Error ? e.message : 'Check the quotation');

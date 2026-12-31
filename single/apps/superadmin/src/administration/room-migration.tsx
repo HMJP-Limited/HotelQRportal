@@ -50,10 +50,11 @@ export function RoomMigration({
   stage: (s: string) => void;
 }) {
   const [edits, set] = useState<Record<string, Choice>>({});
-  const [zone,filter]=useState(''),[code,select]=useState('');
-  const area=(r:Source)=>[r.wing,r.floor,r.section].map(x=>x||'—').join(' / ');
-  const all=proposals(rooms, groups, edits);
-  const rows = all.filter(({r})=>!zone||area(r)===zone),
+  const [zone, filter] = useState(''),
+    [code, select] = useState('');
+  const area = (r: Source) => [r.wing, r.floor, r.section].map((x) => x || '—').join(' / ');
+  const all = proposals(rooms, groups, edits);
+  const rows = all.filter(({ r }) => !zone || area(r) === zone),
     ready = rows.filter((r) => r.reason === 'Ready');
   if (!all.length) return null;
   return (
@@ -65,14 +66,62 @@ export function RoomMigration({
         Keep the existing room number and QR identity. Check the category and guest limit against
         the register. Create missing categories first. Only ready rows enter the preview below.
       </p>
-      <label>Wing / floor / section<select value={zone} onChange={e=>filter(e.target.value)}><option value="">All rooms</option>{[...new Set(all.map(({r})=>area(r)))].sort().map(x=><option key={x}>{x}</option>)}</select></label>
-      <label>Batch category<select value={code} onChange={e=>select(e.target.value)}><option value="">Choose category</option>{groups.map(g=><option key={g.code}>{g.code}</option>)}</select></label>
-      <button type="button" disabled={!code||!rows.some(({r})=>!r.occupied&&!r.promised)} onClick={()=>{
-        const g=groups.find(x=>x.code===code);if(!g)return;
-        set({...edits,...Object.fromEntries(rows.filter(({r})=>!r.occupied&&!r.promised).map(({r,capacity})=>[r.id,{category:code,capacity:capacity||String(g.capacity)}]))})
-      }}>Draft for available rooms in view</button>
-      <button type="button" onClick={()=>set(Object.fromEntries(Object.entries(edits).filter(([id])=>!rows.some(({r})=>r.id===id))))}>Reset visible drafts</button>
-      <p>{rows.length-ready.length} blocked · {rows.filter(({r})=>r.promised||r.occupied).length} protected from batch edits. Verify QR, photos and amenities before publication.</p>
+      <label>
+        Wing / floor / section
+        <select value={zone} onChange={(e) => filter(e.target.value)}>
+          <option value="">All rooms</option>
+          {[...new Set(all.map(({ r }) => area(r)))].sort().map((x) => (
+            <option key={x}>{x}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Batch category
+        <select value={code} onChange={(e) => select(e.target.value)}>
+          <option value="">Choose category</option>
+          {groups.map((g) => (
+            <option key={g.code}>{g.code}</option>
+          ))}
+        </select>
+      </label>
+      <button
+        type="button"
+        disabled={!code || !rows.some(({ r }) => !r.occupied && !r.promised)}
+        onClick={() => {
+          const g = groups.find((x) => x.code === code);
+          if (!g) return;
+          set({
+            ...edits,
+            ...Object.fromEntries(
+              rows
+                .filter(({ r }) => !r.occupied && !r.promised)
+                .map(({ r, capacity }) => [
+                  r.id,
+                  { category: code, capacity: capacity || String(g.capacity) },
+                ]),
+            ),
+          });
+        }}
+      >
+        Draft for available rooms in view
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          set(
+            Object.fromEntries(
+              Object.entries(edits).filter(([id]) => !rows.some(({ r }) => r.id === id)),
+            ),
+          )
+        }
+      >
+        Reset visible drafts
+      </button>
+      <p>
+        {rows.length - ready.length} blocked ·{' '}
+        {rows.filter(({ r }) => r.promised || r.occupied).length} protected from batch edits. Verify
+        QR, photos and amenities before publication.
+      </p>
       <div style={{ maxHeight: 430, overflow: 'auto' }}>
         <table>
           <thead>
@@ -87,7 +136,9 @@ export function RoomMigration({
           <tbody>
             {rows.map(({ r, category, capacity, reason }) => (
               <tr key={r.id}>
-                <td>{r.number} · {area(r)} {r.occupied?"Occupied":r.promised?"Reserved":""}</td>
+                <td>
+                  {r.number} · {area(r)} {r.occupied ? 'Occupied' : r.promised ? 'Reserved' : ''}
+                </td>
                 <td>
                   {r.oldType || '—'} / {r.oldCapacity || '—'}
                 </td>
