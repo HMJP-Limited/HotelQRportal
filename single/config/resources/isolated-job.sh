@@ -11,4 +11,4 @@ sh "$(dirname "$0")/build-reserve.sh" "$base"
 TMPDIR=$(mktemp -d "$base/build-XXXXXXXX")
 export TMPDIR
 trap 'rm -rf -- "$TMPDIR"' EXIT
-"$@"
+python3 -I "$(dirname "$0")/build-budget.py" "$@"
