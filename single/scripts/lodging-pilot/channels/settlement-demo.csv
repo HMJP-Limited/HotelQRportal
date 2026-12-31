@@ -1,0 +1,7 @@
+batch,source,gross,commission,refunds,settlement,revenue,adjustment
+DEMO1,control,6000000,400000,2000000,,4000000,0
+DEMO1,partner,6000000,400000,2000000,3600000,,0
+DEMO1,accounts,6000000,400000,2000000,3600000,4000000,0
+DEMO2,control,2000000,0,2000000,,0,0
+DEMO2,partner,2000000,0,2000000,0,,0
+DEMO2,accounts,2000000,0,2000000,0,0,0

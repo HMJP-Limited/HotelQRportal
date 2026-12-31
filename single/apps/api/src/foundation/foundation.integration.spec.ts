@@ -3966,7 +3966,7 @@ it('pilot continuity: serialises competing switches and rolls back capture with 
 
 import * as web from './direct.js';
 async function webHotel(percent = 50) {
-  const { p, admin, room, post, today, desk } = await fixture();
+  const { p, admin, room, post, today, desk, finance } = await fixture();
   await post(admin, 'RoomType', { room, type: 'DLX', capacity: '2' });
   await seedApproved(p, room);
   await post(admin, 'Rate', {
@@ -4011,7 +4011,7 @@ async function webHotel(percent = 50) {
   });
   const hold = (data = q) => db.$transaction((tx) => web.reserve(tx, p, data, () => 'encrypted'));
   const readWeb = () => web.status(db, p, q.secret);
-  return { p, room, desk, post, hold, q, readWeb, search };
+  return { p, admin, finance, room, desk, post, hold, q, readWeb, search };
 }
 it('direct web rechecks terms, rejects stale access and confirms one verified advance under replay', async () => {
   const { p, hold, q, readWeb, search } = await webHotel();
@@ -4435,4 +4435,115 @@ it('F10 a paused writer never accepts a new allocation or exposes inventory', as
   expect(await send(first)).toMatchObject({ state: 'Writer paused' });
   expect(await send({ action: 'pull' })).toEqual({ stop: true });
   expect(await nights()).toEqual([{ claims: 0, nights: 0 }]);
+});
+
+it('P09-17 matches an approved deposit, blocks a paid cancellation and republishes the refunded room', async () => {
+  const { p, admin, finance, post, send, first, amend, cancel, nights } = await partnerHotel();
+  const availability = async (available: number) => {
+    await db.$executeRaw`update channel_feed set created=now()-interval '5 minutes' where property_id=${p}`;
+    await db.$transaction((tx) => publish(tx, p));
+    const feed = await send({ action: 'pull' });
+    expect(feed).toMatchObject({
+      snapshot: {
+        rows: expect.arrayContaining([expect.objectContaining({ date: first.arrival, available })]),
+      },
+    });
+    await send({ action: 'ack', sequence: (feed as { sequence: string }).sequence });
+  };
+  await availability(1);
+  expect(await send(first)).toMatchObject({ state: 'Applied' });
+  expect(await send(amend)).toMatchObject({ state: 'Applied' });
+  expect(await nights()).toEqual([{ nights: 3, claims: 1 }]);
+  await availability(0);
+  const [{ booking }] = await db.$queryRaw<
+    { booking: string }[]
+  >`select booking from channel_links where property_id=${p}`;
+  const ref = uuid();
+  const ticket = await post(finance, 'Deposit', {
+    booking,
+    direction: 'Receipt',
+    total: '20000',
+    account: 'Bank',
+    reference: ref,
+  });
+  expect(await send(cancel)).toMatchObject({ state: 'Review payment or offline allocation' });
+  await post(admin, 'Approve', { ticket });
+  expect(await send({ ...cancel, event: 'paid' })).toMatchObject({
+    state: 'Review payment or offline allocation',
+  });
+  const report = {
+    action: 'compare',
+    date: first.arrival,
+    category: first.category,
+    rate: first.rate,
+    available: 0,
+    nightly: null,
+    bookings: [first.external],
+    payments: [{ reference: ref, external: first.external, kobo: 2000000 }],
+  };
+  expect(await send(report)).toEqual({ differences: 0 });
+  expect(await send({ ...report, payments: [] })).toEqual({ differences: 1 });
+  const refund = await post(finance, 'Deposit', {
+    booking,
+    direction: 'Refund',
+    total: '20000',
+    account: 'Bank',
+    reference: uuid(),
+  });
+  await post(admin, 'Approve', { ticket: refund });
+  expect(await send({ ...cancel, event: 'cleared' })).toMatchObject({ state: 'Applied' });
+  expect(await nights()).toEqual([{ nights: 0, claims: 0 }]);
+  await availability(1);
+  expect(
+    await send({ ...report, available: 1, nightly: 2000000, bookings: [], payments: [] }),
+  ).toEqual({ differences: 0 });
+});
+it('P09-19 rehearses feed expiry, stop-sale, buffered revisions and reconciled restart', async () => {
+  const { p, send, first, amend, cancel, nights, process } = await partnerHotel();
+  const refresh = () => db.$transaction((tx) => publish(tx, p));
+  await refresh();
+  const feed = (await send({ action: 'pull' })) as { sequence: string };
+  expect(await send(first)).toMatchObject({ state: 'Applied' });
+  await db.$executeRaw`update channel_feed set created=now()-interval '5 minutes' where property_id=${p}`;
+  expect(await send({ action: 'pull' })).toEqual({ stop: true });
+  await expect(send({ action: 'ack', sequence: feed.sequence })).rejects.toThrow();
+  await refresh();
+  expect(
+    await db.$queryRaw`select state from channel_feed where property_id=${p} and seq=${feed.sequence}::bigint`,
+  ).toEqual([{ state: 'Failed' }]);
+  const enable = async (on: boolean) =>
+    db.$executeRaw`update hotel_controls set data=jsonb_build_object('json',jsonb_set((data->>'json')::jsonb,'{enabled}',to_jsonb(${on}::boolean))::text),revision=revision+1 where property_id=${p} and code='external-bookings'`;
+  await enable(false);
+  for (const data of [cancel, amend, { ...first, external: 'X2', event: 'stop' }])
+    expect(await send(data)).toEqual({ stop: true });
+  expect(await nights()).toEqual([{ nights: 2, claims: 1 }]);
+  expect(await db.$queryRaw`select event from channel_inbox where property_id=${p}`).toEqual([
+    { event: 'e1' },
+  ]);
+  // The partner holds sales closed while buffered changes are reconciled.
+  await enable(true);
+  expect(await send({ action: 'pull' })).toEqual({ stop: true });
+  expect(await send(cancel)).toMatchObject({ state: 'Waiting' });
+  expect(await send(amend)).toMatchObject({ state: 'Applied' });
+  expect(await process(cancel)).toBe('Applied');
+  expect(await send(cancel)).toMatchObject({ state: 'Applied' });
+  expect(await nights()).toEqual([{ nights: 0, claims: 0 }]);
+  expect(
+    await send({
+      action: 'compare',
+      date: first.arrival,
+      category: first.category,
+      rate: first.rate,
+      available: 1,
+      nightly: 2000000,
+      bookings: [],
+      payments: [],
+    }),
+  ).toEqual({ differences: 0 });
+  await refresh();
+  const next = (await send({ action: 'pull' })) as { sequence: string };
+  expect(BigInt(next.sequence)).toBeGreaterThan(BigInt(feed.sequence));
+  expect(await send({ action: 'ack', sequence: next.sequence })).toEqual({
+    acknowledged: next.sequence,
+  });
 });
