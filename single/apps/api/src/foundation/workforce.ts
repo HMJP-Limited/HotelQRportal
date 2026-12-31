@@ -1,3 +1,4 @@
+import * as rollout344 from './operations344.js'
 import * as rollout from './operations334.js'
 import * as ops from './operations324.js';
 import {posAttendance} from './workforce-planning.js';
@@ -364,6 +365,7 @@ export async function workforce(
   const modules: Data = {
     CoveragePlan:'Roster planner',
     PersonnelCase:'Personnel files',
+    StaffInvite:'Personnel files',Starter:'Personnel files',
     StationKey: 'Station',
     KioskEvent: 'Station',
     SalesBonus: 'Hospitality',
@@ -401,6 +403,7 @@ export async function workforce(
     ServiceLog: 'Hospitality',
   };
   const allowed = (k: string) =>
+    (k!=='Starter'||(!me&&enabled('My workspace')&&rows.some(r=>r.kind==='StaffInvite'&&r.fields.login===who&&r.fields.verifiedThrough>=hotel.today&&!all.some(a=>a.kind==='Starter'&&a.decision!=='Declined'&&a.fields.inviteId===r.id))))&&
     (k !== 'MyContacts' || (!!me && enabled('Personnel files'))) &&
     (k !== 'OpeningTrial'||policy?.preview==='Enabled') &&
     (k !== 'PayInquiry' || (desk && review)) &&
@@ -432,6 +435,8 @@ export async function workforce(
     if (k === 'Tools') return admin;
     if (k === 'Document') return hr;
     if (k === 'KioskEvent') return hr || r.author === who;
+    if(k==='Starter')return hr||r.author===who;
+    if(k==='StaffInvite')return hr;
     if (k === 'MyContacts' || k === 'Request') return hr || r.author === who;
     if (['Time', 'Leave', 'Duty', 'Cover'].includes(k))
       return teamScope(r.fields) || (!!me && me.id === r.fields.employee);
@@ -514,6 +519,7 @@ export async function workforce(
     if (['Exchange', 'Receipt'].includes(r.kind)) return review && !treasury;
     if (r.kind === 'Departure') return admin;
     if (r.kind === 'KioskEvent') return hr;
+    if(r.kind==='Starter')return hr;
     if (r.kind === 'MyContacts' || r.kind === 'Request') return hr;
     if (
       [
@@ -1306,6 +1312,11 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if(hr&&enabled('Personnel files')){
+      sheets.push({area:'People',title:'Employee file completeness',rows:rollout344.completeness(rows,hotel.today)})
+      sheets.push({area:'People',title:'Staff invitations',rows:rows.filter(r=>r.kind==='StaffInvite').map(r=>({invitation:r.id,recipient:staff.find(s=>s.id===r.fields.login)?.name||'Inactive',expiry:r.fields.verifiedThrough,status:employees.some(e=>e.fields.login===r.fields.login)?'Registered':rows.some(a=>a.kind==='Starter'&&a.fields.inviteId===r.id)?'Reviewed':r.fields.verifiedThrough<hotel.today?'Expired':'Awaiting onboarding'}))})
+    }
+    if(allowed('Starter'))sheets.push({area:'Self service',title:'My invitation',rows:rows.filter(r=>r.kind==='StaffInvite'&&r.fields.login===who&&r.fields.verifiedThrough>=hotel.today).map(r=>({invitation:r.id,expiry:r.fields.verifiedThrough}))})
     if((pay||review)&&policy?.preview==='Enabled'){sheets.push({area:'Payroll',title:'Payroll migration · calculated minus historical NGN',rows:rollout.migration(rows)});sheets.push({area:'Payroll',title:'Opening balances · trial only',rows:rows.filter(r=>r.kind==='OpeningTrial').map(r=>rollout.openingTrial(r.fields))})}
     if(hr&&enabled('Roster planner'))sheets.push({area:'Roster',title:'Relief candidates and NGN forecast · 22–06 nights, premiums excluded, full window',rows:rollout.staffing(rows)})
     if(hr&&policy?.timekeeping==='Enabled')sheets.push({area:'Attendance',title:'Duty and punch exceptions · approved evidence',rows:rollout.attendanceAudit(rows.filter(x=>x.kind!=='KioskEvent'||enabled('Station')),hotel.now,hotel.tz)})
@@ -4006,6 +4017,7 @@ export async function workforce(
   if (v.login || v.supervisor)
     for (const id of [v.login, v.supervisor].filter(Boolean))
       permit(staff.some((x) => x.id === id));
+  if(k==='StaffInvite'||k==='Starter')rollout344.onboarding(all,k,v,target?.author??who,hotel.today,target?.id)
   if(k==='SecurityCase') {
     requireThat(v.deadline>=v.day&&v.outcomeNote.trim()&&v.owner.trim(),'Record a valid response and deadline')
     const previous=rows.find(x=>x.kind==='SecurityCase'&&x.fields.reference===v.reference)

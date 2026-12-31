@@ -1,6 +1,6 @@
 # HotelQR POS for Windows x64
 
-RC48.340 includes shift corrections, housekeeping turnover, and order and payment times on staff views and receipts.
+RC48.341 includes shift corrections, housekeeping turnover, and order and payment times on staff views and receipts.
 
 RC48.127 adds Supervisor and Stock Keeper dashboards with scoped duty queues and independent correction controls.
 

@@ -13,7 +13,7 @@ export const Route = createFileRoute('/people')({
 function Workspace() {
   const user = currentUser()!;
   const ids = Array.from(new Set(user.roles.map((r) => r.propertyId)));
-  const [property, select] = useState(ids[0]!);
+  const [property, select] = useState(ids.find(id=>id===new URLSearchParams(window.location.search).get('propertyId'))??ids[0]!);
   useWorkspaceScope({ propertyId: property });
   return (
     <main className="staff-page">
