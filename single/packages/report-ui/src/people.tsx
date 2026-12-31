@@ -1,4 +1,4 @@
-import {MigrationDesk} from './commission354';
+import {MigrationDesk,Certification} from './commission354';
 import { MyDesk, Launch, FollowUp, Acceptance, type OpenTask } from './launch334';
 import {SalaryScenario} from './salary-scenario'
 import {Commission} from './commission';
@@ -741,6 +741,7 @@ export function People({
               </button>
             ))}
           </nav>
+          {area==='Payroll'&&<Certification rows={state.sheets?.find(s=>s.title.startsWith('Payroll migration ·'))?.rows??[]}/>}
           {area==='People'&&forms.some(f=>f.kind==='Employee')&&<MigrationDesk key={url} open={openTask} rows={state.sheets?.find(s=>s.title==='Staff migration register')?.rows??[]}/>}
           {area==='People'&&unlinked.length>0&&<details className="pp-batch"><summary>Accounts without a staff file · {unlinked.length}</summary>
           <p>Confirm identity and number before creating a file. Existing roles stay unchanged.</p>

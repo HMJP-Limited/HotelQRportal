@@ -13,3 +13,34 @@ export function MigrationDesk({rows,open}:{rows:Data[];open:(k:string,f:Data)=>v
  <table><thead><tr>{['Account','Role','Staff file','Invitation expires','Next step'].map(x=><th key={x}>{x}</th>)}</tr></thead>
  <tbody>{visible.map(r=><tr key={r.login}><td>{r.name} · {r.login.slice(-6)}{r.check}</td><td>{r.role}</td><td>{r.number} {r.status}</td><td>{r.expiry}</td><td>{['Unlinked','Expired'].includes(r.status)&&<button onClick={()=>open('StaffInvite',{login:r.login})}>Prepare invitation</button>}{!r.number&&r.status!=='Pending review'&&<button onClick={()=>open('Employee',{login:r.login})}>Prepare file</button>}</td></tr>)}</tbody></table></details>
 }
+export function controlTotals(rows:Data[],group:string,pass:string){
+ return [...new Set(rows.map(x=>x[group]))].sort().map(value=>{
+ const lines=rows.filter(x=>x[group]===value);
+ const pending=lines.filter(x=>x.status!==pass);
+ const sums=group==='period'?Object.fromEntries(['gross','paye','employeePension','net','employerCost'].map(k=>[k,(lines.reduce((s,x)=>s+Math.round(Number(x[k])*100),0)/100).toFixed(2)])):{};
+ return {[group]:value,records:String(lines.length),exceptions:String(pending.length),...sums,conclusion:pending.length?'Review required':'Ready for independent review'};
+ });
+}
+export function Certification({rows,department=false}:{rows:Data[];department?:boolean}){
+ const key=department?'serviceTeam':'period',title=department?'Department readiness':'Parallel payroll comparison · NGN';
+ const summary=controlTotals(rows,key,department?'Verified':'Agrees');
+ if(!summary.length)return null;
+ function print(r:Data){
+ const win=window.open('','_blank');if(!win)return;
+ win.opener=null;
+ const doc=win.document;
+ function add(tag:string,text:string){const node=doc.createElement(tag);node.textContent=text;doc.body.append(node);return node}
+ doc.title=title;doc.body.style.cssText='font:14px system-ui;margin:6%;line-height:1.6';
+ add('h2','LadyLynx POS');add('h1',title);add('p',new Date().toISOString());
+ add('h3',r[key]+' · '+r.conclusion);
+ add('p',Object.entries(r).map(([k,v])=>k+' '+v).join('  ·  '));
+ for(const x of rows.filter(x=>x[key]===r[key]))add('p',Object.entries(x).map(([k,v])=>k+' '+v).join('  ·  ')).style.breakInside='avoid';
+ add('p','I independently checked the evidence and recorded all exceptions. This review does not authorise payment or activation.');
+ add('p','Reviewer __________________ Signature __________________ Date __________');
+ win.print()
+ }
+ return <details className="pp-batch"><summary>{title} · review certificates</summary>
+ {!department&&<p>Calculated less historical amounts. Opposing differences still need individual review. Missing records count as exceptions.</p>}
+ <button onClick={()=>sheetDownload(title.split(' · ')[0],summary,'xlsx')}>Export totals</button>
+ <table><thead><tr>{Object.keys(summary[0]).map(k=><th key={k}>{k}</th>)}<th>Evidence</th></tr></thead><tbody>{summary.map(r=><tr key={r[key]}>{Object.entries(r).map(([k,v])=><td key={k}>{v}</td>)}<td><button onClick={()=>print(r)}>Print review</button></td></tr>)}</tbody></table></details>
+}
