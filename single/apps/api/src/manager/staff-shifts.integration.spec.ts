@@ -180,6 +180,17 @@ it('manages overnight shifts within scope and prints the operator’s Daily Summ
         id: s.id,
         canManage: role === 'hotel_manager',
       });
+      if (role === 'supervisor') {
+        const row = (await ctrl.board(p, authorised, { day })).rows[0];
+        expect(row).toMatchObject({ canPrint: false, canSpreadsheet: false });
+        for (const issue of ['print', 'xlsx'] as const)
+          await expect(
+            ctrl.shiftSummary(p, s.id, authorised, {
+              issue,
+              updatedAt: new Date(row.updatedAt).toISOString(),
+            }),
+          ).rejects.toMatchObject({ status: 403 });
+      }
       expect((await ctrl.board(p, await add(role, b), { day })).count).toBe(0);
     }
     const board = await ctrl.board(p, lead, { day });

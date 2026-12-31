@@ -1,3 +1,4 @@
+import { SplitReview, supervisorOnly } from '../features/supervision.js';
 import { canSee } from '../lib/portal-policy.js';
 import { createFileRoute, redirect } from '@tanstack/react-router';
 import { currentUser } from '../lib/auth.js';
@@ -24,5 +25,6 @@ export const Route = createFileRoute('/split-orders')({
 function SplitPage() {
   const { propertyId } = Route.useSearch();
   const user = currentUser()!;
+  if (supervisorOnly(propertyId)) return <SplitReview property={propertyId} />;
   return <Preparation page key={user.id + propertyId} property={propertyId} user={user.id} />;
 }

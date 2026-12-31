@@ -1,4 +1,6 @@
-import {executive} from '../auth/business-policy.js'
+import { executive } from '../auth/business-policy.js';
+import { related, repeatSelection } from '../order/repeat-orders.js';
+import { lead, recordEvidence, evidence, splitReview } from './supervision.js';
 import { dutyBoard } from './duty-board.js';
 
 import {
@@ -95,7 +97,7 @@ async function access(tx: Tx, p: string, a: Actor) {
     !a.lockedStation &&
       !a.mcpGrantId &&
       !a.id.startsWith('assist_') &&
-      (!a.roles.some((r) => r.role === 'director')||executive(a,p)),
+      (!a.roles.some((r) => r.role === 'director') || executive(a, p)),
   );
   const active = await tx.roleAssignment.findMany({
     where: {
@@ -111,7 +113,7 @@ async function access(tx: Tx, p: string, a: Actor) {
       active.some((x) => staffAssignment(x).role === r.role && x.outletId === (r.outletId ?? null)),
   );
   allow(roles.length);
-  const owner = executive(a,p)||roles.some((r) => !r.outletId && r.role === 'group_admin');
+  const owner = executive(a, p) || roles.some((r) => !r.outletId && r.role === 'group_admin');
   const tasks = await myTasks(tx, { ...a, roles });
   const blind = !!(
     await tx.$queryRaw<
@@ -274,6 +276,61 @@ async function service(tx: Tx, p: string, start: Date, end: Date) {
 @UseGuards(JwtAuthGuard)
 export class HotelOperations {
   constructor(private db: PrismaClient) {}
+  @Get('review-matches')
+  @Header('Cache-Control', 'private, no-store')
+  reviewMatches(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() a: Actor,
+    @Query('order') order = '',
+  ) {
+    return this.db.$transaction(async (tx) => {
+      allow(lead(await access(tx, p, a)) && order.trim().length > 0 && order.length <= 72);
+      const source = await tx.order.findFirst({
+        where: { propertyId: p, number: order.trim(), isSynthetic: false, retiredBatchId: null },
+        select: repeatSelection,
+      });
+      if (!source) return null;
+      return {
+        number: source.number,
+        items: source.items.map(
+          (x) =>
+            x.quantity + ' × ' + String((x.menuItemSnapshot as { name?: string })?.name ?? 'Item'),
+        ),
+        matches: await related(tx, source),
+      };
+    });
+  }
+  @Get('rounds')
+  @Header('Cache-Control', 'private, no-store')
+  rounds(@Param('propertyId', ParseUUIDPipe) p: string, @CurrentUser() a: Actor) {
+    return this.db.$transaction(async (tx) => evidence(tx, p, a.id, await access(tx, p, a)));
+  }
+  @Post('rounds')
+  record(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() a: Actor,
+    @Body() raw: unknown,
+  ) {
+    return this.db.$transaction(async (tx) =>
+      recordEvidence(tx, p, a.id, await access(tx, p, a), raw),
+    );
+  }
+  @Get('split-review')
+  @Header('Cache-Control', 'private, no-store')
+  splits(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() a: Actor,
+    @Query('search') search = '',
+    @Query('day') day = '',
+  ) {
+    if (typeof search !== 'string' || typeof day !== 'string') throw new BadRequestException();
+    return salesLedger(false, () =>
+      this.db.$transaction(
+        async (tx) => splitReview(tx, p, await access(tx, p, a), search.trim(), day),
+        { isolationLevel: 'RepeatableRead', timeout: 20000 },
+      ),
+    );
+  }
   @Get()
   @Header('Cache-Control', 'private, no-store')
   async read(

@@ -194,5 +194,73 @@ it('separates general manager reads, assigned tasks, financial approval and veri
   expect(counts.duty?.areas).toContain('Deliveries');
   await db.$executeRaw`delete from staff_page_grants where assignment_id=${keeper.assignment}`;
   expect((await api.read(p, keeper)).duty?.areas).not.toContain('Counts');
+  const shift = await db.staffShift.create({
+    data: {
+      propertyId: p,
+      userId: lead.id,
+      role: 'supervisor',
+      createdBy: lead.id,
+      origin: 'staff_login',
+      startsAt: new Date(Date.now() - 100000),
+      endsAt: new Date(Date.now() + 3600000),
+    },
+  });
+  const round = {
+    kind: 'round',
+    id: randomUUID(),
+    shift: shift.id,
+    phase: 'Start',
+    check: 'Safety',
+    note: 'Exit blocked',
+    result: 'Fail',
+  };
+  await expect(api.rounds(p, worker)).rejects.toThrow();
+  await expect(api.record(p, lead, round)).rejects.toThrow();
+  const failed = { ...round, owner: gm.id, due: new Date(Date.now() + 600000).toISOString() };
+  await expect(api.record(p, lead, failed)).resolves.toMatchObject({ id: round.id });
+  await expect(api.record(p, lead, failed)).resolves.toMatchObject({ id: round.id });
+  await expect(api.record(p, lead, { ...failed, id: randomUUID() })).rejects.toThrow();
+  expect((await api.rounds(p, lead)).log).toHaveLength(1);
+  await db.$executeRaw`insert into duty_stock_counts(property_id,outlet_id,shift_id,staff_id,phase,details) values(${p},${o},${shift.id},${lead.id},'opening','{"lines":[{"quantity":10,"expected":10,"name":"Water"}]}'::jsonb)`;
+  const count = (await api.rounds(p, gm)).stock[0]!;
+  const check = {
+    kind: 'witness',
+    id: randomUUID(),
+    shift: shift.id,
+    outlet: o,
+    phase: 'opening',
+    version: count.version,
+    observed: [10],
+    note: 'Counted on site',
+  };
+  await expect(api.record(p, lead, check)).rejects.toThrow();
+  await expect(api.record(p, gm, { ...check, observed: [null] })).rejects.toThrow();
+  await expect(api.record(p, gm, { ...check, version: 'a'.repeat(64) })).rejects.toThrow();
+  await expect(api.record(p, gm, check)).resolves.toMatchObject({ id: check.id });
+  await expect(api.record(p, gm, { ...check, id: randomUUID() })).rejects.toThrow();
+  await db.$executeRaw`update duty_stock_counts set details='{"lines":[{"quantity":7,"expected":10,"name":"Water"}]}'::jsonb where shift_id=${shift.id}`;
+  const updated = await api.rounds(p, gm);
+  expect(updated.log).not.toContainEqual(expect.objectContaining({ reference: count.version }));
+  await expect(api.record(p, gm, { ...check, id: randomUUID() })).rejects.toThrow();
+  await expect(
+    api.record(p, gm, {
+      ...check,
+      id: randomUUID(),
+      version: updated.stock[0]!.version,
+      observed: [7],
+    }),
+  ).rejects.toThrow();
+  await expect(
+    api.record(p, gm, {
+      ...check,
+      id: randomUUID(),
+      version: updated.stock[0]!.version,
+      observed: [null],
+      owner: lead.id,
+      due: failed.due,
+    }),
+  ).resolves.toMatchObject({ issue: expect.any(String) });
+  await expect(api.reviewMatches(p, worker, 'missing')).rejects.toThrow();
+  await expect(api.reviewMatches(p, gm, 'missing')).resolves.toBeNull();
   await db.$disconnect();
 });

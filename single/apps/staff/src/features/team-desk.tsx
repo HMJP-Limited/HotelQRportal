@@ -1,3 +1,4 @@
+import { Carry } from './supervision.js';
 import { useState, useEffect, useRef } from 'react';
 import { useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -270,6 +271,13 @@ function Desk({ page, hotel, picker }: { page: Page; hotel: string; picker: Reac
           )}
         </div>
       </header>
+      {id === 'shift-handover' &&
+        user.roles.some(
+          (r) =>
+            r.propertyId === hotel &&
+            !r.outletId &&
+            ['supervisor', 'hotel_manager', 'group_admin', 'property_admin'].includes(r.role),
+        ) && <Carry property={hotel} />}
       <QueryNotice query={q} label={page.label} />
       {!online && <p role="alert">Offline. Reconnect to make changes.</p>}
       {notice && <p role="status">{notice}</p>}

@@ -767,6 +767,21 @@ export class ShiftDutyController {
     return {
       ...data,
       ended,
+      canPrint:
+        shift.userId === a.id ||
+        !a.roles.some((r) => r.propertyId === p && r.role === 'supervisor') ||
+        a.roles.some(
+          (r) =>
+            r.propertyId === p &&
+            (!r.outletId || r.outletId === shift.outletId) &&
+            ['accountant', 'hotel_manager', 'group_admin', 'property_admin'].includes(r.role),
+        ) ||
+        (await myTasks(this.db, a)).some(
+          (g) =>
+            g.propertyId === p &&
+            (!g.outletId || g.outletId === shift.outletId) &&
+            g.tasks.includes('shifts.print'),
+        ),
       canVerify,
       version,
       verified: checked ? { at: checked.createdAt, name: reviewer?.name || 'Reviewer' } : null,

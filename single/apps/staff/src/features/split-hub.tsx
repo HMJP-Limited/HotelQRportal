@@ -1,3 +1,4 @@
+import { SplitReview, supervisorOnly } from '../features/supervision.js';
 import { ReasonField } from '@hotelqr/report-ui';
 import { splitAccess } from '../lib/portal-policy.js';
 import { Link, redirect } from '@tanstack/react-router';
@@ -101,6 +102,11 @@ export function SplitReminder({ property, site }: { property: string; site?: str
 }
 export function SplitHub({ path, property: p }: { path: SplitPagePath; property: string }) {
   const user = currentUser()!;
+  if (
+    supervisorOnly(p) &&
+    ['/split-dashboard', '/split-incoming', '/split-outgoing'].includes(path)
+  )
+    return <SplitReview property={p} direction={path} />;
   const title = splitPages.find((i) => i.to === path)!.label;
   if (path === '/split-incoming' || path === '/split-outgoing')
     return <Preparation property={p} user={user.id} page initialMode={path.slice(7)} />;

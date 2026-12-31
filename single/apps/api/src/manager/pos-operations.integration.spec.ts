@@ -268,7 +268,7 @@ it('routes mixed bills atomically and matches one payment with separate simulate
     expect(await register.read(cashier, own)).toMatchObject({
       bills: [],
       totals: { sales: 0 },
-      daily:{incoming:0,breakfast:0},
+      daily: { incoming: 0, breakfast: 0 },
       splitFlows: [{ incoming: false, orders: 1, sales: 35000, due: 35000 }],
     });
     await db.$executeRaw`update split_sales set staff_id=${cashier.id} where order_id=${id} and destination=${source}`;
@@ -289,8 +289,8 @@ it('routes mixed bills atomically and matches one payment with separate simulate
       const start = new Date(Date.parse(today) - (days - 1) * 86400000).toISOString().slice(0, 10);
       const q = { ...own, start, end: today, variant: 'pending' as const };
       expect(await register.read(cashier, q)).toMatchObject({
-        daily:{incoming:0,breakfast:0},
-      splitFlows: [{ incoming: false, orders: 1, sales: 35000, executive: 0, due: 35000 }],
+        daily: { incoming: 0, breakfast: 0 },
+        splitFlows: [{ incoming: false, orders: 1, sales: 35000, executive: 0, due: 35000 }],
         bills: [
           {
             number,
@@ -334,6 +334,27 @@ it('routes mixed bills atomically and matches one payment with separate simulate
     const drinkPart = (await billParts())[1]!;
     expect(drinkPart.staff_id).toBeNull();
     expect(drinkPart.orderedBy).toBe('cashier');
+    const { splitReview } = await import('./supervision.js');
+    const scope = { roles: [{ role: 'supervisor' }], tasks: [], blind: false, can: () => false };
+    const audit = await splitReview(db, propertyId, scope, drinkPart.number, '');
+    expect(audit.orders[0]?.total).toEqual(drinkPart.total);
+    expect(audit.orders[0]?.parts.reduce((sum, v) => sum + v.amount, 0)).toBe(drinkPart.total);
+    expect(audit.orders[0]?.orderedBy).toBe('cashier');
+    expect(
+      (
+        await splitReview(
+          db,
+          propertyId,
+          { ...scope, roles: [{ role: 'supervisor', outletId: bar }] },
+          drinkPart.number,
+          '',
+        )
+      ).orders,
+    ).toEqual([]);
+    await expect(
+      splitReview(db, propertyId, { ...scope, roles: [{ role: 'waiter' }] }, '', ''),
+    ).rejects.toThrow();
+
     expect((await ledger(db, propertyId, cook)).rows).toEqual([]);
     await expect(
       db.$transaction((tx) => assign(tx, propertyId, cashier, drinkPart.id, { version: 1 })),
@@ -343,7 +364,7 @@ it('routes mixed bills atomically and matches one payment with separate simulate
     const race = await Promise.allSettled([claim(), claim()]);
     expect(race.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     expect(await register.read(barCash, { ...own, site: bar })).toMatchObject({
-      daily:{incoming:35000,breakfast:0},
+      daily: { incoming: 35000, breakfast: 0 },
       splitFlows: [{ incoming: true, outlet: 'Restaurant', orders: 1, sales: 35000, due: 35000 }],
     });
     expect((await personalOrders(db, barCash, propertyId, history)).orders[0]).toMatchObject({
@@ -435,7 +456,7 @@ it('routes mixed bills atomically and matches one payment with separate simulate
     expect(await stats(next)).toMatchObject({ total: 0, paid: 0 });
     expect(await register.read(cashier, own)).toMatchObject({
       bills: [{ number, due: 0 }],
-      daily:{incoming:0,breakfast:0},
+      daily: { incoming: 0, breakfast: 0 },
       splitFlows: [{ incoming: false, orders: 1, sales: 35000, due: 0 }],
       receipts: [],
     });
@@ -536,6 +557,43 @@ it('routes mixed bills atomically and matches one payment with separate simulate
     expect(await db.payment.count({ where: { orderId: full } })).toBe(1);
     expect((await balances(db, [full])).map((s) => s.due)).toEqual([0, 0]);
     const second = await createBill();
+    const { recordEvidence } = await import('./supervision.js');
+    const senior = await db.user.create({
+      data: {
+        id: uid(),
+        email: uid() + '@example.invalid',
+        propertyId,
+        status: 'active',
+        name: 'Accounts',
+        roleAssignments: { create: { role: 'accountant', propertyId } },
+      },
+    });
+    const orderNumber = async (id: string) =>
+      (await db.order.findUniqueOrThrow({ where: { id } })).number;
+    const pair = {
+      kind: 'exception',
+      id: uid(),
+      reason: 'Possible duplicate',
+      note: 'Compare payment evidence',
+      owner: senior.id,
+      due: new Date(Date.now() + 3600000).toISOString(),
+      order: await orderNumber(full),
+      related: await orderNumber(second),
+    };
+    const flag = (b: typeof pair) =>
+      db.$transaction((tx) => recordEvidence(tx, propertyId, supervisor.id, scope, b));
+    await expect(flag({ ...pair, owner: cashier.id })).rejects.toThrow();
+    await expect(flag({ ...pair, related: pair.order })).rejects.toThrow();
+    await expect(flag(pair)).resolves.toMatchObject({ issue: expect.any(String) });
+    await expect(flag(pair)).resolves.toMatchObject({ id: pair.id });
+    await expect(
+      flag({ ...pair, id: uid(), order: pair.related, related: pair.order }),
+    ).rejects.toThrow();
+    expect(
+      await db.$queryRaw`select count(*)::int as n from operations_cases where property=${propertyId} and category='Settlement'`,
+    ).toEqual([{ n: 1 }]);
+    expect(await db.payment.count({ where: { orderId: full } })).toBe(1);
+    expect(await db.payment.count({ where: { orderId: second } })).toBe(0);
     await post(second, 'portion', 900000, 1);
     expect((await balances(db, [second])).map((s) => s.due)).toEqual([1500000, 0]);
     await expect(post(second, 'full', 2400000)).rejects.toThrow();

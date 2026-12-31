@@ -30,6 +30,12 @@ async function access(db: PrismaClient, p: string, u: string, email = false) {
   let managers: Role[] = roles.filter(
     (r) => leads.includes(r.role) || (!email && ['accountant', 'hotel_manager'].includes(r.role)),
   );
+  if (!email && roles.some((r) => r.role === 'supervisor')) {
+    const grants = await db.$queryRaw<
+      { outlet: string | null }[]
+    >`select g.outlet_id as outlet from staff_effective_grants g join role_assignments a on a.id=g.assignment_id and g.role=a.role and g.user_id=a."userId" and g.property_id=a."propertyId" and g.outlet_id is not distinct from a."outletId" join users u on u.id=a."userId" where (a."outletId" is null or exists(select 1 from outlets where id=a."outletId" and status='active' and "propertyId"=${p})) and u.status='active' and a."propertyId"=${p} and a."userId"=${u} and a.role='supervisor' and coalesce(a.scope,'')<>'unassigned' and 'shifts.history'=ANY(g.tasks)`;
+    managers.push(...grants.map((g) => ({ role: 'supervisor', outletId: g.outlet })));
+  }
   if (roles.some((r) => r.role === 'director')) {
     const { config } = await directorScope(db, p, u);
     if (

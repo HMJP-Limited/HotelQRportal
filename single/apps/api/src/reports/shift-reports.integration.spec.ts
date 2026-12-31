@@ -150,6 +150,33 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
     const controller = new ShiftDutyController(db, {} as AuthService);
     const closing = await controller.report(propertyId, accounts, '1', d.id);
     expect(closing.canVerify).toBe(true);
+    const duty = await create('supervisor');
+    const supervisor = await reloadActor(db, duty.id);
+    expect((await shiftHistory(db, propertyId, duty.id, {})).count).toBe(0);
+    await expect(controller.report(propertyId, supervisor, '1', d.id)).rejects.toMatchObject({
+      status: 403,
+    });
+    await db.$executeRaw`insert into staff_page_grants(assignment_id,user_id,property_id,role,tasks) select id,"userId","propertyId",role,array['shifts.history'] from role_assignments where "userId"=${duty.id}`;
+    expect((await shiftHistory(db, propertyId, duty.id, {})).count).toBeGreaterThan(0);
+    expect(await controller.report(propertyId, supervisor, '1', d.id)).toMatchObject({
+      canVerify: false,
+      canPrint: false,
+    });
+    await db.$executeRaw`update staff_page_grants set tasks=array['shifts.history','shifts.print'] where user_id=${duty.id}`;
+    expect(await controller.report(propertyId, supervisor, '1', d.id)).toMatchObject({
+      canVerify: false,
+      canPrint: true,
+    });
+    await expect(
+      controller.verifyReport(propertyId, supervisor, d.id, {
+        version: closing.version,
+        confirmed: true,
+      }),
+    ).rejects.toThrow();
+    await db.$executeRaw`delete from staff_page_grants where user_id=${duty.id}`;
+    await expect(controller.report(propertyId, supervisor, '1', d.id)).rejects.toMatchObject({
+      status: 403,
+    });
     const ack = { version: closing.version, confirmed: true as const };
     await expect(controller.verifyReport(propertyId, employee, d.id, ack)).rejects.toThrow(
       'independent reviewer',

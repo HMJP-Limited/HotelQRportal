@@ -74,7 +74,14 @@ export const secondary: Record<string, string> = {
   ...Object.fromEntries(storePages.map((p) => [p.to, p.label])),
   '/management/catalogue/sku': 'SKU & Barcodes',
 };
-export const stocktakingRoles = ['stock_keeper', 'accountant', 'hotel_manager', 'property_admin', 'director', 'group_admin'];
+export const stocktakingRoles = [
+  'stock_keeper',
+  'accountant',
+  'hotel_manager',
+  'property_admin',
+  'director',
+  'group_admin',
+];
 export const accessPages: Record<string, string> = {
   '/stocktaking': 'Stocktaking',
   ...handoffs,
@@ -109,7 +116,12 @@ export function canSee(
   outlet?: string,
 ) {
   if (path === '/stocktaking')
-    return user.roles.some(r=>!r.outletId && (!property || r.propertyId===property) && stocktakingRoles.includes(r.role));
+    return user.roles.some(
+      (r) =>
+        !r.outletId &&
+        (!property || r.propertyId === property) &&
+        stocktakingRoles.includes(r.role),
+    );
   if (path === '/greetings')
     return user.roles.some(
       (r) =>
@@ -123,7 +135,8 @@ export function canSee(
           r.propertyId,
         ).length > 0,
     );
-  if (path === '/business-approvals') return user.roles.some(r => !property || r.propertyId === property);
+  if (path === '/business-approvals')
+    return user.roles.some((r) => !property || r.propertyId === property);
   if (path === '/my-balances' || path === '/assisted-orders')
     return takesOrders(user, property, outlet);
   if (user.roles.some((r) => r.role === 'director')) {
@@ -489,7 +502,9 @@ export function groupActions(
       role === 'director'
       ? [
           'Review shifts and transactions',
-          'Print staff summaries',
+          role === 'supervisor'
+            ? 'Print own summaries. Team printing and spreadsheets require separate permissions.'
+            : 'Print staff summaries',
           ...(role === 'supervisor' || role === 'accountant' || role === 'director'
             ? []
             : ['Extend shifts and decide requests']),
@@ -608,7 +623,9 @@ export function groupActions(
   if (path === '/accounts')
     return lead || role === 'accountant' ? ['Review scoped sales, receipts and closing tasks'] : [];
   if (path === '/stocktaking')
-    return stocktakingRoles.includes(role) ? ['Open stocktaking within the authorised property'] : [];
+    return stocktakingRoles.includes(role)
+      ? ['Open stocktaking within the authorised property']
+      : [];
   if (path === '/stores' || storePage(path))
     return admin
       ? ['Manage stores, stock and purchases', 'Review transfers, counts and production']

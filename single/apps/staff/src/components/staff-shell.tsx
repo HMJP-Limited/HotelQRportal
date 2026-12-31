@@ -1039,7 +1039,17 @@ function StaffWorkspace({
       path === '/' ? 'home' : path === '/my-access' ? 'access' : path.slice(1);
     const nav: Nav[] = items.map((item) => {
       const id = idFor(item.to);
-      sections.set(id, sidebarGroup(item));
+      const section = sidebarGroup(item);
+      sections.set(
+        id,
+        portal.role !== 'supervisor'
+          ? section
+          : id === 'hotel-operations'
+            ? 'Duty'
+            : ['security', 'notifications', 'access'].includes(id) || section === 'Account'
+              ? 'My account'
+              : section,
+      );
       return [
         id,
         item.label,
@@ -1047,6 +1057,28 @@ function StaffWorkspace({
         id === 'staff-shifts' ? pendingShifts.data?.pending : undefined,
       ];
     });
+    if (portal.role === 'supervisor') {
+      const first = [
+        'hotel-operations',
+        'staff-shifts',
+        'shift-reports',
+        'my-shifts',
+        'shift-handover',
+      ];
+      const rank = (id: string) => (first.includes(id) ? first.indexOf(id) : 99);
+      nav.sort((a, b) => rank(a[0]) - rank(b[0]));
+      const home = nav.findIndex(([id]) => id === 'home');
+      if (home >= 0 && nav.some(([id]) => id === 'hotel-operations')) nav.splice(home, 1);
+      const split = nav.find(([id]) => id === 'split-orders');
+      if (split) split[1] = 'Split review';
+      const history = nav.find(([id]) => id === 'shift-reports');
+      if (history)
+        history[1] = user.grants?.some(
+          (g) => g.propertyId === propertyId && g.tasks.includes('shifts.history'),
+        )
+          ? 'Team shift history'
+          : 'My shift history';
+    }
     const personal: Nav[] = [
       ['access', 'My access', ShieldCheck],
       ['security', 'My account security', KeyRound],

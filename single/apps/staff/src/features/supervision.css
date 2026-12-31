@@ -1,0 +1,105 @@
+.sv,
+.sv-health {
+  background: var(--surface, #fff);
+  color: inherit;
+  padding: 16px;
+  border: 1px solid #cbd9e6;
+  border-radius: 12px;
+  margin: 12px 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sv-health,
+.sv-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.sv-health {
+  font-size: 0.9rem;
+  justify-content: space-between;
+}
+.sv-health[data-alert='true'] {
+  color: #854000;
+  background: #fff4d6;
+}
+.sv-row {
+  align-items: end;
+  margin: 10px 0;
+}
+.sv label {
+  display: grid;
+  gap: 6px;
+  flex: 1 1 200px;
+  min-width: 0;
+  margin: 6px 0;
+}
+.sv :is(button, input, select, textarea) {
+  font: inherit;
+  border: 1px solid #b3c6d7;
+  border-radius: 8px;
+  min-height: 42px;
+  padding: 8px;
+  max-width: 100%;
+  min-width: 0;
+}
+.sv button {
+  cursor: pointer;
+}
+.sv button:is([aria-pressed='true'], .primary) {
+  background: #175e51;
+  color: white;
+}
+.sv fieldset {
+  padding: 10px;
+  min-width: 0;
+  border: 0;
+}
+.sv details {
+  padding: 14px 0;
+  border-top: 1px solid #cbd9e6;
+}
+.sv summary {
+  cursor: pointer;
+}
+.sv-scroll {
+  overflow: auto;
+}
+.sv table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 580px;
+}
+.sv :is(td, th) {
+  padding: 10px;
+  text-align: left;
+  border-bottom: 1px solid #cbd9e6;
+}
+.sv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 8px;
+}
+.sv-grid > div,
+.sv summary span {
+  border-radius: 8px;
+  padding: 10px;
+  background: #eef4fb;
+  color: #183450;
+}
+@media print {
+  .ho:has(.sv-proof) > *:not(.sv),
+  .ho .sv:has(.sv-proof) > *:not(.sv-proof) {
+    display: none !important;
+  }
+  .ho .sv-proof .sv-scroll {
+    overflow: visible;
+  }
+  .sv-proof table {
+    min-width: 0;
+  }
+  .sv-proof tr {
+    break-inside: avoid;
+  }
+}

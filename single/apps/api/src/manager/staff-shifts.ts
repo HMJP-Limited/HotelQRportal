@@ -1,3 +1,4 @@
+import { myTasks } from '../staff/tasks.js';
 import { permitted, candidates, policy } from './shift-correction.js';
 import { limitedManager, gmStaffRoles } from '../auth/team-scope.js';
 import {
@@ -67,6 +68,15 @@ async function roster(tx: Tx, p: string, a: Actor, where: Prisma.StaffShiftWhere
     !(await tx.user.count({ where: { id: a.id, status: 'active' } }))
   )
     throw new ForbiddenException();
+  const restricted =
+    a.roles.some((r) => r.propertyId === p && r.role === 'supervisor') &&
+    !a.roles.some(
+      (r) =>
+        r.propertyId === p &&
+        !r.outletId &&
+        ['accountant', 'hotel_manager', 'property_admin', 'group_admin'].includes(r.role),
+    );
+  const grants = restricted ? await myTasks(tx, a) : [];
   const rules = await policy(tx, p);
   const shifts = await tx.staffShift.findMany({
     where: {
@@ -143,6 +153,29 @@ async function roster(tx: Tx, p: string, a: Actor, where: Prisma.StaffShiftWhere
       {
         ...shift,
         staff: user.name,
+        canPrint:
+          !restricted ||
+          s.userId === a.id ||
+          (targets.length > 0 &&
+            targets.every((id) =>
+              grants.some(
+                (g) =>
+                  g.propertyId === p &&
+                  (!g.outletId || g.outletId === id) &&
+                  g.tasks.includes('shifts.print'),
+              ),
+            )),
+        canSpreadsheet:
+          !restricted ||
+          (targets.length > 0 &&
+            targets.every((id) =>
+              grants.some(
+                (g) =>
+                  g.propertyId === p &&
+                  (!g.outletId || g.outletId === id) &&
+                  g.tasks.includes('shifts.spreadsheet'),
+              ),
+            )),
         canManage: eligible && !a.roles.some((r) => r.role === 'director') && covers(write),
         canBackdate: eligible && permitted(a, p, 'shifts.backdate', targets, rules),
         canEnd: eligible && !a.roles.some((r) => r.role === 'director') && endAllowed,
@@ -322,6 +355,10 @@ export async function shiftOutput(
   const { report, design } = await db.$transaction(
     async (tx) => {
       const shift = await boardShift(tx, p, a, id, q.updatedAt, false);
+      if (q.issue && q.issue !== 'xlsx' && !shift.canPrint)
+        throw new ForbiddenException('Team print permission required.');
+      if (q.issue === 'xlsx' && !shift.canSpreadsheet)
+        throw new ForbiddenException('Team spreadsheet permission required.');
       const sites = await outlets(tx, p);
       const report = await activity(tx, sites, shift);
       return { report, design: sites[0]!.property.receiptPrintDesign };

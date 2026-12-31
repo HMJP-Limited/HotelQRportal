@@ -1,3 +1,6 @@
+import { Health } from './terminal-health.js';
+import { currentUser } from '../lib/auth.js';
+import { Review, SplitReview } from './supervision.js';
 import { DutyWork, type Duty } from './duty-work.js';
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -166,6 +169,7 @@ function Table({ headers, rows }: { headers: string; rows: ReactNode[][] }) {
   );
 }
 export function HotelOperations({ property, user }: { property: string; user: string }) {
+  const [order, selectOrder] = useState('');
   const [tab, go] = useState('Brief'),
     [day, date] = useState(''),
     [search, find] = useState(''),
@@ -387,9 +391,27 @@ export function HotelOperations({ property, user }: { property: string; user: st
       });
   const match = (...v: unknown[]) =>
     v.join(' ').toLowerCase().includes(search.trim().toLowerCase());
+  const me = currentUser();
+  const roles =
+    me?.roles.filter(
+      (r) =>
+        r.propertyId === property &&
+        ['supervisor', 'hotel_manager', 'property_admin', 'group_admin'].includes(r.role),
+    ) ?? [];
+  const lead = roles.some((r) => !r.outletId);
+  const split =
+    roles.length > 0 ||
+    me?.grants?.some((g) => g.propertyId === property && g.tasks.includes('duty.splits'));
+  const reviews = lead ? ['Shift checks', 'Stock witness', 'Order issues'] : [];
+  const inspect = (number: string, view: string) => {
+    selectOrder(number);
+    jump(view);
+  };
   const tabs = [
     'Brief',
     'Follow-ups',
+    ...reviews,
+    ...(split ? ['Split review'] : []),
     ...(d.rooms ? ['Rooms'] : []),
     ...(d.breakfast ? ['Breakfast'] : []),
     ...(can('sales') ? ['Sales & cash'] : []),
@@ -460,31 +482,52 @@ export function HotelOperations({ property, user }: { property: string; user: st
       </header>
       <nav>
         {tabs.map((t) => (
-          <button key={t} aria-pressed={tab === t} onClick={() => jump(t)}>
+          <button key={t} aria-pressed={tab === t} onClick={() => inspect('', t)}>
             {t === 'Brief' && d.duty ? 'Duty worklist' : t}
             {t === 'Follow-ups' ? ' · ' + cases.length : ''}
           </button>
         ))}
       </nav>
-      <div className="ho-tools">
-        <input
-          type="search"
-          placeholder="Search this view"
-          value={search}
-          onChange={(e) => find(e.target.value)}
+      {(lead || d.duty?.supervisor) && <Health user={user} at={q.dataUpdatedAt} />}
+      {reviews.includes(tab) ? (
+        <Review
+          key={property + user + tab + order}
+          tab={tab}
+          initial={order}
+          time={time}
+          reload={() => void q.refetch()}
+          property={property}
         />
-        {can('coordinate') && (
-          <button className="primary" onClick={() => open({ action: 'Open' })}>
-            <Plus size={16} />
-            New follow-up
-          </button>
-        )}
-        {d.owner && <button onClick={() => open({ action: 'Limit' })}>Approval limits</button>}
-      </div>
+      ) : tab === 'Split review' && split ? (
+        <SplitReview
+          key={property + order}
+          initial={order}
+          property={property}
+          report={lead ? (n) => inspect(n, 'Order issues') : undefined}
+        />
+      ) : (
+        <div className="ho-tools">
+          <input
+            type="search"
+            placeholder="Search this view"
+            value={search}
+            onChange={(e) => find(e.target.value)}
+          />
+          {can('coordinate') && (
+            <button className="primary" onClick={() => open({ action: 'Open' })}>
+              <Plus size={16} />
+              New follow-up
+            </button>
+          )}
+          {d.owner && <button onClick={() => open({ action: 'Limit' })}>Approval limits</button>}
+        </div>
+      )}
       {tab === 'Brief' && d.duty && (
         <DutyWork
           key={property + user + day}
           data={d.duty}
+          inspect={split ? (n) => inspect(n, 'Split review') : undefined}
+          report={lead ? (n) => inspect(n, 'Order issues') : undefined}
           time={time}
           search={search}
           property={property}

@@ -1,3 +1,4 @@
+import { requireSync } from './terminal-health.js';
 import { SplitTotals } from '../desktop/split-totals.js';
 import { EndShift, ReasonField } from '@hotelqr/report-ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -51,6 +52,8 @@ type Row = {
   updatedAt: string;
   outlet: string;
   state: 'active' | 'ended' | 'upcoming';
+  canPrint?: boolean;
+  canSpreadsheet?: boolean;
   canManage: boolean;
   canEnd: boolean;
   canBackdate: boolean;
@@ -246,9 +249,8 @@ function CorrectShift({
     lock(true);
     fail('');
     try {
-      const request = (confirm:boolean) => api<{ preview?: Review; saved?: boolean }>(
-        path + '/corrections/review',
-        {
+      const request = (confirm: boolean) =>
+        api<{ preview?: Review; saved?: boolean }>(path + '/corrections/review', {
           method: 'POST',
           body: JSON.stringify({
             target: row
@@ -259,11 +261,10 @@ function CorrectShift({
             reason,
             ...(confirm && preview && { confirm: { review: preview.review, acknowledge: true } }),
           }),
-        },
-      );
-      const result = await request(!!preview).catch(async e=>{
-        if(!preview || !(e instanceof ApiError) || e.status!==409) throw e;
-        const refreshed=await request(false);
+        });
+      const result = await request(!!preview).catch(async (e) => {
+        if (!preview || !(e instanceof ApiError) || e.status !== 409) throw e;
+        const refreshed = await request(false);
         fail('The impact changed. Check the refreshed figures before confirming again.');
         return refreshed;
       });
@@ -274,8 +275,12 @@ function CorrectShift({
         );
       else review(result.preview);
     } catch (e) {
-      if (e instanceof ApiError && e.status===403 && preview) {
-        fail(e.message.startsWith('Request failed') ? 'Verification did not complete. Retry with a fresh code or check your shift privileges.' : e.message);
+      if (e instanceof ApiError && e.status === 403 && preview) {
+        fail(
+          e.message.startsWith('Request failed')
+            ? 'Verification did not complete. Retry with a fresh code or check your shift privileges.'
+            : e.message,
+        );
         return;
       }
       review(undefined);
@@ -321,15 +326,22 @@ function CorrectShift({
               </select>
             </label>
           )}
-          {choice?.previousEnd && (() => {
-            const previous=localInput(new Date(choice.previousEnd),d.zone);
-            return <div className="ss-impact">
-            <strong>Last recorded end · {stamp(choice.previousEnd,d.zone)}</strong>
-            <button type="button" onClick={()=>from(previous)}>Start at previous end</button>
-            {start && start>previous && <p>There is a gap before this shift. Confirm the time off.</p>}
-            {start && start<previous && <p>Check for overlapping shifts before saving.</p>}
-            </div>;
-          })()}
+          {choice?.previousEnd &&
+            (() => {
+              const previous = localInput(new Date(choice.previousEnd), d.zone);
+              return (
+                <div className="ss-impact">
+                  <strong>Last recorded end · {stamp(choice.previousEnd, d.zone)}</strong>
+                  <button type="button" onClick={() => from(previous)}>
+                    Start at previous end
+                  </button>
+                  {start && start > previous && (
+                    <p>There is a gap before this shift. Confirm the time off.</p>
+                  )}
+                  {start && start < previous && <p>Check for overlapping shifts before saving.</p>}
+                </div>
+              );
+            })()}
           <label>
             Shift start
             <input
@@ -681,24 +693,34 @@ function Reports({
               </select>
             </label>
             <div className="ss-tags">
-              <button className="ss-primary" onClick={() => void output('print')}>
-                <Printer size={16} />
-                {variant === 'full' || variant === 'main' ? 'Print A4' : 'Print'}
-              </button>
-              {variant === 'main' && (
-                <button onClick={() => void output('print', true)}>
-                  <Printer size={16} />
-                  Summary · POS
-                </button>
+              {r.canPrint === false ? (
+                <small>Team print permission required</small>
+              ) : (
+                <>
+                  <button className="ss-primary" onClick={() => void output('print')}>
+                    <Printer size={16} />
+                    {variant === 'full' || variant === 'main' ? 'Print A4' : 'Print'}
+                  </button>
+                  {variant === 'main' && (
+                    <button onClick={() => void output('print', true)}>
+                      <Printer size={16} />
+                      Summary · POS
+                    </button>
+                  )}
+                  <button onClick={() => void output('pdf')}>
+                    <FileDown size={16} />
+                    Save PDF
+                  </button>
+                </>
               )}
-              <button onClick={() => void output('pdf')}>
-                <FileDown size={16} />
-                Save PDF
-              </button>
-              <button onClick={() => void output('xlsx')}>
-                <FileSpreadsheet size={16} />
-                Full Excel
-              </button>
+              {r.canSpreadsheet !== false ? (
+                <button onClick={() => void output('xlsx')}>
+                  <FileSpreadsheet size={16} />
+                  Full Excel
+                </button>
+              ) : (
+                <small>Excel requires team spreadsheet access</small>
+              )}
             </div>
             {busy || notice ? (
               <small role="status">{busy ? 'Preparing report…' : notice}</small>
@@ -1054,7 +1076,10 @@ export function StaffShifts({ property }: { property: string }) {
           <EndShift
             row={selection.row}
             path={path}
-            send={api}
+            send={async (...args) => {
+              await requireSync(currentUser()!.id);
+              return api(...args);
+            }}
             close={() => open(undefined)}
             saved={() => saved(selection.row.staff + ' · Shift ended.')}
           />

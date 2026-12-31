@@ -24,11 +24,15 @@ export function DutyWork({
   property,
   time,
   assign,
+  inspect,
+  report,
 }: {
   data: Duty;
   search: string;
   property: string;
   time: (x: string) => string;
+  inspect?: (n: string) => void;
+  report?: (n: string) => void;
   assign?: (r: Entry) => void;
 }) {
   const [section, set] = useState('All'),
@@ -139,6 +143,12 @@ export function DutyWork({
                 </td>
                 <td>
                   <span className={r.urgent ? 'due' : ''}>{r.action}</span>
+                  {inspect && ['Preparation', 'Settlement'].includes(r.area) && (
+                    <button onClick={() => inspect(r.ref)}>Inspect split</button>
+                  )}
+                  {report && ['Preparation', 'Settlement'].includes(r.area) && (
+                    <button onClick={() => report(r.ref)}>Report issue</button>
+                  )}
                   {assign && (
                     <button onClick={() => assign(r)}>
                       <ClipboardCheck size={14} /> Assign

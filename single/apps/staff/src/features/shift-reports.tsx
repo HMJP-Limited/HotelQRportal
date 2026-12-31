@@ -1,3 +1,4 @@
+import { requireSync } from './terminal-health.js';
 import { StaffShifts } from './staff-shifts.js';
 import { canSee } from '../lib/portal-policy.js';
 import { pos } from '../desktop/bridge.js';
@@ -52,6 +53,7 @@ type History = {
 };
 type Detail = Pick<Report, 'totals' | 'items' | 'zone' | 'outlet' | 'paper' | 'outletId'> & {
   ended: boolean;
+  canPrint?: boolean;
   canVerify: boolean;
   version: string;
   verified: { at: string; name: string } | null;
@@ -163,6 +165,7 @@ function ShiftPrint({
     try {
       const url = path + '/' + encodeURIComponent(id);
       if (action === 'verify') {
+        await requireSync(user);
         await api(url + '/verify', {
           method: 'POST',
           body: JSON.stringify({ confirmed: true, version: d.version }),
@@ -172,6 +175,7 @@ function ShiftPrint({
         return;
       }
       const current = await api<Detail>(url + '?live=1');
+      if (current.canPrint === false) throw new Error('Team print permission required.');
       if (!current.version || current.version !== d.version || current.ended !== d.ended) {
         await refresh();
         throw new Error('Shift changed. Review the refreshed figures before printing.');
@@ -245,18 +249,24 @@ function ShiftPrint({
             Verify closing shift
           </button>
         )}
-        <button disabled={busy} onClick={() => void issue('full')}>
-          Full report · A4
-        </button>
-        <button disabled={busy} onClick={() => void issue('main')}>
-          Summary · A4
-        </button>
-        <button disabled={busy} onClick={() => void issue('pos')}>
-          Summary · POS
-        </button>
-        <button disabled={busy} onClick={() => void issue('pdf')}>
-          Save full PDF
-        </button>
+        {d.canPrint === false ? (
+          <small>Team print permission required</small>
+        ) : (
+          <>
+            <button disabled={busy} onClick={() => void issue('full')}>
+              Full report · A4
+            </button>
+            <button disabled={busy} onClick={() => void issue('main')}>
+              Summary · A4
+            </button>
+            <button disabled={busy} onClick={() => void issue('pos')}>
+              Summary · POS
+            </button>
+            <button disabled={busy} onClick={() => void issue('pdf')}>
+              Save full PDF
+            </button>
+          </>
+        )}
       </div>
       <div role="status">{message}</div>
     </section>
