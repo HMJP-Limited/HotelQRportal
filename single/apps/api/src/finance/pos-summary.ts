@@ -104,6 +104,7 @@ export function shiftPeriod(day: string, from: string, to: string, zone: string)
   return { start: instant(day, from, zone), end: instant(endDay, to, zone), timed: true };
 }
 type Window = {
+  shiftReport?: boolean;
   completionIds?: string[];
   executiveOnly?: boolean;
   withCosts?: boolean;
@@ -152,7 +153,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     : null;
   const sales = await saleScope(tx, propertyId, base.outletId.in, who, w.start, w.end);
   const period = await creditWindow(tx, propertyId, w.start, w.end, w.staffShiftId);
-  const orders = await tx.order.findMany({
+  const selected = await tx.order.findMany({
     where: {
       ...sales.where({ ...base, ...(who ? creditedOrders(who) : {}) }),
       ...(w.executiveOnly && { paymentMethod: 'owner_internal' }),
@@ -191,6 +192,52 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       },
     },
   });
+  // Sent portions can be completely absent from the sender's credited bills.
+  const outbound = sales.splitIds.length
+    ? await tx.order.findMany({
+        where: {
+          ...base,
+          ...(who ? creditedOrders(who) : {}),
+          AND: period,
+          id: { in: sales.splitIds },
+          ...(w.executiveOnly && { paymentMethod: 'owner_internal' }),
+        },
+        select: { id: true },
+      })
+    : [];
+  const candidates = [...new Set([...selected, ...outbound].map((o) => o.id))];
+  const flags = candidates.length
+    ? await tx.$queryRaw<
+        {
+          id: string;
+          source: string;
+          orderedBy: string | null;
+          split: boolean;
+          serviceDate: string | null;
+        }[]
+      >`select o.id,origin."nameI18n"->>'en' as source,
+    (select creator.name from order_events ev join users creator on creator.id=ev."actorId"
+      where ev."orderId"=o.id and ev.revision=1 and ev."actorType"='staff' and ev."fromStatus" is null) as "orderedBy",
+    (select to_char(a."serviceDate", 'YYYY-MM-DD') from breakfast_actions a where a."propertyId"=o."propertyId" and a."orderId"=o.id) as "serviceDate",
+    exists(select 1 from prep_tickets t where t.order_id=o.id and t.destination<>o."outletId" and t.stage<>'cancelled') as split
+    from active_orders o join outlets origin on origin.id=o."outletId" and origin."propertyId"=o."propertyId" where o."propertyId"=${propertyId} and o.id=any(${candidates}::text[])`
+    : [];
+  const tags = new Map(flags.map((f) => [f.id, f]));
+  // Only shift reports use a single breakfast service day. Keep staff, split and
+  // time eligibility intact. A range or calendar report can span many breakfasts.
+  const breakfastDate =
+    w.shiftReport || w.staffShiftId || w.shift || w.scope === 'shift'
+      ? clock(zone, w.start).date
+      : undefined;
+  const belongs = ({ id }: { id: string }) => {
+    const day = tags.get(id)?.serviceDate;
+    return !breakfastDate || !day || day === breakfastDate;
+  };
+  // Exclude the entire other-day breakfast sale before totals, items, balances
+  // and split projections. Collections still follow the actual payment clock.
+  const orders = selected.filter(belongs);
+  const sent = outbound.filter(belongs);
+  const ids = orders.map((o) => o.id);
   // Keep the legacy display prefix for previously installed tills. New clients
   // use the explicit flag to separate quantities without classifying by name.
   const represented = new Set<string>();
@@ -217,24 +264,6 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       >`SELECT order_id,state,snapshot->>'purpose' AS purpose FROM active_owner_orders WHERE property_id=${propertyId} AND order_id=ANY(${internalIds}::text[])`
     : [];
   const byOrder = new Map(links.map((r) => [r.order_id, r]));
-  const ids = orders.map((o) => o.id);
-  const flags = ids.length
-    ? await tx.$queryRaw<
-        {
-          id: string;
-          source: string;
-          orderedBy: string | null;
-          split: boolean;
-          breakfast: boolean;
-        }[]
-      >`select o.id,origin."nameI18n"->>'en' as source,
-    (select creator.name from order_events ev join users creator on creator.id=ev."actorId"
-      where ev."orderId"=o.id and ev.revision=1 and ev."actorType"='staff' and ev."fromStatus" is null) as "orderedBy",
-    exists(select 1 from breakfast_actions a where a."propertyId"=o."propertyId" and a."orderId"=o.id) as breakfast,
-    exists(select 1 from prep_tickets t where t.order_id=o.id and t.destination<>o."outletId" and t.stage<>'cancelled') as split
-    from active_orders o join outlets origin on origin.id=o."outletId" and origin."propertyId"=o."propertyId" where o."propertyId"=${propertyId} and o.id=any(${ids}::text[])`
-    : [];
-  const tags = new Map(flags.map((f) => [f.id, f]));
   const totals = {
     covered: 0,
     review: 0,
@@ -259,19 +288,6 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
   // The register also prorates legacy amount-only voids pending item assignment.
   // Split projections already contain each outlet's share of the net amounts.
   const adjusted = await financials(tx, orders);
-  // Sent portions can be completely absent from the sender's credited bills.
-  const sent = sales.splitIds.length
-    ? await tx.order.findMany({
-        where: {
-          ...base,
-          ...(who ? creditedOrders(who) : {}),
-          AND: period,
-          id: { in: sales.splitIds },
-          ...(w.executiveOnly && { paymentMethod: 'owner_internal' }),
-        },
-        select: { id: true },
-      })
-    : [];
   const flows = new Map<
     string,
     {
@@ -358,7 +374,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
         incoming += a?.sales ?? 0;
         incomingVat += a?.vat ?? 0;
         incomingService += a?.service ?? 0;
-        if (tags.get(o.id)?.breakfast) {
+        if (tags.get(o.id)?.serviceDate) {
           breakfast += amount - (a?.sales ?? 0);
           breakfastService +=
             (share?.serviceChargeMinor ?? net?.serviceChargeMinor ?? o.serviceChargeMinor) -
@@ -388,7 +404,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       }
     }
     return {
-      breakfast: tags.get(o.id)?.breakfast,
+      breakfast: !!tags.get(o.id)?.serviceDate,
       split: !!share || !!tags.get(o.id)?.split,
       ...((share || tags.get(o.id)?.split) && {
         splitSource: tags.get(o.id)?.source,
@@ -643,6 +659,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     totals.online -
     totals.payout -
     totals.refunded;
+  const showBreakfast = breakfast > 0 || sites.some((s) => /restaurant/i.test(label(s)));
   const shift = w.shift,
     d = w.day;
   const till = shift
@@ -682,7 +699,8 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       incoming,
       incomingVat,
       breakfast,
-      showBreakfast: breakfast > 0 || sites.some((s) => /restaurant/i.test(label(s))),
+      showBreakfast,
+      ...(showBreakfast && breakfastDate ? { breakfastDate } : {}),
       service: totals.service - incomingService - breakfastService,
     },
     splitFlows: [...flows.values()].map((g) => ({ ...g, orders: g.orders.size })),
@@ -1054,6 +1072,7 @@ export class SummaryController {
           {
             ...span,
             staffShiftId: duty?.id,
+            shiftReport: !!(q.reporting || q.startTime),
             operator: scope === 'mine' || scope === 'mine_all' ? a.id : undefined,
             scope,
           },

@@ -45,6 +45,7 @@ export async function finishBalanced(
               operator: s.userId,
               scope: 'mine_all',
               timed: true,
+              shiftReport: true,
               completionIds: ids,
             });
             if (live.totals.outstanding !== 0) {

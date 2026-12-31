@@ -24,6 +24,7 @@ export type Report = {
     service: number;
     breakfast: number;
     showBreakfast: boolean;
+    breakfastDate?: string;
   };
   splitFlows?: {
     incoming: boolean;
@@ -197,7 +198,17 @@ export function dailyBlocks(r: Report) {
   const direct = t.sales - d.incoming;
   const executive = (t.covered ?? 0) + (t.review ?? 0) + (t.waste ?? 0) + (t.disputed ?? 0);
   const own: Line[] = [];
-  if (d.showBreakfast) own.push(['Breakfast', d.breakfast]);
+  if (d.showBreakfast) {
+    const day =
+      d.breakfastDate &&
+      new Date(d.breakfastDate + 'T00:00:00Z').toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC',
+      });
+    own.push([day ? 'Breakfast · ' + day : 'Breakfast', d.breakfast]);
+  }
   own.push(['Sales', direct - d.breakfast - d.service], ['Service Charge', d.service]);
   blocks.push({ title: 'MY SALES', total: direct, lines: own });
   for (const incoming of [true, false]) {

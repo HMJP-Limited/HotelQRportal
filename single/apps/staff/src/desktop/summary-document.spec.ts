@@ -798,3 +798,30 @@ it('keeps every dated stock entry in the workbook even when the receipt groups t
   expect(details.match(/>System</g)).toHaveLength(3);
   expect(details).toContain('Receipt correction');
 });
+
+it('prints and exports the hotel breakfast service date without converting it to the terminal date', async () => {
+  const r = {
+    ...report,
+    from: '2026-12-29T23:30:00Z',
+    to: '2026-12-31T10:00:00Z',
+    daily: {
+      incoming: 0,
+      incomingVat: 0,
+      service: 0,
+      breakfast: 1100000,
+      showBreakfast: true,
+      breakfastDate: '2026-12-30',
+    },
+  };
+  expect(dailyBlocks(r)[0]!.lines[0]).toEqual(['Breakfast · 30 Dec 2026', 1100000]);
+  const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+  try {
+    await documentPdf({ ...r, marked: true }, 'main', '76mm', false);
+    expect(draw.mock.calls.map(([s]) => s).join(' ')).toContain('Breakfast · 30 Dec 2026');
+  } finally {
+    draw.mockRestore();
+  }
+  const { unzipSync, strFromU8 } = await import('fflate');
+  const doc = unzipSync(new Uint8Array(await sheet(r)));
+  expect(strFromU8(doc['xl/worksheets/report.xml']!)).toContain('Breakfast · 30 Dec 2026');
+});
