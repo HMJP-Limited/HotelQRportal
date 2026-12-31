@@ -2604,7 +2604,9 @@ export async function workforce(
     }));
     if(admin){
       const signals:Data[]=[]
-      const matrix=rollout.readiness(rows,hotel.today);sheets.push({area:'QR Admin',title:'Department acceptance matrix',rows:matrix});for(const team of new Set(matrix.map(x=>x.serviceTeam))){const count=matrix.filter(x=>x.serviceTeam===team&&x.status!=='Verified').length;if(count)signals.push({code:'TRAIN-'+team.toUpperCase().replace(/[^A-Z0-9]+/g,'-'),reason:team+' · '+count+' outstanding tests'})}
+      const matrix=rollout.readiness(rows,hotel.today);
+      sheets.push({area:'QR Admin',title:'Department payroll activation · opt-in controls',rows:rollout344.gates(rows,matrix,hotel.today)})
+      sheets.push({area:'QR Admin',title:'Department acceptance matrix',rows:matrix});for(const team of new Set(matrix.map(x=>x.serviceTeam))){const count=matrix.filter(x=>x.serviceTeam===team&&x.status!=='Verified').length;if(count)signals.push({code:'TRAIN-'+team.toUpperCase().replace(/[^A-Z0-9]+/g,'-'),reason:team+' · '+count+' outstanding tests'})}
       for(const r of launchSteps(rows,hotel.today))if(r.next!=='Complete')signals.push({code:'LAUNCH-'+r.step.toUpperCase().replace(/[^A-Z0-9]+/g,'-'),reason:r.step+' · '+r.next})
       for(const s of sheets){
         const matches=s.rows.filter(r=>s.title.startsWith('Payroll migration ·')?r.status!=='Agrees':s.title.startsWith('Duty and punch exceptions')?!['Verified hours','Covered'].includes(r.status):['Investigate with provider','Outstanding handovers','Attendance follow-up'].includes(s.title))
@@ -3649,6 +3651,11 @@ export async function workforce(
       'Check the review and renewal dates',
     );
   }
+  if(k==='ReadinessGate'){
+    unique('reference')
+    requireThat(v.day<=hotel.today&&v.verifiedThrough>=hotel.today,'Use current evidence')
+    if(v.activation==='Live')requireThat(rollout344.gates([{kind:k,id:'preview',fields:v}],rollout.readiness(rows,hotel.today),hotel.today)[0].status==='Live','Complete all department trials first')
+  }
   if (k === 'LaunchStep' || k === 'LaunchControl') {
     unique('reference');
     if (k === 'LaunchControl' && v.activation === 'Live')
@@ -3659,6 +3666,7 @@ export async function workforce(
       );
   }
   if (k === 'Reconcile') {
+    requireThat(rollout344.gates(rows,rollout.readiness(rows,hotel.today),hotel.today).every(g=>g.status==='Live'),'Department payroll activation paused or evidence expired')
     const gate = rows.find((r) => r.kind === 'LaunchControl')?.fields;
     if (gate)
       requireThat(
