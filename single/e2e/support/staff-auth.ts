@@ -122,7 +122,17 @@ function totp(secret: string): string {
 }
 
 // Keep the two ten-design journeys below the ten-approvals-per-minute limit.
-let nextDesignApproval = 0;
+let lastDesignApproval = 0;
+const approvalWindow = 60_000;
+const designInterval = approvalWindow / 10 + 500;
+
+// Staff approval sends a challenge and a response. Reserve eight requests for
+// the kitchen and schedule tests, which share the hotel owner's test account.
+export async function waitForStaffApprovalWindow() {
+  const delay = lastDesignApproval + approvalWindow + 1500 - Date.now();
+  if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+}
+
 export async function fixtureActionCode(page: Page, pace = true) {
   const database = process.env.E2E_DATABASE_URL ?? process.env.DATABASE_URL;
   const email = process.env.BOOTSTRAP_ADMIN_EMAIL;
@@ -133,9 +143,9 @@ export async function fixtureActionCode(page: Page, pace = true) {
   )
     throw new Error('Action approval requires the local test environment');
   if (pace) {
-    const delay = nextDesignApproval - Date.now();
+    const delay = lastDesignApproval + designInterval - Date.now();
     if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
-    nextDesignApproval = Date.now() + 6500;
+    lastDesignApproval = Date.now();
   }
   return fixtureStaffMfaCode(database, email);
 }
