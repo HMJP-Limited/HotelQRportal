@@ -17,6 +17,14 @@ test('Hotel manager sees operational exceptions on sign-in', async ({ page }) =>
         start: now,
         end: now,
         checks: [
+          ...Array.from({ length: 26 }, (_, i) => ({
+            subject: 'Check receipt ' + i,
+            source: 'receipt/' + i,
+            group: 'Service',
+            category: 'Delivery',
+            detail: 'Verify service with the receiving outlet',
+            at: now,
+          })),
           {
             subject: 'Review order 101',
             source: 'review/order/101',
@@ -73,6 +81,21 @@ test('Hotel manager sees operational exceptions on sign-in', async ({ page }) =>
   await page.getByRole('button', { name: 'Cross-shift review' }).click();
   await expect(page.getByText('Review order 101')).toBeVisible();
   await expect(page.locator('.duty h3')).toContainText('NGN 1,000.00');
+  const checks = page.locator('.cr-table tbody tr:visible');
+  await expect(checks).toHaveCount(25);
+  await expect(checks.first()).toContainText('Review order 101');
+  await page.emulateMedia({ media: 'print' });
+  await expect(checks).toHaveCount(27);
+  await page.emulateMedia({ media: 'screen' });
+  await page.getByRole('button', { name: /Show more/ }).click();
+  await expect(checks).toHaveCount(27);
+  await page.getByRole('button', { name: /Urgent/ }).click();
+  await expect(checks).toHaveCount(1);
+  const query = page.getByLabel('Search this view');
+  await query.fill('receipt');
+  await expect(page.getByText(/No matching checks/)).toBeVisible();
+  await query.clear();
+  await expect(checks).toHaveCount(1);
   await page.getByRole('button', { name: 'Assign review' }).click();
   await expect(page.locator('[role=dialog] textarea')).toHaveValue('Confirm service');
 });

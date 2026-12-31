@@ -122,17 +122,17 @@ export function DutyWork({
           <tbody>
             {list.map((r, i) => (
               <tr key={i}>
-                <td>
+                <td data-label="Work area / reference">
                   <small>
                     {r.urgent && <AlertTriangle size={14} />} {r.area}
                   </small>
                   <strong>{r.ref}</strong>
                 </td>
-                <td>
+                <td data-label="Location / contact">
                   {r.site}
                   <small>{r.owner || '—'}</small>
                 </td>
-                <td>
+                <td data-label="Evidence">
                   {r.detail.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, (v) => time(v))}
                   {r.at && (
                     <small>
@@ -141,7 +141,7 @@ export function DutyWork({
                     </small>
                   )}
                 </td>
-                <td>
+                <td data-label="Next action">
                   <span className={r.urgent ? 'due' : ''}>{r.action}</span>
                   {inspect && ['Preparation', 'Settlement'].includes(r.area) && (
                     <button onClick={() => inspect(r.ref)}>Inspect split</button>

@@ -483,7 +483,7 @@ export function HotelOperations({ property, user }: { property: string; user: st
           </button>
         </div>
       </header>
-      <nav>
+      <nav aria-label="Operations views">
         {tabs.map((t) => (
           <button key={t} aria-pressed={tab === t} onClick={() => inspect('', t)}>
             {t === 'Brief' && d.duty ? 'Duty worklist' : t}
@@ -512,7 +512,12 @@ export function HotelOperations({ property, user }: { property: string; user: st
         <div className="ho-tools">
           <input
             type="search"
-            placeholder="Search this view"
+            aria-label="Search this view"
+            placeholder={
+              tab === 'Cross-shift review'
+                ? 'Search record, review or assignee'
+                : 'Search this view'
+            }
             value={search}
             onChange={(e) => find(e.target.value)}
           />
@@ -527,6 +532,7 @@ export function HotelOperations({ property, user }: { property: string; user: st
       )}
       {tab === 'Cross-shift review' && d.checks && (
         <OperationsReview
+          key={property + user}
           rows={d.checks}
           search={search}
           time={time}

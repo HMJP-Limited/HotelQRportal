@@ -127,7 +127,7 @@ export function SplitReview({
             ))}
           </select>
         </label>
-        <button>Find order</button>
+        <button className="primary">Find order</button>
       </form>
       {q.isError ? (
         <button onClick={() => void q.refetch()}>Review unavailable · Retry</button>
@@ -180,20 +180,22 @@ export function SplitReview({
                       <tbody>
                         {o.parts.map((r, i) => (
                           <tr key={i}>
-                            <td>
+                            <td data-label="Outlet / staff">
                               {r.outlet} · {r.section}
                               <br />
                               {r.staff || 'Unassigned'}
                             </td>
-                            <td>{r.items.map((l) => l.qty + ' × ' + l.name).join(', ')}</td>
-                            <td>
+                            <td data-label="Items">
+                              {r.items.map((l) => l.qty + ' × ' + l.name).join(', ')}
+                            </td>
+                            <td data-label="Preparation">
                               {r.stage || 'No active ticket'}
                               <br />
                               Accepted {stamp(r.accepted)} · Ready {stamp(r.ready)}
                             </td>
-                            <td>{r.print || '—'}</td>
-                            <td>{money(r.amount)}</td>
-                            <td>{money(r.due)}</td>
+                            <td data-label="Print">{r.print || '—'}</td>
+                            <td data-label="Sales">{money(r.amount)}</td>
+                            <td data-label="Due">{money(r.due)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -400,6 +402,13 @@ export function Review({
   return (
     <section className="sv">
       <h2>{tab}</h2>
+      <p className="sv-hint">
+        {round
+          ? 'Select your shift and record opening or closing checks. Assign a person and deadline for failed checks.'
+          : stock
+            ? 'Compare the submitted count with stock on hand. A second person must verify the count.'
+            : 'Find the order and document the issue. For suspected duplicates, include both order numbers.'}
+      </p>
       {round && (
         <>
           <div className="sv-row">
@@ -506,12 +515,12 @@ export function Review({
                   <tbody>
                     {c.lines.map((l, i) => (
                       <tr key={i}>
-                        <td>
+                        <td data-label="Product">
                           {l.name} · {l.sku} {l.unit}
                         </td>
-                        <td>{l.expected}</td>
-                        <td>{l.quantity}</td>
-                        <td>
+                        <td data-label="Expected">{l.expected}</td>
+                        <td data-label="Submitted">{l.quantity}</td>
+                        <td data-label="Observed">
                           {record
                             ? (record.details.input.observed?.[i] ?? 'Missing')
                             : c.counter !== user && (
@@ -691,6 +700,7 @@ export function Review({
       )}
       <p role="status">{msg}</p>
       <h3>Handover · Open issues and recent decisions</h3>
+      {!d.log.some((l) => l.issue) && <p className="ho-empty">No issues to hand over.</p>}
       {d.log
         .filter((l) => l.issue)
         .map((l) => (
