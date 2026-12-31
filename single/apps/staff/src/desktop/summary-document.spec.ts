@@ -720,3 +720,81 @@ it('totals both split directions without treating balances as additional sales',
   });
   expect(blocks.slice(0, 5).map((b) => b.total)).toEqual([total - 500, 600, 350, undefined, total]);
 });
+
+const countedReport: Report = {
+  ...report,
+  operator: 'Sam',
+  items: [
+    {
+      name: 'Flying Fish',
+      qty: 2,
+      amount: 300000,
+      stock: {
+        sku: 'F1',
+        stockOutlet: 'Pool',
+        before: 3,
+        added: 20,
+        after: 21,
+        entries: [
+          { at, action: 'Received', quantity: 24, staff: 'System' },
+          { at, action: 'Sold', quantity: -1, staff: 'Sam' },
+          { at, action: 'Sold', quantity: -1, staff: 'Sam' },
+          { at, action: 'Receipt correction', quantity: -4, staff: 'System' },
+        ],
+      },
+    },
+    {
+      name: 'Berry',
+      qty: 1,
+      amount: 250000,
+      stock: {
+        sku: 'F2',
+        stockOutlet: 'Pool',
+        before: 6,
+        added: 0,
+        after: 2,
+        other: -2,
+        adjustments: -1,
+        entries: [
+          { at, action: 'Sold', quantity: -1, staff: 'Sam' },
+          { at, action: 'Sold', quantity: -2, staff: 'Anne' },
+          { at, action: 'Reclassified', quantity: -1, staff: 'System' },
+        ],
+      },
+    },
+  ],
+};
+it.each(['58mm', '80mm', 'a4'])(
+  'shows corrected receipts, individual sellers and count space on %s reprints',
+  async (paper) => {
+    const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+    try {
+      await documentPdf({ ...countedReport, marked: true }, 'items', paper, false);
+      const output = draw.mock.calls
+        .map(([t]) => t)
+        .join(' ')
+        .replace(/\s+/g, ' ');
+      expect(output).toContain('2 0 2 3 20 21');
+      expect(output).toContain('Original receipt +24 · System');
+      expect(output).toContain('Receipt correction -4 · System');
+      expect(output).toContain('Net received 20');
+      expect(output).toContain('Sold -2 · Sam');
+      expect(output).toContain('Sold -2 · Anne');
+      expect(output).toContain('Reclassified -1 · System');
+      expect(output).toContain('Count Variance');
+      expect(output).not.toContain('Other outlet movement');
+    } finally {
+      draw.mockRestore();
+    }
+  },
+);
+it('keeps every dated stock entry in the workbook even when the receipt groups them', async () => {
+  const { unzipSync, strFromU8 } = await import('fflate');
+  const doc = unzipSync(new Uint8Array(await sheet(countedReport)));
+  const xml = strFromU8(doc['xl/worksheets/report.xml']!);
+  const details = xml.split('Stock movements').at(-1)!;
+  expect(details.match(/>Sam</g)).toHaveLength(3);
+  expect(details.match(/>Anne</g)).toHaveLength(1);
+  expect(details.match(/>System</g)).toHaveLength(3);
+  expect(details).toContain('Receipt correction');
+});

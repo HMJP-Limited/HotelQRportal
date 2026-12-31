@@ -235,6 +235,7 @@ export function SummaryReport({
     note('');
     try {
       const issue = new URLSearchParams(params);
+      if (variant === 'items') issue.set('movementDetail', '1');
       if (last) issue.set('lastShift', preview.lastShiftId!);
       const r = await api<Report>(path + '?' + issue + '&issue=' + format + '&variant=' + variant);
       if (
@@ -622,6 +623,7 @@ export function SummaryReport({
               ))}
             {tab === 'items' && (
               <ItemCountTable
+                zone={r.zone}
                 key={JSON.stringify([r.id, r.outletId, r.from, r.to, r.operator, r.issued])}
                 items={r.items}
                 money={money}
@@ -634,6 +636,7 @@ export function SummaryReport({
                 <p>No unsold stock recorded for this selection.</p>
               ) : (
                 <ItemCountTable
+                  zone={r.zone}
                   key={JSON.stringify([r.id, r.outletId, r.from, r.to, r.operator, r.issued])}
                   unsold
                   items={r.unsoldItems}

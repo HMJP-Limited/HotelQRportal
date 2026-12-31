@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { movementLabels } from '../../../api/src/reports/stock-entries.js';
+import { stamp } from './summary-document.js';
 import {
   stockMovements,
   verificationStatement,
@@ -9,11 +12,41 @@ import {
 import type { Report } from './summary-document.js';
 import './item-count-table.css';
 
+function PhysicalCount({ name, expected }: { name: string; expected: number }) {
+  const [raw, setRaw] = useState('');
+  const variance = /^\d{1,9}$/.test(raw) ? Number(raw) - expected : null;
+  return (
+    <div className="stock-check">
+      <label>
+        Physical count{' '}
+        <input
+          type="text"
+          inputMode="numeric"
+          maxLength={9}
+          value={raw}
+          aria-label={'Physical count for ' + name}
+          onChange={(event) => setRaw(event.target.value)}
+        />
+      </label>
+      <output aria-label={'Variance for ' + name} data-difference={!!variance}>
+        {variance === null
+          ? raw
+            ? 'Enter whole units'
+            : 'Variance —'
+          : variance === 0
+            ? 'Matches expected stock'
+            : Math.abs(variance) + (variance > 0 ? ' over' : ' short')}
+      </output>
+    </div>
+  );
+}
 export function ItemCountTable({
+  zone,
   items,
   money,
   unsold = false,
 }: {
+  zone: string;
   unsold?: boolean;
   items: Report['items'];
   money: (n: number) => string;
@@ -31,11 +64,11 @@ export function ItemCountTable({
         </p>
       ) : (
         <p>
-          Amounts exclude executive orders and are shown before bill credits. ST-A = ST-B4 + ADDED +
-          returns − SOLD − EXEC − transfers out − damage, plus signed adjustments and other outlet
-          movements. ADDED includes transfers in. Other movements reconcile selected sales with
-          outlet stock. A dash means the count is unknown. Older reports without ADDED retain their
-          original closing balances.
+          SOLD and EXEC show the selected sales. Stock movements cover the outlet. ST-B4 is opening
+          stock, ADDED includes corrected receipts and transfers in, and ST-A is expected closing
+          stock. A dash means no count was recorded. Sales values exclude executive orders and are
+          before bill credits. Enter a physical count to compare with ST-A. These checks do not
+          change inventory.
         </p>
       )}
       <div className="item-count-table">
@@ -51,6 +84,7 @@ export function ItemCountTable({
           </thead>
           {lines.map((i, index) => {
             const name = itemLabel(lines, index);
+            const entries = i.stock?.entries;
             return (
               <tbody key={JSON.stringify([i.name, i.stock?.stockOutlet, i.stock?.sku])}>
                 <tr>
@@ -80,13 +114,48 @@ export function ItemCountTable({
                     />
                   </td>
                 </tr>
-                {!unsold && stockDetails(i.stock) && (
+                {entries?.length ? (
                   <tr>
-                    <td
-                      colSpan={itemColumns.length}
-                      style={{ whiteSpace: 'normal', textAlign: 'left' }}
-                    >
-                      {stockDetails(i.stock)}
+                    <td className="stock-trace" colSpan={itemColumns.length}>
+                      {movementLabels(entries).map((line, j) => (
+                        <div key={j}>{line}</div>
+                      ))}
+                      <details>
+                        <summary>
+                          View {entries.length} {entries.length === 1 ? 'movement' : 'movements'}
+                        </summary>
+                        <ol>
+                          {entries.map((e, j) => (
+                            <li key={j}>
+                              <time dateTime={e.at}>{stamp(e.at, zone)}</time>
+                              <span>
+                                {e.action} {e.quantity > 0 ? '+' : ''}
+                                {e.quantity} · {e.staff}
+                                {e.recordedBy && ' · Recorded by ' + e.recordedBy}
+                              </span>
+                            </li>
+                          ))}
+                        </ol>
+                      </details>
+                    </td>
+                  </tr>
+                ) : (
+                  !unsold &&
+                  stockDetails(i.stock) && (
+                    <tr>
+                      <td
+                        colSpan={itemColumns.length}
+                        style={{ whiteSpace: 'normal', textAlign: 'left' }}
+                      >
+                        {stockDetails(i.stock)}
+                      </td>
+                    </tr>
+                  )
+                )}
+                {!unsold && i.stock?.after != null && (
+                  <tr>
+                    <td colSpan={itemColumns.length}>
+                      <PhysicalCount key={JSON.stringify(i)} name={name} expected={i.stock.after} />
                     </td>
                   </tr>
                 )}

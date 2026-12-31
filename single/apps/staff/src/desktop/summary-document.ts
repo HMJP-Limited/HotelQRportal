@@ -1,3 +1,4 @@
+import { movementLabels, type StockEntry } from '../../../api/src/reports/stock-entries.js';
 import {
   splitSections,
   splitBreakdown,
@@ -86,6 +87,7 @@ export type Report = {
     amount: number;
     executive?: boolean;
     stock?: {
+      entries?: StockEntry[];
       transferredIn?: number;
       transferredOut?: number;
       damages?: number;
@@ -436,6 +438,33 @@ export async function sheet(r: Report, extra: (string | number)[][] = []) {
       c.dailyNumber ?? '',
     ]),
   ];
+  const movementRows = lines.flatMap((line) =>
+    (line.stock?.entries ?? []).map((e) => [
+      line.name,
+      line.stock!.sku,
+      line.stock!.stockOutlet,
+      stamp(e.at, r.zone),
+      e.action,
+      e.quantity,
+      e.staff,
+      e.recordedBy ?? '',
+    ]),
+  );
+  if (movementRows.length)
+    rows.push(
+      [],
+      [
+        'Stock movements',
+        'SKU',
+        'Outlet',
+        'Effective time',
+        'Activity',
+        'Change',
+        'Responsible',
+        'Recorded by',
+      ],
+      ...movementRows,
+    );
   rows.push(...extra);
   return reportWorkbook(r.title ?? 'Daily summary', rows);
 }
@@ -1236,6 +1265,30 @@ export async function documentPdf(
     }
   }
   if (variant === 'full' || variant === 'items') {
+    const countSheet =
+      variant === 'items' && !unsold && items.some((i) => i.stock?.entries?.length);
+    if (countSheet) {
+      for (const part of wrap(
+        'ST-B4 = opening. ADDED includes net receipts and transfers in. ST-A = expected close. Compare with the physical count. Variance = count less ST-A.',
+        width,
+        small,
+      )) {
+        ensure(row);
+        text(part, 0, y, small);
+        y += row;
+      }
+      if (r.operator) {
+        for (const part of wrap(
+          'Sold and EXEC columns are personal. Movement lines include all staff at this outlet.',
+          width,
+          small,
+        )) {
+          ensure(row);
+          text(part, 0, y, small, true);
+          y += row;
+        }
+      }
+    }
     // The last column is for a handwritten check. Leave it blank even on reprints.
     const checkIndex = itemColumns.length - 1;
     // On narrow rolls the handwriting columns get their own row under each product.
@@ -1292,9 +1345,18 @@ export async function documentPdf(
       const parts = wrap(label, nameWidth, nameSize, true);
       if (!parts.length) parts.push('-');
       const details = unsold ? undefined : stockDetails(item.stock);
-      const notes = details ? wrap(details, width, small) : [];
+      const entries = item.stock?.entries;
+      const notes = entries?.length
+        ? movementLabels(entries).flatMap((detail) => wrap(detail, width, small))
+        : details
+          ? wrap(details, width, small)
+          : [];
+      const count = countSheet && item.stock?.after != null;
       const blockHeight =
-        (parts.length + notes.length + 1) * row + 12 + (unsold ? (roll ? 31 : 10) : 0);
+        (parts.length + notes.length + 1) * row +
+        12 +
+        (unsold ? (roll ? 31 : 10) : 0) +
+        (count ? 21 : 0);
       const needsHeader = index === 0;
       const pageBreak = ensure(blockHeight + (needsHeader ? gap + row + headerHeight + 9 : 0));
       if (needsHeader || pageBreak) itemHeader();
@@ -1349,9 +1411,26 @@ export async function documentPdf(
         }
         y += 5;
       }
+      function continueStock(needed: number) {
+        if (!ensure(needed)) return;
+        itemHeader();
+        const continued = label + ' (continued)';
+        text(continued, 0, y, Math.min(small, width / measure(clean(continued), 1, true)), true);
+        y += row;
+      }
       for (const note of notes) {
+        continueStock(row + 5);
         text(note, 0, y, small);
         y += row;
+      }
+      if (count) {
+        continueStock(26);
+        y += 6;
+        text('Count', 0, y, small, true);
+        text('Variance', width * 0.5, y, small, true);
+        rule(y + small + 2, 0.55, measure('Count', small, true) + 4, width * 0.45);
+        rule(y + small + 2, 0.55, width * 0.5 + measure('Variance', small, true) + 4, width);
+        y += 15;
       }
       rule(y, 0.4);
       y += 4;

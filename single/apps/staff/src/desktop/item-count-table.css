@@ -64,3 +64,49 @@
   color: #ffe4a4;
   border-color: #e1b35a;
 }
+.item-count-table table td.stock-trace {
+  text-align: left;
+  padding: 6px 10px;
+  line-height: 1.55;
+  font-size: 0.875rem;
+  background: color-mix(in srgb, var(--staff-ink) 4%, transparent);
+}
+.stock-trace summary {
+  font-weight: 650;
+  cursor: pointer;
+  padding-block: 4px;
+}
+.stock-trace ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.stock-trace li,
+.stock-check,
+.stock-check label {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+}
+.stock-trace li {
+  border-top: 1px solid var(--staff-line);
+  padding: 6px 0;
+}
+.stock-check {
+  justify-content: space-between;
+  padding: 4px 8px;
+  font-size: 0.875rem;
+}
+.stock-check input {
+  width: 7em;
+  min-height: 36px;
+  text-align: right;
+}
+.stock-check output[data-difference='true'] {
+  font-weight: 700;
+  background: #fff0da;
+  padding: 4px 9px;
+  color: #733a0a;
+  border-radius: 5px;
+}

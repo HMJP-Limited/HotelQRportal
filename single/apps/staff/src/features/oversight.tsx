@@ -781,7 +781,7 @@ function Results({
             ])}
           />
         ) : tab === 'Items sold' ? (
-          <ItemCountTable items={r.items} money={cash} />
+          <ItemCountTable zone={r.zone} items={r.items} money={cash} />
         ) : tab === 'Summary' ? (
           <Table
             columns={['Measure', 'Value']}

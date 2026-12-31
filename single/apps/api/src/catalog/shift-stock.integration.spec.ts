@@ -645,3 +645,115 @@ it('assigns a receipt in overlapping shifts once without changing the receipt or
     await db.stockMovement.count({ where: { balanceId: balance.id, createdAt: received } }),
   ).toBe(1);
 });
+
+it('shows attributed activity, net receipts and flavour adjustments on fresh personal reprints', async () => {
+  const { inner, pool, stock, propertyId, current, order } = await fixture();
+  const { compatibleItemPrint } = await import('../finance/pos-summary.js');
+  const balance = await stock(inner, 3);
+  const site = await db.outlet.findUniqueOrThrow({ where: { id: inner }, select: outletSelect });
+  const start = new Date(Date.now() - 60000),
+    end = new Date(Date.now() + 60000);
+  const staff = await db.user.create({
+    data: { propertyId, name: 'Second seller', email: randomUUID() + '@example.invalid' },
+  });
+  await db.staffShift.create({
+    data: {
+      propertyId,
+      userId: staff.id,
+      role: 'cashier',
+      origin: 'staff_login',
+      createdBy: staff.id,
+      startsAt: start,
+      endsAt: end,
+    },
+  });
+  await db.stockMovement.create({
+    data: {
+      propertyId,
+      balanceId: balance.id,
+      quantity: 3,
+      kind: 'opening',
+      eventKey: randomUUID(),
+      reason: 'Initial',
+      createdAt: new Date(+start - 1),
+    },
+  });
+  const move = async (
+    quantity: number,
+    kind: string,
+    at: Date,
+    proof: Record<string, string> = {},
+  ) => {
+    await db.stockBalance.update({
+      where: { id: balance.id },
+      data: { onHand: { increment: quantity } },
+    });
+    const m = await db.stockMovement.create({
+      data: {
+        propertyId,
+        balanceId: balance.id,
+        quantity,
+        kind,
+        reason: 'Count',
+        createdAt: at,
+        eventKey: randomUUID(),
+      },
+    });
+    await db.auditLog.create({
+      data: {
+        propertyId,
+        actorType: 'automation',
+        action: kind === 'receive' ? 'stock.receive' : 'duty-stock.adjust',
+        targetType: 'outlet',
+        targetId: inner,
+        after: { eventKey: m.eventKey, movement: m.id, ...proof },
+      },
+    });
+    return m;
+  };
+  const receipt = await move(24, 'receive', start);
+  const next = new Date(+start + 100);
+  await order(inner, 1, current.userId);
+  await order(inner, 1, staff.id);
+  const run = async (from = start, sites = [site]) =>
+    summary(db, sites, { start: from, end, scope: 'mine', operator: current.userId });
+  const original = await run();
+  expect(original.items[0].stock).toMatchObject({ before: 3, added: 24, after: 25, other: -1 });
+  await move(-4, 'adjustment', next, {
+    correction: 'receipt',
+    receiptMovement: receipt.id,
+    corrects: receipt.eventKey,
+  });
+  const corrected = await run();
+  expect(corrected.totals).toEqual(original.totals);
+  expect(corrected.items[0].stock).toMatchObject({
+    before: 3,
+    added: 20,
+    adjustments: 0,
+    after: 21,
+    other: -1,
+  });
+  expect(corrected.items[0].stock!.entries).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ staff: 'System', quantity: -4, action: 'Receipt correction' }),
+      expect.objectContaining({ staff: 'Server', quantity: -1, action: 'Sold' }),
+      expect.objectContaining({ staff: 'Second seller', quantity: -1, action: 'Sold' }),
+    ]),
+  );
+  const label = compatibleItemPrint(corrected.items)[0].name;
+  expect(label).toContain('Second seller');
+  expect(corrected.items[0].name).not.toContain('Second seller');
+  expect((await run(next)).items[0].stock).toMatchObject({
+    before: 27,
+    added: 0,
+    adjustments: -4,
+    after: 21,
+  });
+  await move(1, 'adjustment', next, { correction: 'flavour reclassification' });
+  expect((await run()).items[0].stock).toMatchObject({ added: 20, after: 22, adjustments: 1 });
+  const otherSite = await db.outlet.findUniqueOrThrow({
+    where: { id: pool },
+    select: outletSelect,
+  });
+  expect((await run(start, [otherSite])).items).toEqual([]);
+});

@@ -1,5 +1,6 @@
 import { lastStaffShift } from './order-shift.js';
 import { creditWindow } from '../order/shift-credit.js';
+import { movementLabels } from '../reports/stock-entries.js';
 import { withClosingStock, stockWindow, type StockPoint } from './stock-window.js';
 import { financials } from './order-financials.js';
 import { reportingDuty } from '../manager/shift-duty.controller.js';
@@ -726,10 +727,34 @@ export async function seal(tx: Tx, day: BusinessDay, shift?: TillShift) {
   });
   await tx.$executeRaw`INSERT INTO pos_closeouts (id,"propertyId","outletId","cashierId",kind,snapshot) VALUES (${id},${propertyId},${outletId},${shift?.cashierId ?? null},${kind},${JSON.stringify({ ...report, id })}::jsonb)`;
 }
+// Existing desktop bundles print labels locally. For an items-only print
+// send a compact caption in the printable label. Never edit the snapshot,
+// the menu name in storage, or sales rows used to calculate totals.
+export function compatibleItemPrint(items: Awaited<ReturnType<typeof summary>>['items']) {
+  return items.map((item) => {
+    const stock = item.stock;
+    if (!stock?.entries?.length) return item;
+    return {
+      ...item,
+      name: [item.name, ...movementLabels(stock.entries)].join('  /  '),
+      stock: {
+        ...stock,
+        adjustments: undefined,
+        other: undefined,
+        transferredIn: undefined,
+        transferredOut: undefined,
+        damages: undefined,
+        returns: undefined,
+      },
+    };
+  });
+}
+
 const params = z
   .object({
     site: z.string().uuid(),
     print: z.literal('1').optional(),
+    movementDetail: z.literal('1').optional(),
     issue: z.enum(['print', 'pdf', 'xlsx']).optional(),
     variant: z
       .enum(['full', 'main', 'orders', 'payments', 'items', 'unsold', 'pending'])
@@ -889,6 +914,12 @@ export class SummaryController {
     await recordDocument(this.db, o.propertyId, a.id, 'summary', o.id, false, 'document.prepared');
     return {
       ...(report as object),
+      ...(!q.movementDetail &&
+      q.variant === 'items' &&
+      (q.issue === 'print' || q.issue === 'pdf') &&
+      q.mode !== 'archive'
+        ? { items: compatibleItemPrint((report as Awaited<ReturnType<typeof summary>>).items) }
+        : {}),
       ...(q.issue ? { printedAt: new Date() } : {}),
       marked: q.issue
         ? await registerSnapshot(
