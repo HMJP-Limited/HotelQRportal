@@ -37,7 +37,7 @@ type Schedule = {
   idleMinutes: number;
 };
 type Report = {
-  inventory?:{at:number;duplicates:string[][];rows:{name:string;bytes:number;dependencies:number;shared:number;held:boolean;errors:number}[]}|null;
+  inventory?:{at:number;duplicates:string[][];rows:{idle?:number;classification?:string;token?:string;name:string;bytes:number;dependencies:number;shared:number;held:boolean;errors:number}[]}|null;
   revision: number;
   settings: Schedule;
   next: number | null;
@@ -188,7 +188,7 @@ export function Resources({ propertyId }: { propertyId: string }) {
     show('');
     fail('');
   };
-  async function submit(action: 'save' | 'run') {
+  async function submit(action: 'save' | 'run' | 'retire',workspace?:string,token?:string) {
     if (!d || busy || changed) return;
     if (
       action === 'run' &&
@@ -208,7 +208,7 @@ export function Resources({ propertyId }: { propertyId: string }) {
         body: JSON.stringify({
           action,
           revision: d.revision,
-          ...(action === 'run' ? { confirm: true } : { settings: s }),
+          ...(action==='retire'?{workspace,token,confirm:true}:action === 'run' ? { confirm: true } : { settings: s }),
         }),
       });
       cache.setQueryData([path], result);
@@ -366,7 +366,7 @@ export function Resources({ propertyId }: { propertyId: string }) {
           {d.inventory ? <>
           <p>{stamp(d.inventory.at)} · {d.inventory.rows.length} workspaces · {d.inventory.duplicates.length} matching lockfile groups. Shared hard links counted once. Budget per workspace {d.settings.workspaceBudget} GiB.</p>
           <div style={{overflow:'auto',maxHeight:400}}><table><thead><tr>{['Workspace','Disk','Dependencies','Shared links','Review'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>
-          {d.inventory.rows.map(x=><tr key={x.name}><td>{x.name}</td><td>{size(x.bytes)}</td><td>{size(x.dependencies)}</td><td>{size(x.shared)}</td><td>{x.held?'Hold':x.errors?'Incomplete':x.bytes>d.settings.workspaceBudget*2**30?'Over budget':'Within budget'}</td></tr>)}</tbody></table></div>
+          {d.inventory.rows.map(x=><tr key={x.name}><td>{x.name}</td><td>{size(x.bytes)}</td><td>{size(x.dependencies)}</td><td>{size(x.shared)}</td><td>{x.held?'Hold':x.errors?'Incomplete':x.bytes>d.settings.workspaceBudget*2**30?'Over budget':'Within budget'} · {x.classification} · {x.idle} days idle {x.classification==='Closed'&&<button type="button" disabled={busy||dirty} onClick={()=>{if(window.confirm('Archive '+x.name+' and remove its local copy after restoration checks?'))void submit('retire',x.name,x.token)}}>Approve retirement</button>}</td></tr>)}</tbody></table></div>
           {d.inventory.duplicates.map((group,i)=><details key={i}><summary>Matching dependencies · {group.length} workspaces</summary>{group.join(', ')}</details>)}
           </>:<p>Waiting for the first nightly inventory.</p>}</details>
           <p>Target shortfall · {size(Math.max(0,(d.settings.targetGiB??80)*2**30-disk.free))}</p>
