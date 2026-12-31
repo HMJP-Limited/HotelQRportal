@@ -3336,6 +3336,30 @@ async function dateFixture() {
     await db.$executeRaw`insert into staff_page_grants(assignment_id,property_id,user_id,role,tasks) values(${person.assignment},${p},${person.id},${person.roles[0].role},array[${task}])`;
   return { ...f, day, totals, configure };
 }
+it('P08-17 reconciles two consecutive lodging closes and rejects repeat approval', async () => {
+  const { p, owner, today, finance, admin, post, get } = await dateFixture();
+  const first = dayOffset(today, -2);
+  await db.$executeRaw`update lodging_calendar set day=${first}::date where property_id=${p}`;
+  for (const day of [first, dayOffset(first, 1)]) {
+    const fields = {
+      day,
+      cash: '0',
+      bank: '0',
+      posted: '0',
+      accommodation: '0',
+      fingerprint: (await get(owner, day)).night!.key,
+      evidence: 'Counted',
+    };
+    const ticket = await post(finance, 'Night', fields);
+    await post(admin, 'Approve', { ticket });
+    await expect(post(admin, 'Approve', { ticket })).rejects.toThrow();
+    expect((await calendar(db, p)).day).toBe(dayOffset(day, 1));
+    expect((await get(owner, day)).night!.signed).toBe(true);
+  }
+  expect(
+    await db.$queryRaw`select day::text from lodging_runs where property_id=${p} and approved is not null order by day`,
+  ).toEqual([{ day: first }, { day: dayOffset(first, 1) }]);
+});
 it('lodging date: one scheduled or manual run and one independent advancement leave the outlet day open', async () => {
   const { p, owner, day, today, finance, admin, post, totals, configure, outlet, get } =
     await dateFixture();
@@ -3641,6 +3665,66 @@ it('lodging reports: 15 sold of 20 and NGN 675000 produces 75%, ADR 45000 and Re
   await configure('reports', { ...settings, approvedOnly: true }, 1);
   expect((await report(owner)).summary[1].note).toBe('—');
 });
+import { FoundationController } from './foundation.controller.js';
+import { TenantPrismaClient } from '../prisma/tenant-prisma-client.js';
+import { runWithTenantScope } from '../prisma/tenant-context.js';
+it('R10 logs cross-property refusal in the authenticated scope without guest or query data', async () => {
+  const a = await reportingFixture(),
+    b = await reportingFixture();
+  const client = new TenantPrismaClient();
+  try {
+    const c = new FoundationController(client, {} as never, {} as never);
+    await expect(
+      runWithTenantScope([b.p], () => c.lodging(b.finance, a.p, { ...a.q, download: true })),
+    ).rejects.toMatchObject({ status: 403 });
+    const rows = await db.auditLog.findMany({
+      where: { actorId: b.finance.id, action: 'lodging.report.export.denied' },
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      propertyId: b.p,
+      targetId: a.p,
+      actorId: b.finance.id,
+      after: null,
+      before: null,
+    });
+  } finally {
+    await client.$disconnect();
+  }
+});
+it('R10 refuses a restricted report export and records a redacted denial outside the rollback', async () => {
+  const a = await reportingFixture(),
+    other = await reportingFixture();
+  const controller = new FoundationController(db, {} as never, {} as never);
+  const download = { ...a.q, download: true };
+  await expect(controller.lodging(a.finance, a.p, download)).rejects.toMatchObject({
+    status: 403,
+  });
+  await expect(controller.lodging(a.finance, a.p, a.q)).rejects.toMatchObject({ status: 403 });
+  const rows = await db.auditLog.findMany({
+    where: { propertyId: a.p, action: 'lodging.report.export.denied' },
+  });
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({
+    actorId: a.finance.id,
+    actorType: 'staff',
+    targetType: 'RestrictedExport',
+    targetId: null,
+    reason: 'Access denied',
+    before: null,
+    after: null,
+  });
+  expect(
+    await db.auditLog.count({
+      where: { propertyId: other.p, action: 'lodging.report.export.denied' },
+    }),
+  ).toBe(0);
+  expect((await controller.lodging(a.owner, a.p, download)).csv).toContain('Occupancy');
+  expect(
+    await db.auditLog.count({ where: { propertyId: a.p, action: 'lodging.report.export.denied' } }),
+  ).toBe(1);
+});
+
 it('lodging reports: isolates summary export, checks live grants, limits dates and logs downloads', async () => {
   const { p, owner, finance, report, q, today } = await reportingFixture();
   const download = { ...q, download: true };

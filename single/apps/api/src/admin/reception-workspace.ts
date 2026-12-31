@@ -1,3 +1,4 @@
+import { auditExport } from '../foundation/export-audit.js';
 import { exportContinuity } from '../foundation/pilot-continuity.js';
 import { checkoutDocuments, checkoutInput } from './checkout-documents.js';
 import { CollectionsService } from '../payment/collections.service.js';
@@ -375,15 +376,17 @@ export class ReceptionWorkspaceController {
     x: { revision: number },
     @Headers('x-step-up-token') step?: string,
   ) {
-    this.verifyRegister(step, user.id);
-    return this.db.$transaction(
-      async (tx) => {
-        await lock(tx, p);
-        permit((await access(tx, user)).get(p)?.configure);
-        return exportContinuity(await context(tx, p, user), x.revision);
-      },
-      { timeout: 30000 },
-    );
+    return auditExport(this.db, user, p, 'pilot.export', async () => {
+      this.verifyRegister(step, user.id);
+      return this.db.$transaction(
+        async (tx) => {
+          await lock(tx, p);
+          permit((await access(tx, user)).get(p)?.configure);
+          return exportContinuity(await context(tx, p, user), x.revision);
+        },
+        { timeout: 30000 },
+      );
+    });
   }
   private verifyRegister(step: string | undefined, id: string) {
     if (!this.auth.verifyStepUp(step, id))
@@ -533,28 +536,36 @@ export class ReceptionWorkspaceController {
     @Body(new ZodValidationPipe(registerAction)) input: z.infer<typeof registerAction>,
     @Headers('x-step-up-token') step?: string,
   ) {
-    if (
-      [
-        'inspect',
-        'export',
-        'read',
-        'release',
-        'erase',
-        'hold',
-        'correct',
-        'resolve',
-        'overnight',
-      ].includes(input.op)
-    )
-      this.verifyRegister(step, user.id);
-    return this.db.$transaction(
-      async (tx) => {
-        await lock(tx, p);
-        const r = (await access(tx, user)).get(p);
-        permit(r?.manage && (await setting(tx, p)).layout);
-        return register(await context(tx, p, user), r, this.encryption, input);
+    return auditExport(
+      this.db,
+      user,
+      p,
+      input.op === 'export' ? 'guest.export' : input.op === 'release' ? 'guest.release' : null,
+      async () => {
+        if (
+          [
+            'inspect',
+            'export',
+            'read',
+            'release',
+            'erase',
+            'hold',
+            'correct',
+            'resolve',
+            'overnight',
+          ].includes(input.op)
+        )
+          this.verifyRegister(step, user.id);
+        return this.db.$transaction(
+          async (tx) => {
+            await lock(tx, p);
+            const r = (await access(tx, user)).get(p);
+            permit(r?.manage && (await setting(tx, p)).layout);
+            return register(await context(tx, p, user), r, this.encryption, input);
+          },
+          { timeout: 20000 },
+        );
       },
-      { timeout: 20000 },
     );
   }
   @Get('admin/reception-policy/:propertyId/:page')

@@ -792,7 +792,33 @@ it('masks records, limits linking, audits scoped disclosure and protects held or
     approval: 'APP-1',
     mode: 'Written list',
   };
-  await expect(send(copy)).rejects.toThrow();
+  await expect(send(copy)).rejects.toMatchObject({ status: 403 });
+  await expect(send(copy, owner, 'expired')).rejects.toMatchObject({ status: 403 });
+  await expect(send({ ...copy, booking: uuid() })).rejects.toMatchObject({ status: 403 });
+  const denials = await db.auditLog.findMany({
+    where: { propertyId: p, action: 'guest.export.denied' },
+  });
+  expect(denials).toHaveLength(3);
+  for (const row of denials) {
+    expect(row).toMatchObject({
+      actorId: owner.id,
+      actorType: 'staff',
+      targetId: null,
+      before: null,
+      after: null,
+      reason: 'Access denied',
+    });
+    for (const secret of [
+      fields.name,
+      fields.address,
+      copy.officer,
+      copy.recipient,
+      copy.approval,
+      booking,
+      copy.entry,
+    ])
+      expect(JSON.stringify(row)).not.toContain(secret);
+  }
   await policy('authority-requests', { copies: true, recipients: ['Test'] });
   expect(JSON.stringify(await send(copy))).not.toContain(fields.name);
   await send({
@@ -1248,6 +1274,125 @@ it('refuses a conflicting extension, missing consent, denied staff and over-capa
   expect(
     await db.$queryRaw`select night from hotel_nights where property_id=${p} and booking=${booking}`,
   ).toHaveLength(2);
+});
+import { OrderService } from '../order/order.service.js';
+import { registerOutput } from '../printer/register.js';
+import { PDFPage } from 'pdf-lib';
+import { PricingService } from '../cart/pricing.service.js';
+import { CartService } from '../cart/cart.service.js';
+import { AuditService } from '../audit/audit.service.js';
+import { ConsentService } from '../consent/consent.service.js';
+import { RoomChargeService } from '../pms/room-charge.service.js';
+import { PmsService } from '../pms/pms.service.js';
+import { FirsService } from '../firs/firs.service.js';
+it('F07 retains one QR room charge through a move and marks the second desktop print', async () => {
+  const { p, room, booking, owner, alt, fields, draft, call } = await changing();
+  const cfg = new ConfigService({
+    nodeEnv: 'test',
+    hotel: { vatRate: 0.075, serviceChargeRate: 0 },
+    firs: { mode: 'disabled' },
+    pms: { adapter: 'local_ledger' },
+    guestPhoneRetentionDays: 30,
+  });
+  const pricing = new PricingService(cfg),
+    carts = new CartService(db, pricing),
+    audit = new AuditService(db);
+  const orders = new OrderService(
+    db,
+    pricing,
+    carts,
+    new ConsentService(db, secure, cfg),
+    new RoomChargeService(db, secure, audit),
+    new PmsService(db, cfg),
+    new FirsService(db, cfg, audit),
+    cfg,
+  );
+  const outlet = await db.outlet.create({
+    data: {
+      propertyId: p,
+      nameI18n: { en: 'Dining' },
+      type: 'restaurant',
+      daypartConfig: [{ daypart: 'all_day', start: '00:00', end: '00:00' }],
+    },
+  });
+  const session = await db.guestSession.create({
+    data: { outletId: outlet.id, roomId: room, qrToken: uuid(), signedTokenHash: uuid() },
+  });
+  expect(session.orderChannel).toBe('guest_qr');
+  const item = await db.menuItem.create({
+    data: {
+      propertyId: p,
+      sku: uuid(),
+      baseNameI18n: { en: 'Dinner' },
+      baseDescI18n: { en: 'F07' },
+      allergenTags: [],
+      dietaryTags: [],
+    },
+  });
+  const binding = await db.outletMenuItem.create({
+    data: {
+      outletId: outlet.id,
+      menuItemId: item.id,
+      priceMinor: 2500,
+      currency: 'NGN',
+      availabilityWindows: ['all_day'],
+    },
+  });
+  const cart = await carts.addItem(session.id, outlet.id, {
+    outletMenuItemId: binding.id,
+    quantity: 1,
+    selectedModifiers: [],
+    notes: null,
+    allergenAcknowledgements: [],
+  });
+  const place = () =>
+    orders.placeOrder(
+      session.id,
+      {
+        cartId: cart.cartId,
+        paymentMethod: 'room_charge',
+        buyer: null,
+        scheduledFor: null,
+        allergenAcknowledgements: [cart.items[0]!.id],
+        roomCharge: { roomNumber: '001', guestName: fields.name },
+        notify: null,
+      },
+      'order-' + session.id,
+    );
+  const { order: bill } = await place();
+  expect((await place()).order.id).toBe(bill.id);
+  const folios = () => db.$transaction((tx) => deskFolios({ tx, p, currency: 'NGN' }));
+  expect(await folios()).toMatchObject([{ id: booking, room, due: 2500 }]);
+  const print = () =>
+    orders.getStaffOrderPrint(
+      bill.id,
+      outlet.id,
+      owner,
+      'sales',
+      '76mm',
+      false,
+      async (kind) =>
+        (await registerOutput(db, owner.id, p, outlet.id, bill, kind, 'desktop')).repeat,
+    );
+  const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+  try {
+    const first = await print();
+    expect(first.reprint).toBe(false);
+    expect(first.bytes.length).toBeGreaterThan(500);
+    expect(draw.mock.calls.some(([text]) => text.includes('REPRINT'))).toBe(false);
+    draw.mockClear();
+    const move = await draft({ room: '002' });
+    await Promise.all([call(move), call(move)]);
+    draw.mockClear();
+    const copy = await print();
+    expect(copy.reprint).toBe(true);
+    expect(draw.mock.calls.some(([text]) => text.includes('REPRINT'))).toBe(true);
+  } finally {
+    draw.mockRestore();
+  }
+  expect(await db.pmsPosting.count({ where: { orderId: bill.id } })).toBe(1);
+  expect(await db.order.count({ where: { guestSessionId: session.id } })).toBe(1);
+  expect(await folios()).toMatchObject([{ id: booking, room: alt, due: 2500 }]);
 });
 it('rechecks destination release and replays one move with cleaning and a late restaurant posting', async () => {
   const { p, booking, room, alt, call, draft } = await changing();

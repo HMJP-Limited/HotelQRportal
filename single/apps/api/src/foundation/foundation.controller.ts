@@ -1,3 +1,4 @@
+import { auditExport } from '../foundation/export-audit.js';
 import { lodgingReport, reportQuery } from './lodging-reports.js';
 import { randomUUID } from 'node:crypto';
 import { guides } from './guides.js';
@@ -56,9 +57,11 @@ export class FoundationController {
     @Param('propertyId', ParseUUIDPipe) p: string,
     @Body(new ZodValidationPipe(reportQuery)) q: z.infer<typeof reportQuery>,
   ) {
-    return this.db.$transaction(async (tx) => lodgingReport(await context(tx, p, actor), q), {
-      isolationLevel: 'RepeatableRead',
-      timeout: 20000,
+    return auditExport(this.db, actor, p, q.download ? 'lodging.report.export' : null, async () => {
+      return this.db.$transaction(async (tx) => lodgingReport(await context(tx, p, actor), q), {
+        isolationLevel: 'RepeatableRead',
+        timeout: 20000,
+      });
     });
   }
   @Get([':propertyId/guides', ':propertyId/guides/:guide'])
@@ -82,11 +85,11 @@ export class FoundationController {
     @CurrentUser() actor: StaffUserData,
     @Param('propertyId', ParseUUIDPipe) p: string,
     @Param('guide') id: string,
-    @Body() body?: {answer?:number},
+    @Body() body?: { answer?: number },
   ) {
     return this.db.$transaction(async (tx) => {
       await lock(tx, p);
-      return guides(tx, p, actor, this.encryption, id, true,false,body?.answer);
+      return guides(tx, p, actor, this.encryption, id, true, false, body?.answer);
     });
   }
   @Get(':propertyId/people')
