@@ -20,3 +20,8 @@ export function renewals(rows:Entry[],today:string):Data[]{
  }
  return report.sort((a,b)=>a.due.localeCompare(b.due));
 }
+export function correction(rows:Entry[],v:Data){
+ const before=payslip(rows,v.employee,v.period);
+ const after=payslip([{kind:'Correction',id:'simulation',fields:v},...rows],v.employee,v.period);
+ return ['gross','paye','deductions','net','employerCost'].map(metric=>({metric,before:before[metric],after:after[metric],change:money(amount(after[metric],true)-amount(before[metric],true))}));
+}

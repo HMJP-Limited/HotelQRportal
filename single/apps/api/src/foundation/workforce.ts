@@ -1068,6 +1068,15 @@ export async function workforce(
     await audit('Isolated synthetic payroll');
     return { results: sandbox(input.fields) };
   }
+  if(input?.kind==='CorrectionPreview'){
+    permit(allowed('Correction')&&pay&&enabled('Pay estimates')&&allowed('Run'));
+    const v=input.fields;
+    validate('Correction',v);
+    const prior=rows.find(r=>r.kind==='Run'&&r.id===v.run);
+    requireThat(prior?.lines?.some(l=>l.employee===v.employee)&&prior.fields.period<v.period&&rows.some(x=>x.kind==='Reconcile'&&x.fields.run===v.run)&&amount(v.value)>0&&!rows.some(r=>r.kind==='Run'&&r.fields.period===v.period),'Select a reconciled statement, positive value and later open month');
+    await audit('Simulate payroll correction');
+    return {results:review364.correction(rows,v)};
+  }
   if (input?.kind === 'Estimate') {
     permit(enabled('Pay estimates') && pay && allowed('Run'));
     await audit('Payroll simulation');
