@@ -303,6 +303,12 @@ def label(scheduled, actor):
     return 'Scheduled' if scheduled else 'Manual'
 
 
+def retry_plan(data,now):
+    if not data["settings"]["enabled"]:return
+    failures=data.get("deferredCount",0)+1
+    data.update(deferredCount=failures,retryAt=now+min(1800,RETRY*failures))
+    if failures==3:record(data,now,"error","Three scheduled runs blocked. Check the deployment lock and cleanup worker.",actor="scheduler")
+
 def cleanup(scheduled, actor):
     global preview
     reason = label(scheduled, actor)
@@ -313,6 +319,7 @@ def cleanup(scheduled, actor):
         freed = sum(x["bytes"] for x in rows)
         skipped = sum(x["skipped"] for x in rows)
         with LOCK:
+            if scheduled:state.update(retryAt=None,deferredCount=0)
             if actor.startswith("emergency-") and worker["status"] == "unavailable":
                 state["emergencyAfter"][actor.split("-")[1]] = int(time.time()) + RETRY
             record(state, int(time.time()), "partial" if skipped else "cleanup",
@@ -323,6 +330,7 @@ def cleanup(scheduled, actor):
         with LOCK:
             now = int(time.time())
             busy = isinstance(exc, BlockingIOError)
+            if scheduled:retry_plan(state,now)
             msg = " deferred while a build or deployment is active" if busy else " could not finish"
             if actor.startswith("emergency-"):
                 state["emergencyAfter"][actor.split("-")[1]] = now + RETRY
@@ -388,6 +396,15 @@ def post_build(now):
 
 
 def due(now, percent):
+    retry=state.get("retryAt")
+    if retry and not state["pending"] and now>=retry and state["settings"]["enabled"] and state["next"] and state["next"]>now:
+        state["retryAt"]=None
+        if percent>=state["settings"]["minimum"] or available()<state["settings"]["targetGiB"]*2**30:
+            start(now,True,"scheduler")
+        else:
+            state["deferredCount"]=0
+            save(state)
+        return
     if state["pending"] or not state["next"] or now < state["next"]:
         return
     state["next"] = next_run(state["settings"], now)
@@ -410,7 +427,7 @@ def command(body, actor):
             validate(s)
             preview = []
             next_probe = 0
-            state.update(settings=s, revision=state["revision"]+1, next=next_run(s, now))
+            state.update(settings=s, retryAt=None, deferredCount=0, revision=state["revision"]+1, next=next_run(s, now))
             refresh()
             record(state, now, "settings", "Cleanup schedule saved", actor=actor, settings=s)
             save(state)
@@ -492,6 +509,9 @@ if __name__ == "__main__":
         state["revision"] += 1
         record(state, int(time.time()), "settings", "Added build maintenance with three-day retention")
     upgrade(state, int(time.time()))
+    if 'retryAt' not in state and state['history'] and state['history'][0].get('kind')=='deferred' and state['history'][0].get('actor')=='scheduler':
+        retry_plan(state,int(time.time()))
+    state.setdefault('retryAt',None)
     if state["pending"]:
         state["pending"] = None
         record(state, int(time.time()), "error", "Cleanup interrupted. Review before retrying.")

@@ -28,3 +28,13 @@ class Lifecycle(unittest.TestCase):
         (Path(tmp)/'output').write_bytes(b'x'*10000)
         self.assertEqual(execute([sys.executable,'-c','pass'],tmp,1000000),0)
         self.assertEqual(execute([sys.executable,'-c','pass'],tmp,0),75)
+
+class Recovery(unittest.TestCase):
+ def test_retry(self):
+    m=module('monitor');data=m['initial'](100)
+    for i in range(4):m['retry_plan'](data,100)
+    self.assertEqual(data['retryAt'],1300)
+    self.assertEqual(data['history'][0]['kind'],'error')
+    data['settings']['enabled']=False
+    m['retry_plan'](data,300)
+    self.assertEqual(data['deferredCount'],4)

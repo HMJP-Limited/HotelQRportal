@@ -1,6 +1,6 @@
-HotelQR POS RC48.344 Legacy Auto Setup | Windows 7 SP1 x64 | Hotel IT pilot
+HotelQR POS RC48.345 Legacy Auto Setup | Windows 7 SP1 x64 | Hotel IT pilot
 
-Use one copy for every eligible till. This setup includes RC48.344 Legacy and its
+Use one copy for every eligible till. This setup includes RC48.345 Legacy and its
 prerequisite packages. Do not run Standard or the old install script as well.
 
 Before starting
@@ -13,12 +13,12 @@ Before starting
   Keep the PC on mains power. Connect it for signature and update checks.
 - Verify the file before elevation, especially if Windows shows Unknown publisher.
   In a command prompt in the download folder run
-  certutil -hashfile HotelQR-POS-RC48.344-Legacy-AutoSetup-Windows7-SP1-x64.exe SHA256
+  certutil -hashfile HotelQR-POS-RC48.345-Legacy-AutoSetup-Windows7-SP1-x64.exe SHA256
   Compare the entire result with the checksum from the trusted release.
   If these differ, stop. Do not disable Windows signature checks.
 
 Installation
-1. Run HotelQR-POS-RC48.344-Legacy-AutoSetup-Windows7-SP1-x64.exe as administrator.
+1. Run HotelQR-POS-RC48.345-Legacy-AutoSetup-Windows7-SP1-x64.exe as administrator.
 2. Review the missing components. Approve only if authorised to accept
    Microsoft terms and install machine-wide certificate trust. HotelQR CA SHA256
    d2e9fb3aa5099c1fec02c9bf56baca838b744b343091354fc31e2e6fe68b63bf
@@ -32,7 +32,7 @@ Installation
 4. If an earlier update service needs repair, complete the POS installer
    wizard when it opens. Wait for the final Auto Setup result.
 5. Check the update connection result. Start HotelQR POS as a normal user.
-   Confirm RC48.344 Legacy, sign in, approve the terminal in QR Admin if needed,
+   Confirm RC48.345 Legacy, sign in, approve the terminal in QR Admin if needed,
    then run Check for updates. Confirm sign-in and lock at 1024 x 768.
 6. Confirm the existing Xprinter XP-80 queue and paper width. Print a test
    check, receipt, reprint and daily summary. Confirm right-hand amounts,
@@ -40,7 +40,7 @@ Installation
 
 Troubleshooting
 - Setup log after approval
-  %ProgramFiles%\HotelQR Legacy Setup RC48.344\setup.log
+  %ProgramFiles%\HotelQR Legacy Setup RC48.345\setup.log
 - For blocked TLS policy, WMF 3.0 conflicts, stuck servicing or invalid
   signatures, stop and refer the message and log to hotel IT.
 - This package does not install SP1, repair a disabled Windows runtime,

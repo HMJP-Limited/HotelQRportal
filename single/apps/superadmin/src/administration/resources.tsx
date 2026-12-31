@@ -40,7 +40,7 @@ type Report = {
   inventory?:{at:number;duplicates:string[][];rows:{idle?:number;classification?:string;token?:string;name:string;bytes:number;dependencies:number;shared:number;held:boolean;errors:number}[]}|null;
   revision: number;
   settings: Schedule;
-  next: number | null;
+  next: number | null;retryAt?:number|null;deferredCount?:number;
   level: number;
   since: number;
   pending: number | null;
@@ -361,6 +361,7 @@ export function Resources({ propertyId }: { propertyId: string }) {
             )}{' '}
             reclaimed in recorded cleanup jobs · {size(total)} in current preview
           </p>
+          {d.retryAt&&<p role="alert">Scheduled cleanup blocked {d.deferredCount} times. Next retry {stamp(d.retryAt)}. {(d.deferredCount??0)>=3?'Check the build queue and release lock.':''}</p>}
           <p role="status">{forecast(d.samples, disk.free, disk.total)}</p>
           <details><summary>Release storage and duplicate dependencies</summary>
           {d.inventory ? <>
