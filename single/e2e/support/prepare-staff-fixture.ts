@@ -19,6 +19,17 @@ export async function prepareStaffFixture(databaseUrl: string, email: string) {
     const property = await prisma.property.findFirstOrThrow({
       where: { groupId: 'performance-fixture' },
     });
+    // The approving administrator cannot be the employee receiving the shift.
+    await prisma.user.upsert({
+      where: { email: 'schedule.runner@hotelqr.test' },
+      create: {
+        name: 'Schedule Runner',
+        email: 'schedule.runner@hotelqr.test',
+        propertyId: property.id,
+        roleAssignments: { create: { propertyId: property.id, role: 'runner', scope: 'hotel' } },
+      },
+      update: {},
+    });
     const user = await prisma.user.findUniqueOrThrow({ where: { email } });
     const assignment = await prisma.roleAssignment.findFirst({
       where: { userId: user.id, propertyId: property.id, role: 'manager', outletId: null },

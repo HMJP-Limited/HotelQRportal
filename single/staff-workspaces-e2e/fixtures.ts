@@ -270,7 +270,22 @@ export async function fixture(page: Page, role = 'group_admin') {
           },
         ],
       };
-    else if (path.endsWith('/my-shifts'))
+    else if (path.endsWith('/shift-duty')) {
+      const now = new Date();
+      body = {
+        zone: property.timeZone,
+        now: now.toISOString(),
+        today: now.toISOString().slice(0, 10),
+        state: 'active',
+        outlets: [{ id: outletId, name: 'Palm Court' }],
+        shift: {
+          id: 'fixture-shift',
+          startsAt: new Date(now.getTime() - 3600000).toISOString(),
+          endsAt: new Date(now.getTime() + 3600000).toISOString(),
+        },
+        extension: null,
+      };
+    } else if (path.endsWith('/my-shifts'))
       body = {
         zone: property.timeZone,
         today: new Date().toISOString().slice(0, 10),

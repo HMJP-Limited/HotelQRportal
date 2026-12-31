@@ -61,8 +61,8 @@ for (const theme of [
     await layout(page, `${theme} corporate MFA`);
     await page.locator('input[name=mfaCode]').fill('ABCD-EFGH-JK22');
     await page.getByRole('button', { name: 'Verify and sign in' }).click();
-    // A manager passes through / before the role guard opens Accounts.
-    await expect(page).toHaveURL(/\/accounts$/);
+    // Managers land on the dashboard for their assigned hotel after MFA.
+    await expect(page).toHaveURL(/\/hotel-operations\?propertyId=hotel$/);
     await expect(page.locator('input[name=mfaCode]')).toHaveCount(0);
     expect(calls).toBe(3);
   });

@@ -120,3 +120,33 @@ function totp(secret: string): string {
   const offset = hash[hash.length - 1]! & 15;
   return ((hash.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).toString().padStart(6, '0');
 }
+
+// Keep the two ten-design journeys below the ten-approvals-per-minute limit.
+let nextDesignApproval = 0;
+export async function fixtureActionCode(page: Page, pace = true) {
+  const database = process.env.E2E_DATABASE_URL ?? process.env.DATABASE_URL;
+  const email = process.env.BOOTSTRAP_ADMIN_EMAIL;
+  if (
+    !database ||
+    !email ||
+    !/^hotelqr(?:portal|-ci|-docs)-(?:staff|owner)$/.test(new URL(page.url()).hostname)
+  )
+    throw new Error('Action approval requires the local test environment');
+  if (pace) {
+    const delay = nextDesignApproval - Date.now();
+    if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+    nextDesignApproval = Date.now() + 6500;
+  }
+  return fixtureStaffMfaCode(database, email);
+}
+
+/** Complete a real in-session approval only on a named, disposable test UI. */
+export async function approveFixtureAction(page: Page) {
+  const prompt = page.getByRole('dialog', { name: /^(Security check|Confirm your identity)$/ });
+  await expect(prompt).toBeVisible({ timeout: 10000 });
+  await prompt
+    .getByRole('textbox', { name: 'Authenticator or recovery code' })
+    .fill(await fixtureActionCode(page, new URL(page.url()).hostname.endsWith('-owner')));
+  await prompt.getByRole('button', { name: 'Verify and continue' }).click();
+  await expect(prompt).toBeHidden();
+}
