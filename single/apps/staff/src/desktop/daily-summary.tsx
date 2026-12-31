@@ -34,6 +34,7 @@ import {
   sheet,
   stamp,
   fields,
+  dailyBlocks,
   heading,
   period,
   type Report,
@@ -548,7 +549,7 @@ export function SummaryReport({
             </p>
             {tab === 'overview' && (
               <>
-                <SplitTotals bills={r.bills} money={money} />
+                {!r.daily && <SplitTotals bills={r.bills} money={money} />}
                 <SummaryGroups report={r} money={money} />
                 <p>
                   {r.operator
@@ -808,7 +809,18 @@ function SummaryGroups({ report, money }: { report: Report; money: (n: number) =
   const units = itemCounts(report.items).totals;
   const groups = new Map<string, [string, string][]>();
   let title = 'Combined sales';
-  for (const [label, value] of fields(report)) {
+  const heads = new Map<string, string>();
+  for (const b of dailyBlocks(report)) {
+    groups.set(
+      b.title,
+      b.lines.length ? b.lines.map(([n, v]) => [n, money(v)]) : [['No orders', '']],
+    );
+    if (b.total !== undefined) heads.set(b.title, money(b.total));
+  }
+  const entries = fields(report);
+  for (const [label, value] of report.daily
+    ? entries.slice(entries.findIndex(([n]) => n === 'Cash collected'))
+    : entries) {
     if (label.startsWith('Executive ')) title = 'Executive';
     if (label === 'Cash collected') title = 'Collections';
     if (label === 'Opening float') title = 'Till';
@@ -827,7 +839,10 @@ function SummaryGroups({ report, money }: { report: Report; money: (n: number) =
     <div className="summary-groups">
       {[...groups].map(([name, rows]) => (
         <section className="summary-group" key={name}>
-          <h3>{name}</h3>
+          <h3 style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+            {name}
+            <span>{heads.get(name)}</span>
+          </h3>
           <dl>
             {rows.map(([label, value]) => (
               <div

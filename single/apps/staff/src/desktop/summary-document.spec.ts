@@ -655,3 +655,46 @@ it.each([
     }
   },
 );
+
+it.each(['58mm', '76mm', '80mm', 'a4'] as const)('two-part daily report %s', async (paper) => {
+  const spy = vi.spyOn(PDFPage.prototype, 'drawText');
+  try {
+    const bytes = await documentPdf(
+      {
+        ...report,
+        outlet: 'Restaurant',
+        daily: {
+          incoming: 700000,
+          incomingVat: 40000,
+          breakfast: 1000000,
+          showBreakfast: true,
+          service: 500000,
+        },
+        totals: { ...report.totals, sales: 10700000, review: 1440000 },
+        splitFlows: [
+          { incoming: true, outlet: 'Pool Bar', orders: 1, sales: 700000, due: 0, executive: 0 },
+          { incoming: false, outlet: 'Inner Bar', orders: 1, sales: 350000, due: 0, executive: 0 },
+        ],
+        bills: [
+          {
+            at,
+            number: 'EX-102',
+            amount: 1440000,
+            status: 'Internal · review',
+            method: 'owner_internal',
+          },
+        ],
+      },
+      'main',
+      paper,
+    );
+    const pdf = await PDFDocument.load(bytes);
+    expect(pdf.getPageCount()).toBe(2);
+    const printed = spy.mock.calls.map((c) => c[0]).join('|');
+    expect(printed).toMatch(
+      /MY SALES.*100,000.00.*Breakfast.*85,000.00.*INCOMING SPLIT ORDERS.*OUTGOING SPLIT ORDERS.*EXECUTIVE ORDERS.*EX-102.*RESTAURANT TOTAL SALES.*107,000.00.*VAT REPORT.*SALES \+ EXECUTIVE ORDERS.*COLLECTIONS.*SUPERVISOR CERTIFICATION/,
+    );
+  } finally {
+    spy.mockRestore();
+  }
+});

@@ -282,6 +282,12 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       due: number;
     }
   >();
+  const inbound = new Map<string, { sales: number; vat: number; service: number }>();
+  let incoming = 0,
+    incomingVat = 0,
+    incomingService = 0,
+    breakfast = 0,
+    breakfastService = 0;
   const project = await sales.load(ids, {
     sent: new Set(sent.map((o) => o.id)),
     record(part, incoming) {
@@ -297,6 +303,13 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       group.orders.add(part.order_id);
       if (part.method === 'owner_internal') group.executive += part.net;
       else {
+        if (incoming) {
+          const a = inbound.get(part.order_id) ?? { sales: 0, vat: 0, service: 0 };
+          a.sales += part.net;
+          a.vat += part.tax;
+          a.service += part.service;
+          inbound.set(part.order_id, a);
+        }
         group.sales += part.net;
         group.due += part.due;
       }
@@ -340,6 +353,16 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
         totals.vat += netTax;
         totals.service +=
           share?.serviceChargeMinor ?? net?.serviceChargeMinor ?? o.serviceChargeMinor;
+        const a = inbound.get(o.id);
+        incoming += a?.sales ?? 0;
+        incomingVat += a?.vat ?? 0;
+        incomingService += a?.service ?? 0;
+        if (tags.get(o.id)?.breakfast) {
+          breakfast += amount - (a?.sales ?? 0);
+          breakfastService +=
+            (share?.serviceChargeMinor ?? net?.serviceChargeMinor ?? o.serviceChargeMinor) -
+            (a?.service ?? 0);
+        }
         totals.outstanding += due;
       }
       for (const i of o.items) {
@@ -654,6 +677,13 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     issued: new Date(),
     totals,
     till,
+    daily: {
+      incoming,
+      incomingVat,
+      breakfast,
+      showBreakfast: breakfast > 0 || sites.some((s) => /restaurant/i.test(label(s))),
+      service: totals.service - incomingService - breakfastService,
+    },
     splitFlows: [...flows.values()].map((g) => ({ ...g, orders: g.orders.size })),
     // Keep verification stock separate from item sales, totals and existing exports.
     unsoldItems:

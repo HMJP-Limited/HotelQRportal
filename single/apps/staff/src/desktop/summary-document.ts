@@ -17,6 +17,13 @@ import {
 import { receiptPrintWidthMm, ReceiptPaperSchema, RECEIPT_PAPERS } from '@hotelqr/contracts';
 
 export type Report = {
+  daily?: {
+    incoming: number;
+    incomingVat: number;
+    service: number;
+    breakfast: number;
+    showBreakfast: boolean;
+  };
   splitFlows?: {
     incoming: boolean;
     outlet: string;
@@ -179,6 +186,79 @@ export function stamp(s: string, zone: string) {
     timeStyle: 'short',
   });
 }
+export function dailyBlocks(r: Report) {
+  type Line = [string, number];
+  const blocks: { title: string; lines: Line[]; total?: number; next?: boolean }[] = [];
+  const d = r.daily,
+    t = r.totals;
+  if (!d) return blocks;
+  const direct = t.sales - d.incoming;
+  const executive = (t.covered ?? 0) + (t.review ?? 0) + (t.waste ?? 0) + (t.disputed ?? 0);
+  const own: Line[] = [];
+  if (d.showBreakfast) own.push(['Breakfast', d.breakfast]);
+  own.push(['Sales', direct - d.breakfast - d.service], ['Service Charge', d.service]);
+  blocks.push({ title: 'MY SALES', total: direct, lines: own });
+  for (const incoming of [true, false]) {
+    const lines: Line[] = [];
+    for (const g of r.splitFlows ?? []) {
+      if (g.incoming !== incoming) continue;
+      const name = (incoming ? 'From ' : 'To ') + g.outlet + ' (' + g.orders + ')';
+      lines.push([name + ' · Sales', g.sales]);
+      if (g.executive) lines.push([name + ' · Executive', g.executive]);
+      if (g.due) lines.push([name + ' · Due', g.due]);
+    }
+    blocks.push({ title: (incoming ? 'INCOMING' : 'OUTGOING') + ' SPLIT ORDERS', lines });
+  }
+  blocks.push({
+    title: 'EXECUTIVE ORDERS',
+    lines: r.bills
+      .filter(isExecutive)
+      .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+      .map((b) => [
+        [
+          b.number,
+          b.dailyNumber,
+          b.outlet,
+          stamp(b.at, r.zone),
+          b.status,
+          b.paidAt ? 'Paid ' + paymentStamp(b, r.zone) : null,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        b.amount,
+      ]),
+  });
+  blocks.push(
+    {
+      next: true,
+      title: r.outlet.toUpperCase() + ' TOTAL SALES',
+      total: t.sales,
+      lines: [
+        ['MY SALES TOTAL', direct],
+        ['INCOMING SALES TOTAL', d.incoming],
+      ],
+    },
+    {
+      title: 'VAT REPORT',
+      lines: [
+        ['My sales VAT', t.vat - d.incomingVat],
+        ['Incoming VAT', d.incomingVat],
+        ['VAT on orders', t.vat],
+      ],
+    },
+    {
+      title: 'SALES + EXECUTIVE ORDERS',
+      lines: [
+        ['Sales', t.sales],
+        ...fields(r).filter(([n]) => n.startsWith('Executive ')),
+        ['Combined value', t.sales + executive],
+        ['Credits applied', t.credits],
+        ['Outstanding', t.outstanding],
+      ],
+    },
+  );
+  return blocks;
+}
 export function fields(r: Report): [string, number][] {
   const t = r.totals,
     d = r.till;
@@ -266,6 +346,10 @@ export async function sheet(r: Report, extra: (string | number)[][] = []) {
     ...splitSections(r.bills).flatMap((g) => [
       [g.title],
       ...g.rows.map((row) => [row.label, row.value / 100]),
+    ]),
+    ...dailyBlocks(r).flatMap((b) => [
+      [b.title, b.total === undefined ? '' : b.total / 100],
+      ...b.lines.map(([n, v]) => [n, v / 100]),
     ]),
     ...fields(r).map(([k, v]) => [k, v / 100]),
     [],
@@ -914,7 +998,35 @@ export async function documentPdf(
     rule(y, 1);
     y += 4;
   }
-  if (variant !== 'items' && variant !== 'payments' && !station && !breakfast) {
+  const pages = main && !station && !breakfast && !!r.daily;
+  if (pages)
+    for (const b of dailyBlocks(r)) {
+      if (b.next) ensure(height);
+      ensure(gap + row * 4 + 10);
+      if (b.title === 'MY SALES') {
+        const value = money(b.total!) + ' ' + r.currency;
+        pair(
+          b.title,
+          value,
+          true,
+          Math.min(font + 1, (width - 8) / measure(b.title + value, 1, true)),
+        );
+        rule(y);
+        y += 4;
+      } else section(b.title, false);
+      if (!b.lines.length) center('No orders', small);
+      for (const [name, n] of b.lines) {
+        const lines = wrap(name, width, small, false);
+        ensure((lines.length + 1) * row);
+        for (const line of lines.slice(0, -1)) {
+          text(line, 0, y, small);
+          y += row;
+        }
+        pair(lines[lines.length - 1]!, money(n), false, small);
+      }
+      if (b.next) pair('Total sales', money(b.total!), true);
+    }
+  if (!pages && variant !== 'items' && variant !== 'payments' && !station && !breakfast) {
     const breakdown = variant === 'main' && r.splitFlows ? null : splitBreakdown(r.bills);
     const unpaidOnly = variant === 'pending';
     if (breakdown && (!unpaidOnly || breakdown.balances)) {
@@ -973,7 +1085,7 @@ export async function documentPdf(
       }
     }
   }
-  if (variant === 'main' && !station && !breakfast) {
+  if (!pages && variant === 'main' && !station && !breakfast) {
     const t = r.totals;
     const executive = (t.covered ?? 0) + (t.review ?? 0) + (t.disputed ?? 0) + (t.waste ?? 0);
     ensure(gap + row * 8 + 10);
@@ -1021,15 +1133,17 @@ export async function documentPdf(
   const totals = fields(r);
   const collections = totals.findIndex(([name]) => name === 'Cash collected');
   const till = totals.findIndex(([name]) => name === 'Opening float');
-  for (const [label, amount] of variant === 'items'
-    ? []
-    : variant === 'pending'
-      ? totals.filter(([name]) => name === 'Outstanding')
-      : variant === 'orders'
-        ? totals.slice(0, collections)
-        : variant === 'payments'
-          ? totals.slice(collections, till === -1 ? undefined : till)
-          : totals) {
+  for (const [label, amount] of pages
+    ? totals.slice(collections)
+    : variant === 'items'
+      ? []
+      : variant === 'pending'
+        ? totals.filter(([name]) => name === 'Outstanding')
+        : variant === 'orders'
+          ? totals.slice(0, collections)
+          : variant === 'payments'
+            ? totals.slice(collections, till === -1 ? undefined : till)
+            : totals) {
     const group =
       label.startsWith('Executive ') &&
       label === totals.find(([k]) => k.startsWith('Executive '))?.[0]
@@ -1293,7 +1407,7 @@ export async function documentPdf(
   if (variant === 'full' || variant === 'orders') {
     for (const executive of [false, true]) {
       const bills = r.bills.filter((b) => isExecutive(b) === executive);
-      if (executive && !bills.length) continue;
+      if (executive && (pages || !bills.length)) continue;
       table(
         executive ? 'EXECUTIVE ORDERS' : 'ORDERS',
         bills.map((b) => ({
