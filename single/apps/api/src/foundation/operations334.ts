@@ -104,3 +104,15 @@ export function migration(rows:Register[]):Data[]{
  }
  return result
 }
+export function followUp(rows:Entry[],today:string,signals:Data[]):Data[]{
+ const latest=new Map<string,Data>()
+ for(const r of rows.filter(x=>x.kind==='ActionCase')){
+ const f=r.fields
+ if(!latest.has(f.issueCode)||latest.get(f.issueCode)!.day<f.day)latest.set(f.issueCode,f)
+ }
+ const active=new Map(signals.map(s=>[s.code,s.reason]))
+ return [...new Set([...active.keys(),...latest.keys()])].map(code=>{
+ const f=latest.get(code),closed=f?.milestoneStatus==='Completed'
+ return {code,reason:active.get(code)||'Check evidence',owner:f?.owner||'Unassigned',priority:f?.securitySeverity||'Moderate',deadline:f?.deadline||'—',status:closed?(active.has(code)?'Reopened':'Completed'):f?.deadline<today?'Overdue':f?.milestoneStatus||'New',reference:f?.reference||'—'}
+ }).sort((a,b)=>Number(b.status==='Overdue')-Number(a.status==='Overdue')||a.deadline.localeCompare(b.deadline))
+}

@@ -31,3 +31,10 @@ export function MyDesk({forms,open,rows,requests}:{forms:Form[],open:OpenTask,ro
  {['Document renewal','Employment verification letter','Payslip correction','Payslip acknowledgement','Roster acknowledgement','Policy acknowledgement','Attendance dispute','Missed shift'].filter(x=>requests.includes(x)).map(x=><button key={x} onClick={()=>open('Request',{requestType:x})}>{x}</button>)}
  </section>
 }
+export function FollowUp({rows,open}:{rows:Row[],open:OpenTask}){
+ const [q,set]=useState(''),[all,show]=useState(false)
+ const list=rows.filter(r=>(all||r.status!=='Completed')&&Object.values(r).join(' ').toLowerCase().includes(q.toLowerCase()))
+ return <section className="pp-batch"><h2>Management follow-up · {list.length}</h2><input aria-label="Search escalation queue" placeholder="Owner, priority or issue" value={q} onChange={e=>set(e.target.value)}/><label><input type="checkbox" checked={all} onChange={e=>show(e.target.checked)}/> Include completed</label>
+ {list.map(r=><p key={r.code}><strong>{r.status} · {r.reason}</strong> · {r.priority} · {r.owner} · Due {r.deadline} <button type="button" onClick={()=>open('ActionCase',{issueCode:r.code,owner:r.owner==='Unassigned'?'':r.owner,securitySeverity:r.priority})}>Update {r.code}</button></p>)}
+ <button type="button" onClick={()=>open('ActionCase')}>Record another issue</button></section>
+}

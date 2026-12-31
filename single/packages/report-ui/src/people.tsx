@@ -1,4 +1,4 @@
-import { MyDesk, Launch, type OpenTask } from './launch334';
+import { MyDesk, Launch, FollowUp, type OpenTask } from './launch334';
 import {SalaryScenario} from './salary-scenario'
 import {Commission} from './commission';
 import { Practice } from './practice';
@@ -745,6 +745,7 @@ export function People({
           {area==='Self service'&&<MyDesk forms={forms} open={openTask} rows={state.sheets?.find(s=>s.title==='My renewals')?.rows??[]} requests={forms.find(x=>x.kind==='Request')?.fields.find(f=>f.key==='requestType')?.options??[]}/>}
           {area==='Attendance'&&forms.some(f=>f.kind==='Time')&&<section className="pp-batch"><h2>Verify attendance</h2><p>Compare signed station evidence with duties and approved hours. Ask a supervisor to verify breaks and missing punches. Only approved worked shifts feed payroll.</p>{forms.filter(f=>['Time','AttendanceCase','StationKey','ClockDevice'].includes(f.kind)).map(f=><button key={f.kind} onClick={()=>openTask(f.kind)}>{f.title}</button>)}</section>}
           {(area==='Overview'||area==='QR Admin')&&<Launch rows={state.sheets?.find(s=>s.title==='Payroll launch centre')?.rows??[]} forms={forms} open={openTask}/>}
+          {(area==='Overview'||area==='QR Admin')&&forms.some(f=>f.kind==='ActionCase')&&<FollowUp rows={state.sheets?.find(s=>s.title==='Management follow-up')?.rows??[]} open={openTask}/>}
           {(area==='Overview'||area==='QR Admin'||area==='People')&&<Commission key={url} records={records} forms={forms} open={(f,id)=>{choose(f.area);editForm(f.kind);setSubject(id);requestAnimationFrame(()=>document.querySelector('.pp-fields')?.scrollIntoView({block:'center'}))}}/>}
           {(area==='Overview'||area==='QR Admin') && state.controls && <WorkforceChecks checks={state.controls} open={(a,title)=>{choose(a);editForm('');search('');view('');notify(''); requestAnimationFrame(()=>document.getElementById('check-'+title)?.focus());}}/>}
           {(area === "Overview" || area === "QR Admin") && <Practice kinds={forms.map(f=>f.kind)} />}

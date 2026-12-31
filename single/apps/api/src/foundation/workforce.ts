@@ -3537,6 +3537,7 @@ export async function workforce(
       employees.some((x) => x.id === v.employee),
       'Unknown employee',
     );
+  if(k==='ActionCase'){unique('reference');requireThat(/^[A-Z0-9._-]{2,80}$/.test(v.issueCode)&&v.day<=hotel.today&&v.deadline>=v.day&&v.milestoneStatus!=='Waived'&&v.outcomeNote.trim().length>=8,'Use a valid issue code, update date, deadline and action details')}
   if(k==='OpeningTrial'){requireThat(policy?.preview==='Enabled','Enable payroll previews');rollout.openingTrial(v);unique('reference')}
   if(k==='PersonnelCase')ops.caseCheck(rows,v)
   if(k==='ReleaseRule')requireThat(+v.budget>0&&+v.percent>0&&+v.percent<=100,'Set positive limits up to 100 percent')
