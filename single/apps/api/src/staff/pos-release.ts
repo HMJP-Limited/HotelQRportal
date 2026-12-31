@@ -16,7 +16,7 @@ export const certExpires = '2028-12-17T00:03:22.000Z';
 export const version = z
   .string()
   .regex(
-    /^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})(?:-rc\.(?:[1-9]\d{0,3}|48\.(?:[1-9]|[1-9][0-9]|10[0-9]|11[0-9]|12[0-9]|13[0-9]|14[0-9]|15[0-9]|16[0-9]|17[0-9]|18[0-9]|19[0-9]|20[0-9]|21[0-9]|22[0-9]|23[0-9]|24[0-9]|25[0-9]|26[0-9]|27[0-9]|28[0-9]|29[0-9]|30[0-9]|31[0-9]|32[0-9]|330)))?(?:-legacy)?$/,
+    /^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})(?:-rc\.(?:[1-9]\d{0,3}|48\.(?:[1-9]|[1-9][0-9]|10[0-9]|11[0-9]|12[0-9]|13[0-9]|14[0-9]|15[0-9]|16[0-9]|17[0-9]|18[0-9]|19[0-9]|20[0-9]|21[0-9]|22[0-9]|23[0-9]|24[0-9]|25[0-9]|26[0-9]|27[0-9]|28[0-9]|29[0-9]|30[0-9]|31[0-9]|32[0-9]|33[0-1])))?(?:-legacy)?$/,
   );
 export const sameEdition = (a: string, b: string) =>
   a.endsWith('-legacy') === b.endsWith('-legacy');
@@ -27,7 +27,7 @@ export const rank = (v: string) => {
     .split('-rc.');
   // 48.10 follows 48.9. Reserve consecutive integer slots for the RC48 patches.
   const [series, patch] = (rc ?? '10000').split('.').map(Number);
-  const patches = 330;
+  const patches = 331;
   const ordinal = series + (series > 48 ? patches : (patch ?? 0));
   return base.split('.').reduce((n, x) => n * 10000 + Number(x), 0) * (10000 + patches) + ordinal;
 };

@@ -48,3 +48,29 @@ export function attendanceAudit(rows:(Entry&{author?:string})[],now:string,zone:
  }
  return output.sort((a,b)=>b.start.localeCompare(a.start))
 }
+export function staffing(rows:Entry[]):Data[]{
+ const plan=duties(rows)
+ return coverage(rows).map(p=>{
+ const w=rows.find(x=>x.kind==='CoveragePlan'&&x.fields.arrival===p.start&&x.fields.outlet===p.outlet&&x.fields.department===p.department)!.fields
+ const candidates=rows.filter(x=>x.kind==='Employee'&&x.fields.department===p.department).filter(e=>{
+ const assignment=rows.find(x=>['Contract','Assignment'].includes(x.kind)&&x.fields.employee===e.id&&x.fields.start<=p.start.slice(0,10)&&x.fields.end>=p.end.slice(0,10))
+ if(!assignment||assignment.fields.outlet!==p.outlet||rows.some(x=>x.kind==='Exit'&&x.fields.employee===e.id&&x.fields.day<=p.end.slice(0,10)))return false
+ const rest=Number(w.restHours)*3600000
+ return !plan.some(t=>t.employee===e.id&&Date.parse(t.arrival+'Z')<Date.parse(p.end+'Z')+rest&&Date.parse(t.departure+'Z')>Date.parse(p.start+'Z')-rest)
+ &&!rows.some(x=>x.kind==='Leave'&&x.fields.employee===e.id&&x.fields.start<p.end&&dayOffset(x.fields.end,1)>p.start)
+ }).map(e=>e.fields.number)
+ const shift=interval({arrival:p.start,departure:p.end,breakMinutes:'0'})
+ const normal=Math.min(shift.minutes,+w.standardHours*60)
+ const extra=Math.round((normal+(shift.minutes-normal)*1.5)*amount(w.hourlyRate)*Number(p.relief)/60)
+ let weekend=0,night=0,holiday=0
+ const holidays=new Set(rows.filter(r=>r.kind==='Holiday').map(r=>r.fields.day))
+ for(let start=shift.start;start<shift.end;){
+ const d=new Date(start*60000),span=Math.min(60-d.getUTCMinutes(),shift.end-start)
+ if([0,6].includes(d.getUTCDay()))weekend+=span
+ if(d.getUTCHours()>=22||d.getUTCHours()<6)night+=span
+ if(holidays.has(d.toISOString().slice(0,10)))holiday+=span
+ start+=span
+ }
+ return {department:p.department,outlet:p.outlet,start:p.start,end:p.end,shortfall:p.relief,suggested:+p.relief?candidates.join(', ')||'Escalate':'—',unfilled:String(Math.max(0,+p.relief-candidates.length)),nightMinutes:String(night),weekendMinutes:String(weekend),holidayMinutes:String(holiday),reliefCost:money(extra),estimatedCost:money(amount(p.wholeShiftEstimate)+extra)}
+ })
+}
