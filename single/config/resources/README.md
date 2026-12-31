@@ -139,3 +139,13 @@ with the configured number of previous sealed release manifests. It reads
 only the listed assets and public download sidecars. Overlay the two new
 dist trees and check every file hash in the candidate image. Keep existing
 rollback images intact. Never recursively copy the live /srv tree for testing.
+
+Hand off only closed, disposable test directories by atomic rename into
+/srv/hotelqr-provisioning/completed-workspaces/NAME.ready. The directory must be root
+owned, free from open files, links and mounts, and below 512 MiB. Never hand off
+live sources or production data. HOLD blocks retirement. Install retire-workspace.py
+and a root-only box SSH wrapper in /usr/local/libexec/hotelqr-completed.
+The hourly timer respects the testing cleanup switch. It encrypts to the recovery
+recipient and an ephemeral key, reads back the remote copy and verifies each
+file before removal. Keep the recovery key separately. To restore, verify the
+SHA-256 in the archive name and decrypt the archive to an empty directory.
