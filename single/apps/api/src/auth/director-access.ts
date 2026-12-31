@@ -1,11 +1,36 @@
 import { ForbiddenException } from '@nestjs/common';
 
-type Assignment = { role: string };
+type Assignment = { role: string; scope?: string | null; outletId?: string | null };
+export const hotelDirector = (r: Assignment) =>
+  r.role === 'director' && r.scope === 'property' && !r.outletId;
+// Only hotel operations. Never give Directors platform, credential or group administration.
+export function directorBusiness(route: string, method: string) {
+  return (
+    /^\/api\/v1\/staff\/hotel-controls(?:\/:propertyId(?:\/(?:people|daily|statements|lodging-reports|inventory-onboarding|availability|quotation)(?:\/.*)?)?)?$/.test(
+      route,
+    ) ||
+    /^\/api\/v1\/(?:reports|orders|staff\/(?:stocktaking|outlets|hotel-operations|assisted-orders|orders|pos-summary|pos-operations|sku|reception|reservations|bookings|housekeeping|shifts|shift-plans|sales-retirement|people|breakfast|transactions|shift-balances)|admin\/(?:finance|menu-items|outlets|booking-inventory|reservations|rooms|bookings|properties\/:id\/(?:pos-days|checkout-methods|service-charges)))(?:\/|$)/.test(
+      route,
+    ) ||
+    (method === 'GET' &&
+      [
+        '/api/v1/admin/properties',
+        '/api/v1/staff/my-page-access',
+        '/api/v1/staff/workspace-theme',
+      ].includes(route))
+  );
+}
 
 // A director may hold several outlet assignments but cannot inherit operational
 // privileges from another assignment, an old task grant, or a reporting override.
 export function checkDirectorRequest(assignments: Assignment[], method: string, route: string) {
   if (!assignments.some((r) => r.role === 'director')) return;
+  if (
+    assignments.some(hotelDirector) &&
+    assignments.every((r) => r.role === 'director') &&
+    directorBusiness(route, method)
+  )
+    return;
   const ownAccount =
     route.startsWith('/api/v1/auth/') ||
     (route === '/api/v1/staff/workspace-theme' && method === 'GET');
@@ -73,6 +98,6 @@ export function checkDirectorRequest(assignments: Assignment[], method: string, 
 export function checkDirectorCombination(role: string, existing: Assignment[]) {
   if (existing.some((r) => (r.role === 'director') !== (role === 'director')))
     throw new ForbiddenException(
-      'Director is a reporting-only role. Edit the existing role or remove other assignments first.',
+      'Director requires a separate account. Edit the existing role or remove other assignments first.',
     );
 }

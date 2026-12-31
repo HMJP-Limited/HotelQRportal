@@ -2,7 +2,7 @@ import { staffAssignment } from '@hotelqr/contracts';
 import { requireCashierDuty } from '../cashier-duty.js';
 import { requiresActionProof, verifyAdminAction } from '../super-admin-action.js';
 import { MFA_ROLES, requiresAuthenticator } from '../mfa-policy.js';
-import { checkDirectorRequest } from '../director-access.js';
+import { directorBusiness, hotelDirector, checkDirectorRequest } from '../director-access.js';
 import { myTasks, taskMetadata } from '../../staff/tasks.js';
 import { assistanceActor } from '../staff-assistance.js';
 import { assertMobileDevice, deviceCookie } from '../mobile-device.js';
@@ -188,8 +188,15 @@ export class JwtAuthGuard implements CanActivate {
         familyId: payload.fid,
       };
 
+      const executives = user.roleAssignments.filter(hotelDirector);
+      const business =
+        executives.length > 0 && directorBusiness(endpoint, request.method) && !lockedStation;
+      if (business && !endpoint.startsWith('/api/v1/staff/stocktaking/')) {
+        for (const r of executives)
+          request.user.roles.push({ role: 'property_admin', propertyId: r.propertyId });
+      }
       if (
-        user.roleAssignments.some((r) => r.role === 'group_admin') &&
+        (user.roleAssignments.some((r) => r.role === 'group_admin') || business) &&
         requiresActionProof(request.method, endpoint, request.query)
       ) {
         await verifyAdminAction(

@@ -1,0 +1,187 @@
+.count-centre {
+  --ink: #123b3a;
+  --tint: #edf5f2;
+  max-width: 1280px;
+  margin: auto;
+  padding: clamp(12px, 3vw, 38px);
+  color: var(--ink);
+  background: #f6f8f7;
+  font: 15px/1.5 system-ui;
+  min-width: 0;
+}
+.count-centre :is(header, nav, footer, form) {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.count-centre header {
+  justify-content: space-between;
+}
+.count-centre :is(h1, h2, h3) {
+  line-height: 1.2;
+  margin: 8px 0 18px;
+  color: var(--ink);
+}
+.count-centre small {
+  letter-spacing: 0.06em;
+  overflow-wrap: anywhere;
+}
+.count-centre section {
+  margin: 18px 0;
+  padding: 20px;
+  background: white;
+  border: 1px solid #dbe4e1;
+  border-radius: 16px;
+  min-width: 0;
+}
+.count-centre fieldset {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+.count-centre :is(a, button, input, select, textarea) {
+  background: white;
+  font: inherit;
+  border: 1px solid #bfd2cc;
+  border-radius: 8px;
+  color: var(--ink);
+  padding: 9px 12px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.count-centre :is(a, button) {
+  cursor: pointer;
+  font-weight: 600;
+  text-decoration: none;
+}
+.count-centre :is(button:hover, a:hover, .chosen, form button) {
+  background: #115c51;
+  color: white;
+}
+.count-centre button:disabled {
+  opacity: 0.55;
+}
+.count-centre label {
+  display: grid;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 550;
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.count-centre form {
+  align-items: end;
+  margin: 18px 0;
+}
+.count-centre .wide,
+.count-centre textarea {
+  width: 100%;
+}
+.count-centre .grid,
+.count-centre .metrics,
+.count-centre button.record {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 12px;
+  text-align: left;
+}
+.count-centre .grid label {
+  display: flex;
+  align-items: center;
+}
+.count-centre .metrics div {
+  border-left: 3px solid #b8843a;
+  padding-left: 16px;
+}
+.count-centre .metrics strong {
+  display: block;
+  font-size: 30px;
+}
+.count-centre .record {
+  width: 100%;
+  margin: 10px 0;
+}
+.count-centre .scroll {
+  overflow: auto;
+  margin: 14px 0;
+}
+.count-centre table {
+  font-size: 13px;
+  border-collapse: collapse;
+  width: 100%;
+}
+.count-centre :is(th, td) {
+  text-align: left;
+  padding: 8px;
+  border-bottom: 1px solid #dce6e0;
+}
+.count-centre th,
+.count-centre details {
+  background: var(--tint);
+  padding: 12px;
+}
+.count-centre td input {
+  width: 95px;
+  padding: 8px;
+}
+.count-centre details,
+.count-centre nav {
+  margin: 10px 0;
+}
+.count-centre summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.count-centre .flash {
+  position: sticky;
+  top: 8px;
+  background: #fff2d4;
+  color: #58390c;
+  padding: 14px;
+  z-index: 4;
+  cursor: pointer;
+}
+.count-centre .roll thead {
+  display: none;
+}
+.count-centre .roll :is(td, tr) {
+  display: block;
+}
+.count-centre .roll td:before {
+  content: attr(data-title) '  ';
+  font-weight: bold;
+}
+@media print {
+  body:has(.count-centre) :is(nav, button, details, .controls, .flash, header a, select) {
+    display: none !important;
+  }
+  .count-centre,
+  .count-centre section {
+    padding: 0;
+    border: none;
+    background: white;
+    margin: 0;
+  }
+  .count-centre .scroll {
+    overflow: visible;
+  }
+  .count-centre table {
+    font-size: 9pt;
+  }
+  .count-centre tr {
+    break-inside: avoid;
+  }
+  .count-centre :is(th, td) {
+    padding: 3px;
+  }
+  .count-centre td input {
+    width: 15mm;
+    color: black;
+    border: none;
+  }
+  .count-centre input::placeholder {
+    color: transparent;
+  }
+}

@@ -237,6 +237,11 @@ export async function reversePaid(db: PrismaClient, a: StaffUserData, p: string,
           },
         });
       if (b.action === 'request') {
+        const authority = a.roles.some(
+          (r) => r.role === 'director' && r.propertyId === p && !r.outletId,
+        )
+          ? 'director'
+          : 'group_admin';
         if (b.direct) {
           if (
             !b.portion ||
@@ -245,12 +250,17 @@ export async function reversePaid(db: PrismaClient, a: StaffUserData, p: string,
             !a.familyId ||
             a.mcpGrantId ||
             a.lockedStation ||
-            !a.roles.some((r) => r.propertyId === p && !r.outletId && r.role === 'group_admin') ||
+            !a.roles.some((r) => r.propertyId === p && !r.outletId && r.role === authority) ||
             !consumeAdminAction(a) ||
-            !(await paidOperators(tx, a.id, p)).some((r) => r.role === 'group_admin' && !r.outletId)
+            !(await paidOperators(tx, a.id, p)).some(
+              (r) =>
+                r.role === authority &&
+                !r.outletId &&
+                (authority === 'group_admin' || r.scope === 'property'),
+            )
           )
             throw new ForbiddenException(
-              'Direct void requires a property Super Admin and fresh MFA.',
+              'Direct void requires a hotel Director or Super Admin and fresh MFA.',
             );
         }
         const o = await tx.order.findFirst({
@@ -307,14 +317,14 @@ export async function reversePaid(db: PrismaClient, a: StaffUserData, p: string,
               snapshot: snap,
             },
             a.id,
-            'Super Admin direct void with MFA',
+            (authority === 'director' ? 'Director' : 'Super Admin') + ' direct void with MFA',
             v,
           );
           await log(o.id, 'direct_void', snap, {
             id,
             correction,
             actor: a.id,
-            authority: 'group_admin',
+            authority,
             mfaVerified: true,
             reason: b.reason,
             evidence: b.evidence,

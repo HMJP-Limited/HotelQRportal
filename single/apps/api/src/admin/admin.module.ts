@@ -11,6 +11,7 @@ import { PrintManagementController } from './print-management.js';
 import { HotelInformationController } from './hotel-information.js';
 import { GuestInformationController } from '../guest-cards/controller.js';
 import { StaffDirectoryOptionsController } from './staff-directory-options.controller.js';
+import { StocktakingController } from '../catalog/stocktaking.js';
 import { StoreController } from '../catalog/store.controller.js';
 import { Module } from '@nestjs/common';
 import { AdminController } from './admin.controller.js';
@@ -50,6 +51,7 @@ import { ProductWorkspaceService } from '../catalog/product-workspace.service.js
     StaffDirectoryOptionsController,
     AdminController,
     CatalogController,
+    StocktakingController,
     StoreController,
     ProductImageController,
     BrandController,

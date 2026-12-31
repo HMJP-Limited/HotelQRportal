@@ -121,7 +121,12 @@ export function canSee(
   if (path === '/my-balances' || path === '/assisted-orders')
     return takesOrders(user, property, outlet);
   if (user.roles.some((r) => r.role === 'director')) {
-    if (path === '/breakfast' || path === '/breakfast-receipts')
+    if (
+      ['/finance', '/reports', '/reception', '/people', '/all-orders'].includes(path) ||
+      storePage(path) ||
+      path === '/breakfast' ||
+      path === '/breakfast-receipts'
+    )
       return user.roles.some(
         (r) => r.role === 'director' && !r.outletId && (!property || r.propertyId === property),
       );

@@ -126,7 +126,10 @@ export function PaidReversals({
   const canDirect =
     completed &&
     order?.paymentMethod === 'manual_pos' &&
-    user?.roles.some((r) => r.role === 'group_admin' && !r.outletId && r.propertyId === property);
+    user?.roles.some(
+      (r) =>
+        ['director', 'group_admin'].includes(r.role) && !r.outletId && r.propertyId === property,
+    );
   const selected = choices.data?.find((x) => x.sale === sale);
   const queue = useQuery({
     queryKey: ['reversals', property, user?.id],

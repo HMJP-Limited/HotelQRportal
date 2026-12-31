@@ -287,10 +287,10 @@ export async function workforce(
   permit(hotel && mine.length);
   const has = (role: string) => mine.some((x) => !x.outlet && x.role === role);
   const duty = (d: string) => mine.some((x) => !x.outlet && x.duty === d);
-  const owner = has('group_admin'),
+  const owner = has('group_admin') || (has('director') && user.roles.some(r=>r.role==='property_admin'&&r.propertyId===p&&!r.outletId)),
     admin = owner || has('property_admin') || has('hotel_manager');
-  const hr = duty('HR'),
-    pay = duty('Payroll');
+  const hr = (owner && has('director')) || duty('HR'),
+    pay = (owner && has('director')) || duty('Payroll');
   const stored = await tx.$queryRaw<
     Stored[]
   >`select id,kind,author,sealed,decision,reason,reviewer,created from workforce_records where property_id=${p} order by decided desc nulls first,created desc`;

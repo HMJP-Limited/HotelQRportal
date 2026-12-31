@@ -160,10 +160,26 @@ export async function rights(
   // Only the full owner assignment can override local policy. Never promote a
   // delegated grant, a single-outlet assignment or a support session.
   const anchors = user.roles.filter((r) => r.role === 'group_admin' && !r.outletId);
-  const owner =
+  const director =
     !!user.mfaAt &&
-    anchors.length > 0 &&
-    (await resolveStaffTenantScope(tx, anchors)).propertyIds.has(p);
+    !user.mcpGrantId &&
+    roles.includes('director') &&
+    roles.includes('property_admin') &&
+    (await tx.roleAssignment.count({
+      where: {
+        userId: user.id,
+        propertyId: p,
+        role: 'director',
+        scope: 'property',
+        outletId: null,
+        user: { status: 'active' },
+      },
+    })) > 0;
+  const owner =
+    director ||
+    (!!user.mfaAt &&
+      anchors.length > 0 &&
+      (await resolveStaffTenantScope(tx, anchors)).propertyIds.has(p));
   const { settings } = await read(tx, p);
   const assigned = Object.values(settings).some((r) => r.exceptions.length)
     ? await tx.roleAssignment.findMany({

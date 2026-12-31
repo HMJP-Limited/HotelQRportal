@@ -21,7 +21,21 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       ['/activate', '/login', '/setup', '/sso/callback'].includes(location.pathname)
     )
       return;
+    if (location.pathname === '/stocktaking') return;
     if (isReportingDirector(user)) {
+      if (
+        user.roles.some((r) => r.role === 'director' && !r.outletId) &&
+        (location.pathname.startsWith('/management/stock-') ||
+          [
+            '/management/inventory',
+            '/all-orders',
+            '/finance',
+            '/reception',
+            '/reports',
+            '/people',
+          ].includes(location.pathname))
+      )
+        return;
       if (
         ![
           '/greetings',
@@ -142,6 +156,32 @@ function RootLayout() {
   if (publicPage) return <Outlet />;
   return (
     <StaffShell key={user.id} user={user}>
+      {pathname !== '/stocktaking' &&
+        !assistance &&
+        user.roles.some(
+          (r) =>
+            !r.outletId &&
+            [
+              'director',
+              'group_admin',
+              'property_admin',
+              'stock_keeper',
+              'hotel_manager',
+              'accountant',
+            ].includes(r.role),
+        ) && (
+          <a
+            href="/stocktaking"
+            style={{
+              display: 'inline-block',
+              padding: '8px 16px',
+              color: 'inherit',
+              fontWeight: 650,
+            }}
+          >
+            Stocktaking & approvals ↗
+          </a>
+        )}
       <Outlet />
     </StaffShell>
   );

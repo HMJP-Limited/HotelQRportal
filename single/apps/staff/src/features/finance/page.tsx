@@ -94,7 +94,9 @@ export function FinanceOperations({
     [edit, setEdit] = useState<Edit | null>(null),
     [notice, setNotice] = useState(''),
     [noticeTone, setNoticeTone] = useState('success');
-  const roles = currentUser()?.roles ?? [];
+  const roles = (currentUser()?.roles ?? []).map((r) =>
+    r.role === 'director' && !r.outletId ? { ...r, role: 'property_admin' } : r,
+  );
   const workspace = useQuery({
     queryKey: ['finance-workspace', currentUser()?.id],
     queryFn: () => api<{ properties: Property[]; outlets: Outlet[] }>(root + '/workspace'),

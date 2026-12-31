@@ -37,7 +37,7 @@ export async function verifyAdminAction(
     new ForbiddenException({
       error: {
         code: 'STEP_UP_REQUIRED',
-        message: 'Verify this Super Admin action with a fresh MFA code.',
+        message: 'Verify this action with a fresh MFA code.',
       },
     });
   if (typeof raw !== 'string' || !actor.familyId) throw required();

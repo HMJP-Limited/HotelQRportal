@@ -67,6 +67,7 @@ import { Route as SplitSalesRouteImport } from './routes/split-sales'
 import { Route as SplitUnassignedRouteImport } from './routes/split-unassigned'
 import { Route as StaffShiftsRouteImport } from './routes/staff-shifts'
 import { Route as StockRequestsRouteImport } from './routes/stock-requests'
+import { Route as StocktakingRouteImport } from './routes/stocktaking'
 import { Route as StoresRouteImport } from './routes/stores'
 import { Route as SummaryRouteImport } from './routes/summary'
 import { Route as SupportRouteImport } from './routes/support'
@@ -399,6 +400,11 @@ const StockRequestsRoute = StockRequestsRouteImport.update({
   path: '/stock-requests',
   getParentRoute: () => rootRouteImport,
 } as any)
+const StocktakingRoute = StocktakingRouteImport.update({
+  id: '/stocktaking',
+  path: '/stocktaking',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const StoresRoute = StoresRouteImport.update({
   id: '/stores',
   path: '/stores',
@@ -671,6 +677,7 @@ export interface FileRoutesByFullPath {
   '/split-unassigned': typeof SplitUnassignedRoute
   '/staff-shifts': typeof StaffShiftsRoute
   '/stock-requests': typeof StockRequestsRoute
+  '/stocktaking': typeof StocktakingRoute
   '/stores': typeof StoresRoute
   '/summary': typeof SummaryRoute
   '/support': typeof SupportRoute
@@ -772,6 +779,7 @@ export interface FileRoutesByTo {
   '/split-unassigned': typeof SplitUnassignedRoute
   '/staff-shifts': typeof StaffShiftsRoute
   '/stock-requests': typeof StockRequestsRoute
+  '/stocktaking': typeof StocktakingRoute
   '/stores': typeof StoresRoute
   '/summary': typeof SummaryRoute
   '/support': typeof SupportRoute
@@ -874,6 +882,7 @@ export interface FileRoutesById {
   '/split-unassigned': typeof SplitUnassignedRoute
   '/staff-shifts': typeof StaffShiftsRoute
   '/stock-requests': typeof StockRequestsRoute
+  '/stocktaking': typeof StocktakingRoute
   '/stores': typeof StoresRoute
   '/summary': typeof SummaryRoute
   '/support': typeof SupportRoute
@@ -977,6 +986,7 @@ export interface FileRouteTypes {
     | '/split-unassigned'
     | '/staff-shifts'
     | '/stock-requests'
+    | '/stocktaking'
     | '/stores'
     | '/summary'
     | '/support'
@@ -1078,6 +1088,7 @@ export interface FileRouteTypes {
     | '/split-unassigned'
     | '/staff-shifts'
     | '/stock-requests'
+    | '/stocktaking'
     | '/stores'
     | '/summary'
     | '/support'
@@ -1179,6 +1190,7 @@ export interface FileRouteTypes {
     | '/split-unassigned'
     | '/staff-shifts'
     | '/stock-requests'
+    | '/stocktaking'
     | '/stores'
     | '/summary'
     | '/support'
@@ -1281,6 +1293,7 @@ export interface RootRouteChildren {
   SplitUnassignedRoute: typeof SplitUnassignedRoute
   StaffShiftsRoute: typeof StaffShiftsRoute
   StockRequestsRoute: typeof StockRequestsRoute
+  StocktakingRoute: typeof StocktakingRoute
   StoresRoute: typeof StoresRoute
   SummaryRoute: typeof SummaryRoute
   SupportRoute: typeof SupportRoute
@@ -1730,6 +1743,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StockRequestsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/stocktaking': {
+      id: '/stocktaking'
+      path: '/stocktaking'
+      fullPath: '/stocktaking'
+      preLoaderRoute: typeof StocktakingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/stores': {
       id: '/stores'
       path: '/stores'
@@ -2093,6 +2113,7 @@ const rootRouteChildren: RootRouteChildren = {
   SplitUnassignedRoute: SplitUnassignedRoute,
   StaffShiftsRoute: StaffShiftsRoute,
   StockRequestsRoute: StockRequestsRoute,
+  StocktakingRoute: StocktakingRoute,
   StoresRoute: StoresRoute,
   SummaryRoute: SummaryRoute,
   SupportRoute: SupportRoute,

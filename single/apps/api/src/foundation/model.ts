@@ -67,7 +67,7 @@ export async function context(tx: Tx, p: string, user: StaffUserData) {
   );
   const has = (role: string) => mine.some((s) => !s.outlet && s.role === role);
   const duty = (name: string) => mine.some((s) => s.duty === name && !s.outlet);
-  const owner = has('group_admin'),
+  const owner = has('group_admin') || (has('director') && !user.mcpGrantId && user.roles.some(r=>r.role==='property_admin'&&r.propertyId===p&&!r.outletId)),
     admin = owner || has('property_admin'),
     finance = admin || has('accountant');
   const repairs = await tx.$queryRaw<{ assignment: string; task: string }[]>`
