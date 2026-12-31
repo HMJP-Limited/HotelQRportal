@@ -211,6 +211,52 @@ describe.sequential('Brevo receipts for SMTP', () => {
       status: 'delivered',
     });
     expect(await db.reportWebhookReceipt.count({ where: { propertyId } })).toBe(5);
+    expect(await tracking.ready(propertyId)).toBe(true);
+    expect(await tracking.ready(propertyId, Date.now() + 1000000)).toBe(false);
+    const check = (id: string) => db.notificationDelivery.findUniqueOrThrow({ where: { id } });
+    expect((await check(deferred.id)).lastError).toContain('deferred');
+    const soft = await row('staff.greeting'),
+      blocked = await row('staff.greeting');
+    events = [
+      { ...soft, email, date, event: 'softBounces' },
+      { ...blocked, email, date, event: 'blocked' },
+      { ...deferred, email, date, event: 'delivered' },
+    ];
+    await runWithTenantScope([propertyId], () => tracking.sync(propertyId));
+    expect((await check(soft.id)).lastError).toContain('soft bounce');
+    expect((await check(blocked.id)).lastError).toContain('blocked');
+    expect(await check(deferred.id)).toMatchObject({ status: 'delivered', lastError: null });
+  });
+  it('preserves a matched test receipt after notification cleanup', async () => {
+    const email = owner.email;
+    const { id } = await ledger.observeStart(
+      propertyId,
+      'system.greeting_test',
+      'email',
+      'smtp',
+      email,
+    );
+    const messageId = '<greeting-' + id + '@example.test>';
+    await db.greetingDispatch.create({
+      data: {
+        propertyId,
+        id,
+        key: id,
+        campaignId: randomUUID(),
+        test: true,
+        addressHash: tokenHash(email),
+      },
+    });
+    await ledger.observeFinish(id, propertyId, 'accepted', messageId);
+    const check = () => db.greetingDispatch.findUniqueOrThrow({ where: { id } });
+    expect((await check()).outcome).toBe('accepted');
+    for (const event of ['deferred', 'delivered']) {
+      events = [{ messageId, email, event, date: new Date().toISOString() }];
+      await runWithTenantScope([propertyId], () => tracking.sync(propertyId));
+      if (event === 'deferred') expect((await check()).detail).toContain('deferred');
+    }
+    await db.notificationDelivery.delete({ where: { id } });
+    expect(await check()).toMatchObject({ outcome: 'delivered', detail: null });
   });
   it('resumes paging, survives errors, pauses on account change and can be disconnected', async () => {
     events = Array(500).fill({ event: 'opened' });

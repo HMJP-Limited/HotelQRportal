@@ -92,6 +92,107 @@ it('manages overnight shifts within scope and prints the operator’s Daily Summ
         });
       }
     }
+    const accountant = await add('accountant', a);
+    const backdate = {
+      target: { mode: 'backdate' as const, id: s.id, updatedAt: s.updatedAt.toISOString() },
+      startsAt: '2026-12-24T21:30',
+      endsAt: day + 'T01:00',
+      reason: 'Correct clock entry',
+    };
+    const access = await ctrl.board(p, accountant, { day });
+    expect(access.rows[0]).toMatchObject({ canManage: false, canBackdate: true });
+    const director = await add('director', a);
+    expect((await ctrl.board(p, director, { day })).rows[0]).toMatchObject({
+      canBackdate: true,
+      canManage: false,
+      canEnd: false,
+    });
+    expect((await ctrl.correct(p, director, backdate)).preview?.after.orders).toBe(0);
+    const delegated = {
+      ...other,
+      grants: [{ ...where, outletId: a, tasks: ['shifts.backdate' as const] }],
+    };
+    const scoped = await ctrl.board(p, delegated, { day });
+    expect(scoped.rows[0].canBackdate).toBe(true);
+    expect(scoped.candidates).toEqual([]);
+    const assignment = access.candidates.find((c) => c.userId === staff.id)!;
+    const missing = {
+      target: { mode: 'missing' as const, assignment: assignment.assignment, outlet: a },
+      startsAt: '2026-12-23T20:00',
+      endsAt: '2026-12-24T08:00',
+      reason: 'Missing overnight record',
+    };
+    await expect(ctrl.correct(p, outside, missing)).rejects.toMatchObject({ status: 403 });
+    await expect(
+      ctrl.correct(p, lead, { ...missing, startsAt: day + 'T01:00', endsAt: day + 'T03:00' }),
+    ).rejects.toMatchObject({ status: 409 });
+    const { preview } = await ctrl.correct(p, accountant, backdate);
+    expect(preview?.before).toMatchObject({ orders: 3, net: 400, sales: 3000 });
+    expect(preview?.after).toMatchObject({ orders: 0, net: 0, sales: 0 });
+    expect(await db.staffShift.count({ where })).toBe(2);
+    const confirm = { review: preview!.review, acknowledge: true as const };
+    await expect(ctrl.correct(p, accountant, { ...backdate, confirm })).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(
+      ctrl.correct(p, accountant, { ...backdate, endsAt: day + 'T02:30', confirm }, 'verified'),
+    ).rejects.toMatchObject({ status: 409 });
+    const proposal = await ctrl.correct(p, lead, missing);
+    const create = { ...missing, confirm: { ...confirm, review: proposal.preview!.review } };
+    const saved = await ctrl.correct(p, lead, create, 'verified');
+    expect(saved.saved).toBe(true);
+    await expect(ctrl.correct(p, lead, create, 'verified')).rejects.toMatchObject({ status: 409 });
+    const change = {
+      ...missing,
+      target: {
+        mode: 'backdate' as const,
+        id: saved.id!,
+        updatedAt: (
+          await db.staffShift.findUniqueOrThrow({ where: { id: saved.id! } })
+        ).updatedAt.toISOString(),
+      },
+      startsAt: '2026-12-23T19:00',
+    };
+    const earlier = await ctrl.correct(p, accountant, change);
+    await ctrl.correct(
+      p,
+      accountant,
+      { ...change, confirm: { ...confirm, review: earlier.preview!.review } },
+      'verified',
+    );
+    expect(
+      (await db.staffShift.findUniqueOrThrow({ where: { id: saved.id! } })).startsAt.toISOString(),
+    ).toBe('2026-12-23T18:00:00.000Z');
+    expect(await db.auditLog.count({ where: { ...where, targetId: saved.id } })).toBe(2);
+    await ctrl.policyUpdate(
+      p,
+      owner,
+      { revision: 0, missing: ['hotel_manager'], backdate: ['director'] },
+      'verified',
+    );
+    await expect(ctrl.correct(p, accountant, backdate)).rejects.toMatchObject({ status: 403 });
+    await expect(ctrl.correct(p, accountant, missing)).rejects.toMatchObject({ status: 403 });
+    expect((await ctrl.board(p, lead, { day })).rows[0].canBackdate).toBe(false);
+    await db.staffShift.delete({ where: { id: saved.id! } });
+    for (const role of ['supervisor', 'hotel_manager']) {
+      const authorised = await add(role, a);
+      expect((await ctrl.board(p, authorised, { day })).rows[0]).toMatchObject({
+        id: s.id,
+        canManage: role === 'hotel_manager',
+      });
+      if (role === 'supervisor') {
+        const row = (await ctrl.board(p, authorised, { day })).rows[0];
+        expect(row).toMatchObject({ canPrint: false, canSpreadsheet: false });
+        for (const issue of ['print', 'xlsx'] as const)
+          await expect(
+            ctrl.shiftSummary(p, s.id, authorised, {
+              issue,
+              updatedAt: new Date(row.updatedAt).toISOString(),
+            }),
+          ).rejects.toMatchObject({ status: 403 });
+      }
+      expect((await ctrl.board(p, await add(role, b), { day })).count).toBe(0);
+    }
     const board = await ctrl.board(p, lead, { day });
     expect(board.stats).toMatchObject({ active: 1, upcoming: 1, all: 2 });
     expect(board.rows[0]).toMatchObject({

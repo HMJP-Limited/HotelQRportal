@@ -265,3 +265,39 @@
   gap: 1rem;
   margin-block: 1rem;
 }
+
+@media (max-width: 760px) {
+  .hctrl .hc-turnover thead {
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .hctrl .hc-turnover :is(table, tbody, tr) {
+    display: block;
+    min-width: 0;
+  }
+  .hctrl .hc-turnover tr {
+    border: 1px solid var(--staff-line);
+    border-radius: 10px;
+    margin-bottom: 12px;
+  }
+  .hctrl .hc-turnover td {
+    display: grid;
+    grid-template-columns: 38% minmax(0, 1fr);
+    gap: 8px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding: 8px 10px;
+    border: none;
+  }
+  .hctrl .hc-turnover td::before {
+    content: attr(data-label);
+    font-weight: 600;
+  }
+  .hctrl .hc-turnover td:first-child {
+    background: var(--staff-bg);
+    font-weight: 700;
+  }
+}

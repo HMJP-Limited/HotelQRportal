@@ -1,3 +1,7 @@
+import { lastStaffShift } from './order-shift.js';
+import { creditWindow } from '../order/shift-credit.js';
+import { movementLabels } from '../reports/stock-entries.js';
+import { withClosingStock, stockWindow, type StockPoint } from './stock-window.js';
 import { financials } from './order-financials.js';
 import { reportingDuty } from '../manager/shift-duty.controller.js';
 import { dailyReporting, offset, startsOn } from '../manager/shift-plan.js';
@@ -24,7 +28,14 @@ import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
-import { billLocation, billDestination, billPayments, dueOnBill } from './bill-balance.js';
+import {
+  billLocation,
+  billDestination,
+  billPayments,
+  timedBill,
+  orderClock,
+  dueOnBill,
+} from './bill-balance.js';
 import { clock } from './pos-day.js';
 
 type Tx = Prisma.TransactionClient;
@@ -68,6 +79,7 @@ export function localMidnight(day: string, zone: string) {
   }
   return new Date(right);
 }
+import { dateWindow } from '../reports/report-calendar.js';
 const localTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 
 // Resolve a hotel wall time independently of the till and server time zones.
@@ -92,6 +104,7 @@ export function shiftPeriod(day: string, from: string, to: string, zone: string)
   return { start: instant(day, from, zone), end: instant(endDay, to, zone), timed: true };
 }
 type Window = {
+  shiftReport?: boolean;
   completionIds?: string[];
   executiveOnly?: boolean;
   withCosts?: boolean;
@@ -102,6 +115,7 @@ type Window = {
   end: Date;
   operator?: string;
   shift?: TillShift;
+  staffShiftId?: string;
   day?: BusinessDay;
   scope: string;
   final?: boolean;
@@ -138,12 +152,13 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     ? (await tx.user.findUnique({ where: { id: who }, select: { name: true } }))?.name
     : null;
   const sales = await saleScope(tx, propertyId, base.outletId.in, who, w.start, w.end);
-  const orders = await tx.order.findMany({
+  const period = await creditWindow(tx, propertyId, w.start, w.end, w.staffShiftId);
+  const selected = await tx.order.findMany({
     where: {
       ...sales.where({ ...base, ...(who ? creditedOrders(who) : {}) }),
       ...(w.executiveOnly && { paymentMethod: 'owner_internal' }),
       currency,
-      placedAt: span,
+      AND: period,
     },
     orderBy: { placedAt: 'asc' },
     select: {
@@ -153,7 +168,9 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
         where: { revision: 1, actorType: 'staff', fromStatus: null },
         select: { actorId: true },
       },
-      ...billPayments,
+      ...timedBill,
+      currency: true,
+      financialRevision: true,
       id: true,
       outletId: true,
       paymentMethod: true,
@@ -175,11 +192,70 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       },
     },
   });
+  // Sent portions can be completely absent from the sender's credited bills.
+  const outbound = sales.splitIds.length
+    ? await tx.order.findMany({
+        where: {
+          ...base,
+          ...(who ? creditedOrders(who) : {}),
+          AND: period,
+          id: { in: sales.splitIds },
+          ...(w.executiveOnly && { paymentMethod: 'owner_internal' }),
+        },
+        select: { id: true },
+      })
+    : [];
+  const candidates = [...new Set([...selected, ...outbound].map((o) => o.id))];
+  const flags = candidates.length
+    ? await tx.$queryRaw<
+        {
+          id: string;
+          source: string;
+          orderedBy: string | null;
+          split: boolean;
+          serviceDate: string | null;
+        }[]
+      >`select o.id,origin."nameI18n"->>'en' as source,
+    (select creator.name from order_events ev join users creator on creator.id=ev."actorId"
+      where ev."orderId"=o.id and ev.revision=1 and ev."actorType"='staff' and ev."fromStatus" is null) as "orderedBy",
+    (select to_char(a."serviceDate", 'YYYY-MM-DD') from breakfast_actions a where a."propertyId"=o."propertyId" and a."orderId"=o.id) as "serviceDate",
+    exists(select 1 from prep_tickets t where t.order_id=o.id and t.destination<>o."outletId" and t.stage<>'cancelled') as split
+    from active_orders o join outlets origin on origin.id=o."outletId" and origin."propertyId"=o."propertyId" where o."propertyId"=${propertyId} and o.id=any(${candidates}::text[])`
+    : [];
+  const tags = new Map(flags.map((f) => [f.id, f]));
+  // Only shift reports use a single breakfast service day. Keep staff, split and
+  // time eligibility intact. A range or calendar report can span many breakfasts.
+  const breakfastDate =
+    w.shiftReport || w.staffShiftId || w.shift || w.scope === 'shift'
+      ? clock(zone, w.start).date
+      : undefined;
+  const belongs = ({ id }: { id: string }) => {
+    const day = tags.get(id)?.serviceDate;
+    return !breakfastDate || !day || day === breakfastDate;
+  };
+  // Exclude the entire other-day breakfast sale before totals, items, balances
+  // and split projections. Collections still follow the actual payment clock.
+  const orders = selected.filter(belongs);
+  const sent = outbound.filter(belongs);
+  const ids = orders.map((o) => o.id);
   // Keep the legacy display prefix for previously installed tills. New clients
   // use the explicit flag to separate quantities without classifying by name.
+  const represented = new Set<string>();
+  const movements: { name: string; stock: StockPoint }[] = [];
+  const inventory = w.executiveOnly ? undefined : ([] as typeof movements);
+  const stock = await stockWindow(
+    tx,
+    propertyId,
+    base.outletId.in,
+    orders.map((o) => o.id),
+    w.start,
+    w.end,
+    w.executiveOnly ? undefined : movements,
+    inventory,
+  );
   const items = new Map<
     string,
-    { name: string; qty: number; amount: number; executive: boolean }
+    { name: string; qty: number; amount: number; executive: boolean; stock?: StockPoint }
   >();
   const internalIds = orders.filter((o) => o.paymentMethod === 'owner_internal').map((o) => o.id);
   const links = internalIds.length
@@ -188,14 +264,6 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       >`SELECT order_id,state,snapshot->>'purpose' AS purpose FROM active_owner_orders WHERE property_id=${propertyId} AND order_id=ANY(${internalIds}::text[])`
     : [];
   const byOrder = new Map(links.map((r) => [r.order_id, r]));
-  const ids = orders.map((o) => o.id);
-  const flags = ids.length
-    ? await tx.$queryRaw<{ id: string; split: boolean; breakfast: boolean }[]>`select o.id,
-    exists(select 1 from breakfast_actions a where a."propertyId"=o."propertyId" and a."orderId"=o.id) as breakfast,
-    exists(select 1 from prep_tickets t where t.order_id=o.id and t.destination<>o."outletId" and t.stage<>'cancelled') as split
-    from active_orders o where o."propertyId"=${propertyId} and o.id=any(${ids}::text[])`
-    : [];
-  const tags = new Map(flags.map((f) => [f.id, { split: f.split, breakfast: f.breakfast }]));
   const totals = {
     covered: 0,
     review: 0,
@@ -220,7 +288,51 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
   // The register also prorates legacy amount-only voids pending item assignment.
   // Split projections already contain each outlet's share of the net amounts.
   const adjusted = await financials(tx, orders);
-  const project = await sales.load(ids);
+  const flows = new Map<
+    string,
+    {
+      incoming: boolean;
+      outlet: string;
+      orders: Set<string>;
+      sales: number;
+      executive: number;
+      due: number;
+    }
+  >();
+  const inbound = new Map<string, { sales: number; vat: number; service: number }>();
+  let incoming = 0,
+    incomingVat = 0,
+    incomingService = 0,
+    breakfast = 0,
+    breakfastService = 0;
+  const project = await sales.load(ids, {
+    sent: new Set(sent.map((o) => o.id)),
+    record(part, incoming) {
+      const key = incoming ? 'from:' + part.source : 'to:' + part.destination;
+      const group = flows.get(key) ?? {
+        incoming,
+        outlet: (incoming ? part.sourceName : part.outlet) || 'Unknown outlet',
+        orders: new Set<string>(),
+        sales: 0,
+        executive: 0,
+        due: 0,
+      };
+      group.orders.add(part.order_id);
+      if (part.method === 'owner_internal') group.executive += part.net;
+      else {
+        if (incoming) {
+          const a = inbound.get(part.order_id) ?? { sales: 0, vat: 0, service: 0 };
+          a.sales += part.net;
+          a.vat += part.tax;
+          a.service += part.service;
+          inbound.set(part.order_id, a);
+        }
+        group.sales += part.net;
+        group.due += part.due;
+      }
+      flows.set(key, group);
+    },
+  });
   const bills = orders.map((o) => {
     const share = project(o.id);
     const due = share?.dueMinor ?? dueOnBill(o);
@@ -258,6 +370,16 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
         totals.vat += netTax;
         totals.service +=
           share?.serviceChargeMinor ?? net?.serviceChargeMinor ?? o.serviceChargeMinor;
+        const a = inbound.get(o.id);
+        incoming += a?.sales ?? 0;
+        incomingVat += a?.vat ?? 0;
+        incomingService += a?.service ?? 0;
+        if (tags.get(o.id)?.serviceDate) {
+          breakfast += amount - (a?.sales ?? 0);
+          breakfastService +=
+            (share?.serviceChargeMinor ?? net?.serviceChargeMinor ?? o.serviceChargeMinor) -
+            (a?.service ?? 0);
+        }
         totals.outstanding += due;
       }
       for (const i of o.items) {
@@ -266,18 +388,39 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
         const name =
           (internal ? 'Internal · ' : '') +
           String((i.menuItemSnapshot as { name?: string })?.name || 'Item');
-        const key = (internal ? 'executive:' : 'sale:') + name;
-        const row = items.get(key) ?? { name, qty: 0, amount: 0, executive: internal };
+        const point = stock.get(i.id);
+        if (point) represented.add(JSON.stringify([point.stockOutlet, point.sku]));
+        const key = JSON.stringify([internal, name, point?.stockOutlet, point?.sku]);
+        const row = items.get(key) ?? {
+          name,
+          qty: 0,
+          amount: 0,
+          executive: internal,
+          ...(point ? { stock: point } : {}),
+        };
         row.qty += i.quantity;
         row.amount += i.linePriceMinor;
         items.set(key, row);
       }
     }
     return {
-      ...tags.get(o.id),
+      breakfast: !!tags.get(o.id)?.serviceDate,
+      split: !!share || !!tags.get(o.id)?.split,
+      ...((share || tags.get(o.id)?.split) && {
+        splitSource: tags.get(o.id)?.source,
+        splitSourceId: o.outletId,
+        orderedBy: tags.get(o.id)?.orderedBy,
+        ...(w.oversight && { orderedById: o.events[0]?.actorId }),
+      }),
       ...(w.oversight && {
+        counted: !cancelled,
+        financialRevision: o.financialRevision,
+        currency: o.currency,
+        originId: o.outletId,
+        originName: tags.get(o.id)?.source,
         ...(w.historyOutlets && { canViewChanges: w.historyOutlets.includes(o.outletId) }),
         ref: base.outletId.in.includes(o.outletId) ? o.id : null,
+        printOutletId: base.outletId.in.includes(o.outletId) ? o.outletId : null,
         parts: share?.breakdown,
         staff: share ? null : (o.attribution?.staffId ?? o.events[0]?.actorId),
         vat: cancelled || internal ? 0 : netTax,
@@ -301,6 +444,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       number: o.number,
       dailyNumber: share?.codes ?? o.dailyNumber,
       at: o.placedAt,
+      ...orderClock(o),
       outlet: label(sites.find((s) => s.id === (share?.outletId ?? o.outletId)) ?? site),
       status: share?.voided
         ? 'voided'
@@ -317,6 +461,8 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
   for (const r of unplaced) {
     if (['requested', 'correction'].includes(r.state)) totals.review += r.amount;
     bills.push({
+      breakfast: false,
+      split: false,
       due: 0,
       destination: '',
       method: 'owner_internal',
@@ -324,6 +470,9 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       number: 'Request ' + r.id.slice(-8),
       outlet: r.title,
       at: r.created,
+      paidAt: null,
+      postedAt: null,
+      clockState: 'Executive',
       status: 'Internal · ' + r.state + ' · ' + r.purpose,
       amount: r.amount,
     });
@@ -337,6 +486,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       : null;
   const order = { select: { number: true, dailyNumber: true, outletId: true, id: true } };
   const receipts: {
+    collector?: string;
     correctionOutlet?: string;
     number: string;
     dailyNumber: string | null;
@@ -509,6 +659,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     totals.online -
     totals.payout -
     totals.refunded;
+  const showBreakfast = breakfast > 0 || sites.some((s) => /restaurant/i.test(label(s)));
   const shift = w.shift,
     d = w.day;
   const till = shift
@@ -544,7 +695,32 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     issued: new Date(),
     totals,
     till,
-    items: [...items.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    daily: {
+      incoming,
+      incomingVat,
+      breakfast,
+      showBreakfast,
+      ...(showBreakfast && breakfastDate ? { breakfastDate } : {}),
+      service: totals.service - incomingService - breakfastService,
+    },
+    splitFlows: [...flows.values()].map((g) => ({ ...g, orders: g.orders.size })),
+    // Keep verification stock separate from item sales, totals and existing exports.
+    unsoldItems:
+      inventory &&
+      withClosingStock(
+        inventory
+          .filter(({ stock }) => !represented.has(JSON.stringify([stock.stockOutlet, stock.sku])))
+          .map((m) => ({ ...m, qty: 0, amount: 0, executive: false })),
+      ).sort(
+        (a, b) =>
+          a.name.localeCompare(b.name) || a.stock.stockOutlet.localeCompare(b.stock.stockOutlet),
+      ),
+    items: withClosingStock([
+      ...items.values(),
+      ...movements
+        .filter(({ stock }) => !represented.has(JSON.stringify([stock.stockOutlet, stock.sku])))
+        .map((m) => ({ ...m, qty: 0, amount: 0, executive: false })),
+    ]).sort((a, b) => a.name.localeCompare(b.name)),
     bills,
     receipts: receipts.sort((a, b) => +a.at - +b.at),
   };
@@ -569,14 +745,43 @@ export async function seal(tx: Tx, day: BusinessDay, shift?: TillShift) {
   });
   await tx.$executeRaw`INSERT INTO pos_closeouts (id,"propertyId","outletId","cashierId",kind,snapshot) VALUES (${id},${propertyId},${outletId},${shift?.cashierId ?? null},${kind},${JSON.stringify({ ...report, id })}::jsonb)`;
 }
+// Existing desktop bundles print labels locally. For an items-only print
+// send a compact caption in the printable label. Never edit the snapshot,
+// the menu name in storage, or sales rows used to calculate totals.
+export function compatibleItemPrint(items: Awaited<ReturnType<typeof summary>>['items']) {
+  return items.map((item) => {
+    const stock = item.stock;
+    if (!stock?.entries?.length) return item;
+    return {
+      ...item,
+      name: [item.name, ...movementLabels(stock.entries)].join('  /  '),
+      stock: {
+        ...stock,
+        adjustments: undefined,
+        other: undefined,
+        transferredIn: undefined,
+        transferredOut: undefined,
+        damages: undefined,
+        returns: undefined,
+      },
+    };
+  });
+}
+
 const params = z
   .object({
     site: z.string().uuid(),
     print: z.literal('1').optional(),
+    movementDetail: z.literal('1').optional(),
     issue: z.enum(['print', 'pdf', 'xlsx']).optional(),
-    variant: z.enum(['full', 'main', 'orders', 'payments', 'items', 'pending']).optional(),
+    variant: z
+      .enum(['full', 'main', 'orders', 'payments', 'items', 'unsold', 'pending'])
+      .optional(),
     mode: z.enum(['mine', 'mine_all', 'shift', 'outlet', 'hotel', 'archive']).default('mine'),
+    lastShift: z.union([z.literal('latest'), z.uuid()]).optional(),
     reporting: z.literal('1').optional(),
+    fromTime: z.iso.time({ precision: -1 }).optional(),
+    untilTime: z.iso.time({ precision: -1 }).optional(),
     startTime: localTime.optional(),
     endTime: localTime.optional(),
     start: z.string().date().optional(),
@@ -679,6 +884,17 @@ export class SummaryController {
       o = all.find((s) => s.id === q.site);
     if (!o) throw new ForbiddenException();
     if (
+      (q.fromTime || q.untilTime) &&
+      (!q.start ||
+        !q.end ||
+        q.startTime ||
+        q.endTime ||
+        q.reporting ||
+        q.lastShift ||
+        ['shift', 'archive'].includes(q.mode))
+    )
+      throw new BadRequestException('Select both dates for a time range.');
+    if (
       (q.startTime || q.endTime) &&
       (!q.startTime ||
         !q.endTime ||
@@ -696,6 +912,18 @@ export class SummaryController {
         q.endTime)
     )
       throw new BadRequestException('Select one date for your Daily Summary period.');
+    if (
+      q.lastShift &&
+      (!['mine', 'mine_all'].includes(q.mode) ||
+        q.reporting ||
+        q.start ||
+        q.end ||
+        q.startTime ||
+        q.endTime ||
+        q.id ||
+        (q.issue && q.lastShift === 'latest'))
+    )
+      throw new BadRequestException('Preview My Last Shift before printing.');
     if (q.id && q.mode !== 'archive')
       throw new BadRequestException('Choose Final reports for a closeout.');
     const report = await this.authorizedReport(a, q, all, o);
@@ -704,6 +932,12 @@ export class SummaryController {
     await recordDocument(this.db, o.propertyId, a.id, 'summary', o.id, false, 'document.prepared');
     return {
       ...(report as object),
+      ...(!q.movementDetail &&
+      q.variant === 'items' &&
+      (q.issue === 'print' || q.issue === 'pdf') &&
+      q.mode !== 'archive'
+        ? { items: compatibleItemPrint((report as Awaited<ReturnType<typeof summary>>).items) }
+        : {}),
       ...(q.issue ? { printedAt: new Date() } : {}),
       marked: q.issue
         ? await registerSnapshot(
@@ -715,10 +949,12 @@ export class SummaryController {
             q.id ??
               [
                 q.mode,
+                ...(q.lastShift ? [q.lastShift] : []),
                 q.start,
                 q.end,
                 ...(q.reporting ? ['reporting'] : []),
                 ...(q.startTime ? [q.startTime, q.endTime] : []),
+                ...(q.fromTime || q.untilTime ? [q.fromTime ?? 'start', q.untilTime ?? 'end'] : []),
                 ['mine', 'mine_all', 'shift'].includes(q.mode) ? a.id : '',
               ].join('-'),
             {
@@ -753,6 +989,34 @@ export class SummaryController {
       throw new ForbiddenException();
     return this.db.$transaction(
       async (tx) => {
+        if (q.lastShift) {
+          const sites =
+            scope === 'mine_all'
+              ? [o, ...all.filter((s) => s.propertyId === o.propertyId && s.id !== o.id)]
+              : [o];
+          const duty = await lastStaffShift(
+            tx,
+            o.propertyId,
+            a.id,
+            sites.map((s) => s.id),
+          );
+          if (!duty)
+            throw new BadRequestException('No completed shift was found for this selection.');
+          if (q.lastShift !== 'latest' && duty.id !== q.lastShift)
+            throw new BadRequestException(
+              'Your last shift has changed. Reopen the summary and check the period.',
+            );
+          const covered = duty.outletId ? sites.filter((s) => s.id === duty.outletId) : sites;
+          const report = await summary(tx, covered, {
+            start: duty.startsAt,
+            end: duty.endsAt,
+            timed: true,
+            staffShiftId: duty.id,
+            operator: a.id,
+            scope: covered.length === 1 ? 'mine' : scope,
+          });
+          return { ...report, outletId: o.id, lastShiftId: duty.id };
+        }
         if (scope === 'shift') {
           const shift = await tx.tillShift.findFirst({
             where: { cashierId: a.id, closedAt: null, businessDay: { outletId: o.id } },
@@ -795,7 +1059,9 @@ export class SummaryController {
               }
             : q.startTime && q.endTime
               ? shiftPeriod(start, q.startTime, q.endTime, zone)
-              : { start: localMidnight(start, zone), end: localMidnight(tomorrow, zone) };
+              : q.fromTime || q.untilTime
+                ? { ...dateWindow(start, end, zone, q), timed: true }
+                : { start: localMidnight(start, zone), end: localMidnight(tomorrow, zone) };
         if ((reporting || q.startTime) && +span.start > Date.now())
           throw new BadRequestException('This shift has not started yet.');
         return summary(
@@ -805,6 +1071,8 @@ export class SummaryController {
             : [o],
           {
             ...span,
+            staffShiftId: duty?.id,
+            shiftReport: !!(q.reporting || q.startTime),
             operator: scope === 'mine' || scope === 'mine_all' ? a.id : undefined,
             scope,
           },

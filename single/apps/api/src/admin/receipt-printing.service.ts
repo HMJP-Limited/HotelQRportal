@@ -23,6 +23,7 @@ import type {
 import sharp from 'sharp';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { resolveStaffTenantScope } from '../prisma/tenant-context.js';
+import { policyOf } from '../payment/collections-policy.js';
 import { buildReceiptPdf } from '../order/receipt-pdf.js';
 
 const settingsSelect = {
@@ -65,7 +66,7 @@ export class ReceiptPrintingService {
   private async authorize(propertyId: string, actor: StaffUserData) {
     const owners = actor.roles.filter((role) => role.role === 'group_admin' && !role.outletId);
     if (!owners.length)
-      throw new ForbiddenException('Only the hotel owner can manage receipt printing.');
+      throw new ForbiddenException('Only the Super Admin can manage receipt printing.');
     const scope = await resolveStaffTenantScope(this.prisma, owners);
     if (!scope.propertyIds.has(propertyId))
       throw new ForbiddenException('This hotel is outside your owner access.');
@@ -150,6 +151,7 @@ export class ReceiptPrintingService {
         name: true,
         branding: true,
         timeZone: true,
+        collectionPolicy: true,
         dailyNumberDigits: true,
         baseCurrency: true,
         brandAssets: { where: { kind: 'logo' }, select: { data: true }, take: 1 },
@@ -208,6 +210,7 @@ export class ReceiptPrintingService {
       receipt.order.items = [receipt.order.items[kind === 'bot' ? 1 : 0]!];
     const bytes = await buildReceiptPdf(receipt, hotel.displayName, {
       ...settings,
+      lookup: policyOf(property.collectionPolicy).code,
       kind,
       style,
       guestBill: kind === 'check',

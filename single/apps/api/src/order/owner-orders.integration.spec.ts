@@ -132,6 +132,11 @@ it.each([
         await service.change(p, owner, convert);
         await service.change(p, owner, convert);
         const inbox = (await service.list(p, owner, undefined, undefined, 'inbox')).entries;
+        expect(await service.list(p, owner, undefined, undefined, 'history')).toMatchObject({
+          canReport: true,
+          canBenefit: true,
+          entries: [expect.objectContaining({ inReportScope: true })],
+        });
         expect(inbox).toHaveLength(1);
         expect(inbox[0]).toMatchObject({
           mine: true,
@@ -267,6 +272,18 @@ it.each([
           },
         });
       }
+      const limit = {
+        action: 'monthlyCap' as const,
+        user: director.id,
+        revision: 1,
+        limit: 49999,
+        reason: 'Verify cap',
+      };
+      await expect(service.change(p, manager, limit, 'verified')).rejects.toThrow();
+      await expect(service.change(p, owner, limit)).rejects.toThrow();
+      await service.change(p, owner, limit, 'verified');
+      await expect(service.change(p, manager, linked)).rejects.toThrow(/Monthly executive cap/);
+      await service.change(p, owner, { ...limit, revision: 2, limit: 50000 }, 'verified');
       await service.change(p, manager, linked);
       expect(await db.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({
         number: order.number,
@@ -291,6 +308,13 @@ it.each([
       await service.change(p, manager, linked);
       expect((await service.list(p, other)).entries).toHaveLength(0);
       const rows = (await service.list(p, director, undefined, undefined, 'inbox')).entries;
+      expect(await service.list(p, director, undefined, undefined, 'history')).toMatchObject({
+        canReport: false,
+        canBenefit: true,
+        entries: expect.arrayContaining([
+          expect.objectContaining({ inReportScope: false, mine: true }),
+        ]),
+      });
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ order: order.id, state: 'released', amount: 50000 });
       const decision = {
@@ -343,11 +367,12 @@ it.each([
         actor: owner.id,
         reason: move.reason,
       });
+      await service.change(p, owner, { ...limit, revision: 3, limit: null }, 'verified');
       const control = {
         action: 'account' as const,
         user: owner.id,
         operation: 'disable' as const,
-        revision: 1,
+        revision: 4,
         reason: 'Pause benefit',
       };
       await expect(service.change(p, owner, control)).rejects.toThrow();
@@ -356,14 +381,15 @@ it.each([
       expect((await service.list(p, owner)).people.some((person) => person.id === owner.id)).toBe(
         false,
       );
-      await service.change(p, owner, { ...control, operation: 'enable', revision: 2 }, 'verified');
+      await service.change(p, owner, { ...control, operation: 'enable', revision: 5 }, 'verified');
       expect((await service.list(p, owner)).people.some((person) => person.id === owner.id)).toBe(
         true,
       );
-      await service.change(p, owner, { ...control, operation: 'remove', revision: 3 }, 'verified');
+      await service.change(p, owner, { ...control, operation: 'remove', revision: 6 }, 'verified');
       expect((await service.list(p, owner)).entries[0]!.beneficiaryId).toBe(owner.id);
     } finally {
       await db.$executeRaw`DELETE FROM owner_orders WHERE property_id=${p}`;
+      await db.$executeRaw`DELETE FROM executive_monthly_caps WHERE property_id=${p}`;
       await db.$executeRaw`DELETE FROM owner_order_policy WHERE property_id=${p}`;
       await db.orderEvent.deleteMany({ where: { order: { propertyId: p } } });
       await db.payment.deleteMany({ where: { order: { propertyId: p } } });

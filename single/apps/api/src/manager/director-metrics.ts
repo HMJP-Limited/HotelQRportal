@@ -102,7 +102,9 @@ export async function roomMetrics(
     revenue +=
       Math.round((amount * endIndex) / duration) - Math.round((amount * startIndex) / duration);
   }
-  const sold = occupied.size;
+  return roomRates(occupied.size, available, revenue, missing);
+}
+export function roomRates(sold: number, available: number, revenue: number, missing: number) {
   return {
     available,
     sold,

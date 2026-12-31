@@ -1,0 +1,10 @@
+Fictional reference,First comparison,After fixture reset
+T1,duplicate,match
+T2,room,match
+T3,departure,match
+T4,state,match
+T5,verified_kobo,match
+T6,verified_kobo,match
+T7,pending_kobo,match
+T8,missing,match
+T9,unexpected,removed from training copy

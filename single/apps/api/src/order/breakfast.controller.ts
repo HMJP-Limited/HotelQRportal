@@ -1,3 +1,4 @@
+import { timedBill, orderClock } from '../finance/bill-balance.js';
 import { managementOnly } from '@hotelqr/contracts';
 import { ManualPaymentsController } from '../finance/manual-payments.controller.js';
 import { breakfastBeneficiaries, executiveBreakfast } from './owner-orders.js';
@@ -6,7 +7,7 @@ import { AllowTask } from '../staff/tasks.js';
 import { nextOrderNumber } from './order-number.js';
 import { z } from 'zod';
 import { firstOperator, transferable } from './order-attribution.js';
-import { breakfastAccess, breakfastLead } from './breakfast-access.js';
+import { breakfastAccess, breakfastTask, registerAccess } from './breakfast-access.js';
 import { createHash } from 'node:crypto';
 import {
   BadRequestException,
@@ -95,31 +96,9 @@ type Row = {
   updatedAt: Date;
   updatedBy: string;
 };
-function breakfastTask(
-  actor: StaffUserData,
-  p: string,
-  task: 'breakfast.record' | 'breakfast.supervise',
-) {
-  return !!actor.grants?.some((g) => g.propertyId === p && !g.outletId && g.tasks.includes(task));
-}
 async function access(db: Tx, p: string, actor: StaffUserData, date?: string) {
-  if (actor.lockedStation) throw new ForbiddenException();
-  const { rights, roomOutlet, settings, approveLimit, policyRevision, managesBreakfast } =
-    await breakfastAccess(db, p, actor.id, actor.roles);
-  const observer = managementOnly(actor, p);
-  const delegated = !observer && breakfastTask(actor, p, 'breakfast.record');
-  const lead =
-    !observer &&
-    breakfastLead(managesBreakfast, rights, breakfastTask(actor, p, 'breakfast.supervise'));
-  const dated = lead || delegated;
-  if (dated) rights.view = true;
-  if (!observer && (managesBreakfast || breakfastTask(actor, p, 'breakfast.supervise'))) {
-    Object.assign(rights, { reports: true, audit: true, financial: true });
-  }
-  if (observer)
-    for (const key of Object.keys(rights) as (keyof typeof rights)[])
-      if (!['view', 'reports', 'identity', 'financial', 'audit'].includes(key)) rights[key] = false;
-  if (!rights.view) throw new ForbiddenException('Breakfast access required.');
+  const { rights, roomOutlet, settings, approveLimit, policyRevision, lead, dated } =
+    await registerAccess(db, p, actor);
   const property = await db.property.findFirstOrThrow({
     where: { id: p },
     select: {
@@ -400,6 +379,8 @@ export class BreakfastController {
       zone: property.timeZone,
       paper: property.receiptPrintPaper,
       reportOutlet,
+      design: property.receiptPrintDesign,
+      ...(await summaryBranding(this.db, p)),
       events: events.flatMap((e) => {
         const a = e.after as {
           day: string;
@@ -584,6 +565,8 @@ export class BreakfastController {
           zone: property.timeZone,
           paper: property.receiptPrintPaper,
           reportOutlet,
+          design: property.receiptPrintDesign,
+          ...(await summaryBranding(tx, p)),
           financial: rights.financial,
           calendarDays: 1 + (Date.parse(through) - Date.parse(from)) / 86400000,
           totals,
@@ -663,10 +646,10 @@ export class BreakfastController {
       ? await this.db.order.findMany({
           where: { id: { in: ids }, propertyId: p },
           include: {
-            ...billPayments,
+            ...timedBill,
             payments: {
               ...billPayments.payments,
-              select: { ...billPayments.payments.select, method: true },
+              select: { ...timedBill.payments.select, method: true },
             },
             items: billItems,
             attribution: true,
@@ -758,6 +741,8 @@ export class BreakfastController {
         quantity: breakdown(b.items)
           .filter((i) => i.service === 'delivery')
           .reduce((n, i) => n + i.quantity, 0),
+        placedAt: b.placedAt,
+        ...orderClock(b),
         due: b.paymentMethod === 'owner_internal' ? 0 : dueOnBill(b),
         status: b.status,
         method: b.paymentMethod,

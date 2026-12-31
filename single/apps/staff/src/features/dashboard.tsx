@@ -1,3 +1,4 @@
+import { OrderTimes } from './order-times';
 import { SplitReminder } from './split-hub.js';
 import { matchesOrderLabel } from './assisted-orders/order-label-search.js';
 import { canSee } from '../lib/portal-policy.js';
@@ -129,7 +130,7 @@ export function DashboardPage() {
   const admin = owner || roles.some((r) => r.role === 'property_admin');
   const operationalPropertyIds = new Set(
     roles
-      .filter((r) => ['property_admin', 'manager'].includes(r.role) && !r.outletId)
+      .filter((r) => ['property_admin', 'manager', 'hotel_manager'].includes(r.role) && !r.outletId)
       .map((r) => r.propertyId),
   );
 
@@ -249,6 +250,7 @@ export function DashboardPage() {
     setLimit(12);
   };
 
+  const [lastProperty, lastFor] = useState<string>();
   const [statsRefresh, refreshStats] = useState(0);
   const refresh = () => {
     refreshStats((n) => n + 1);
@@ -406,7 +408,10 @@ export function DashboardPage() {
                 .map((o) => ({ id: o.id, name: outletName(o) }))}
             />
           )}
-          <SummaryButton />
+          <SummaryButton
+            propertyId={propertyId}
+            lastShift={propertyId && lastProperty === propertyId ? 'latest' : undefined}
+          />
           {propertyId && user && (
             <Transactions
               key={user.id + propertyId}
@@ -468,6 +473,7 @@ export function DashboardPage() {
       </header>
       {!pos?.practice && user && propertyId && (
         <MyStats
+          changePeriod={(period) => lastFor(period === 'last_shift' ? propertyId : undefined)}
           key={propertyId + user.id}
           user={user}
           propertyId={propertyId}
@@ -1063,8 +1069,10 @@ function OrderDetails({
           <dd>{stageName(order.status)}</dd>
           {order.placedAt && (
             <>
-              <dt>Placed</dt>
-              <dd>{new Date(order.placedAt).toLocaleString()}</dd>
+              <dt>Times</dt>
+              <dd>
+                <OrderTimes order={order} />
+              </dd>
             </>
           )}
           {order.placementNote && (

@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { ReceiptPrintingService } from './receipt-printing.service.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
+import { PrintManagementController } from './print-management.js';
+import { OutletRulesSchema } from '@hotelqr/contracts';
 
 const prisma = new PrismaClient();
 const service = new ReceiptPrintingService(prisma);
@@ -10,6 +12,41 @@ let propertyId: string, foreignId: string, siblingId: string;
 let actor: StaffUserData;
 
 describe.sequential('receipt settings persistence and isolation', () => {
+  it('requires step up, enforces property, detects stale saves and audits outlet settings', async () => {
+    const ruleOwner = { ...actor, id: randomUUID() };
+    const control = new PrintManagementController(prisma, service, {
+      verifyStepUp: (s: string) => s === 'fresh',
+    } as never);
+    const { id: outletId } = await prisma.outlet.create({
+      data: { propertyId, nameI18n: { en: 'Inner' }, type: 'bar' },
+    });
+    const rules = OutletRulesSchema.parse([
+      { kind: 'merged', event: 'automatic', copies: 2, printer: 'Inner', gateway: null },
+    ]);
+    const input = { outletId, rules, revision: 0 };
+    await expect(control.rules(propertyId, { ...ruleOwner, roles: [] })).rejects.toThrow();
+    await expect(control.updateRules(propertyId, ruleOwner, undefined, input)).rejects.toThrow();
+    await expect(control.updateRules(siblingId, ruleOwner, 'fresh', input)).rejects.toThrow();
+    const saved = await control.updateRules(propertyId, ruleOwner, 'fresh', input);
+    expect(saved.outlets).toContainEqual({ id: outletId, name: 'Inner', revision: 1, rules });
+    await expect(control.updateRules(propertyId, ruleOwner, 'fresh', input)).rejects.toThrow(
+      /changed/,
+    );
+    expect(
+      (
+        await control.updateRules(propertyId, ruleOwner, 'fresh', {
+          ...input,
+          revision: 1,
+          rules: [],
+        })
+      ).outlets[0]?.rules,
+    ).toEqual([]);
+    expect(
+      await prisma.auditLog.count({
+        where: { propertyId, targetId: outletId, action: 'admin.print_rules.updated' },
+      }),
+    ).toBe(2);
+  });
   beforeAll(async () => {
     const groupId = randomUUID();
     const hotel = await prisma.property.create({
@@ -128,5 +165,21 @@ describe.sequential('receipt settings persistence and isolation', () => {
     expect(await service.read(propertyId, actor)).toEqual(before);
     expect(await prisma.order.count({ where: { propertyId } })).toBe(orders);
     expect(await prisma.auditLog.count({ where: { actorId: actor.id } })).toBe(1);
+  });
+});
+
+describe('rule validation', () => {
+  it('rejects ambiguous routes, duplicate events and unsafe destinations', () => {
+    const r = { kind: 'sales', event: 'manual', copies: 2, printer: 'Inner bar', gateway: null };
+    expect(OutletRulesSchema.safeParse([r, r]).success).toBe(false);
+    for (const delta of [
+      { printer: 'Print to PDF' },
+      { printer: '\\\\server\\queue' },
+      { gateway: 'kitchen' },
+      { copies: 4 },
+      { copies: 0 },
+      { kind: 'summary', event: 'automatic' },
+    ])
+      expect(OutletRulesSchema.safeParse([{ ...r, ...delta }]).success).toBe(false);
   });
 });

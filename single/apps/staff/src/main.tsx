@@ -98,7 +98,13 @@ function mount() {
     (!window.hotelPOS && location.pathname === '/' && location.search === '?practice=1')
   ) {
     document.documentElement.dataset.pos = 'true';
-    void import('./desktop/practice.js').then(({ Practice }) => root.render(<Practice />));
+    void import('./desktop/practice.js').then(({ Practice }) =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Practice />
+        </QueryClientProvider>,
+      ),
+    );
   } else
     root.render(
       <React.StrictMode>

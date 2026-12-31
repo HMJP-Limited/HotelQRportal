@@ -1,3 +1,5 @@
+import { lastStaffShift } from './order-shift.js';
+import { creditWindow } from '../order/shift-credit.js';
 import { takesOrders } from '@hotelqr/contracts';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
@@ -6,7 +8,7 @@ import { dailyReporting, dutyWindow, offset, startsOn } from '../manager/shift-p
 import { balances } from '../manager/settlement.js';
 import { firstOperator } from '../order/order-attribution.js';
 import { dateWindow } from '../reports/report-calendar.js';
-import { billPayments, dueOnBill } from './bill-balance.js';
+import { timedBill, orderClock, dueOnBill } from './bill-balance.js';
 
 type Tx = Prisma.TransactionClient;
 const finance = ['group_admin', 'property_admin', 'accountant', 'director', 'manager'];
@@ -105,9 +107,12 @@ export async function assertCollectionWindow(tx: Tx, id: string) {
         .filter((s) => s.due > 0)
         .map((s) => ({ staff: s.staff_id, outlet: s.destination, due: s.due, net: s.net }))
     : [{ staff: original(order), outlet: order.outletId, due: 1, net: 0 }];
+  const [override] = await tx.$queryRaw<
+    { ends: Date }[]
+  >`select ends from order_shift_credit where order_id=${id} and property_id=${order.propertyId}`;
   const deadline = await deadlines(tx, order.propertyId, order.property.timeZone);
   for (const part of parts) {
-    const end = await deadline(shiftOwner(order, part), order.placedAt);
+    const end = override?.ends ?? (await deadline(shiftOwner(order, part), order.placedAt));
     if (end && +end <= Date.now())
       throw new ForbiddenException(
         'This order belongs to an ended shift. Ask Accounts or a manager to use Verify late payments.',
@@ -121,7 +126,7 @@ export async function balanceRows(
   a: Actor,
   view: View,
   site?: string,
-  dates?: { from: string; to: string },
+  dates?: { from: string; to: string; fromTime?: string; untilTime?: string } | 'last_shift',
   id?: string,
 ) {
   const { sites, permits } = await balanceScope(tx, p, a);
@@ -135,8 +140,23 @@ export async function balanceRows(
   const scope = view === 'mine' ? 'self' : view === 'verify' ? 'verify' : 'team';
   const visible = sites.filter((s) => (!site || site === s.id) && permits(s.id, scope));
   if (!visible.length) throw new ForbiddenException();
-  const ids = visible.map((s) => s.id);
-  const window = dates && dateWindow(dates.from, dates.to, zone);
+  const duty =
+    dates === 'last_shift'
+      ? await lastStaffShift(
+          tx,
+          p,
+          a.id,
+          visible.map((s) => s.id),
+        )
+      : null;
+  if (dates === 'last_shift' && !duty)
+    throw new ConflictException('No completed shift was found for this selection.');
+  const ids = duty?.outletId ? [duty.outletId] : visible.map((s) => s.id);
+  const window = duty
+    ? { start: duty.startsAt, end: duty.endsAt }
+    : dates && dates !== 'last_shift'
+      ? dateWindow(dates.from, dates.to, zone, dates)
+      : undefined;
   const splitIds = await tx.$queryRaw<
     { id: string }[]
   >`select distinct s.order_id id from split_sales s join active_orders o on o.id=s.order_id
@@ -152,7 +172,7 @@ export async function balanceRows(
       paymentMethod: { not: 'owner_internal' },
       status: { notIn: ['cart_pending', 'voided', 'cancelled', 'expired', 'refunded'] },
       OR: [{ outletId: { in: ids } }, { id: { in: splitIds.map((s) => s.id) } }],
-      ...(window && { placedAt: { gte: window.start, lt: window.end } }),
+      ...(window && { AND: await creditWindow(tx, p, window.start, window.end, duty?.id) }),
     },
     select: {
       id: true,
@@ -167,7 +187,8 @@ export async function balanceRows(
       financialRevision: true,
       totalMinor: true,
       trackCashCollection: true,
-      ...billPayments,
+      currency: true,
+      ...timedBill,
       ...responsibility,
     },
     orderBy: { placedAt: 'asc' },
@@ -184,6 +205,13 @@ export async function balanceRows(
     if (!s.voided) rows.push({ staff: s.staff_id, outlet: s.destination, due: s.due, net: s.net });
     parts.set(s.order_id, rows);
   }
+  const overrides = new Map(
+    (
+      await tx.$queryRaw<
+        { order_id: string; ends: Date }[]
+      >`select order_id,ends from order_shift_credit where property_id=${p}`
+    ).map((r) => [r.order_id, r.ends]),
+  );
   const deadline = await deadlines(tx, p, zone);
   const lines = [];
   const staffIds = new Set<string>();
@@ -212,7 +240,7 @@ export async function balanceRows(
     const timed = await Promise.all(
       portions.map(async (part) => ({
         ...part,
-        end: await deadline(shiftOwner(order, part), order.placedAt),
+        end: overrides.get(order.id) ?? (await deadline(shiftOwner(order, part), order.placedAt)),
       })),
     );
     const expired = timed.find((x) => x.due > 0 && x.end && x.end <= now);
@@ -243,6 +271,7 @@ export async function balanceRows(
         number: order.number,
         revision: order.financialRevision,
         placed: order.placedAt,
+        ...orderClock(order),
         method: order.paymentMethod,
         staff: part.staff,
         site: part.outlet,

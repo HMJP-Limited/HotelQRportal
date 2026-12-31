@@ -1,9 +1,8 @@
-import { retiredReference } from '../finance/recorded-method.js';
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { AuthService } from '../auth/auth.service.js';
-import type { ManagerService } from './manager.service.js';
+import { ManagerService } from './manager.service.js';
 import { nextOrderNumber } from '../order/order-number.js';
 import { reloadActor } from './transaction-policy.js';
 import { TransactionsController } from './transactions.controller.js';
@@ -113,7 +112,7 @@ it('rejects stale permissions, wrong scope, locked stations, wrong number and mi
   expect(await db.auditLog.count({ where: { targetId: o.id, action: 'order.deleted' } })).toBe(0);
 });
 
-it('requires fresh confirmation after collection even if order status did not change and audits exactly one deletion', async () => {
+it('prevents deletion of captured orders even with owner step-up and acknowledgement', async () => {
   const o = await create(),
     u = await owner(),
     old = await body(o);
@@ -138,24 +137,13 @@ it('requires fresh confirmation after collection even if order status did not ch
   ).rejects.toMatchObject({ status: 409 });
   expect(await db.payment.count({ where: { orderId: o.id } })).toBe(1);
   const outcomes = await Promise.allSettled([1, 2].map(() => api.deleteOrder(b, 'verified', u)));
-  expect(outcomes.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
-  expect(await db.order.findUnique({ where: { id: o.id } })).toBeNull();
-  expect(await db.payment.count({ where: { orderId: o.id } })).toBe(0);
-  expect(await db.webhookEvent.count({ where: { aggregateId: payment.id } })).toBe(0);
-  expect(
-    await db.auditLog.findMany({ where: { targetId: o.id, action: 'order.deleted' } }),
-  ).toMatchObject([
-    {
-      actorId: userId,
-      propertyId,
-      reason: b.reason,
-      before: { number: o.number, payments: [{ id: payment.id, amountMinor: o.totalMinor }] },
-      after: { paymentAcknowledged: true, refundIssued: false },
-    },
-  ]);
-  expect(await retiredReference(db, propertyId, payment.providerRef!)).toBeTruthy();
-  await expect(next(o.idempotencyKey!)).rejects.toMatchObject({ status: 409 });
-  expect(await next(randomUUID())).not.toBe(o.number);
+  expect(outcomes.every((r) => r.status === 'rejected')).toBe(true);
+  expect(await db.order.findUnique({ where: { id: o.id } })).not.toBeNull();
+  expect(await db.payment.findUnique({ where: { id: payment.id } })).toMatchObject({
+    status: 'captured',
+    orderId: o.id,
+  });
+  expect(await db.auditLog.count({ where: { targetId: o.id, action: 'order.deleted' } })).toBe(0);
 });
 
 it('releases unpaid reservations, removes items and prep tickets, and leaves other orders and their numbering intact', async () => {
@@ -226,7 +214,7 @@ it('blocks unresolved payments and keeps them intact', async () => {
   expect(await db.payment.count({ where: { orderId: o.id } })).toBe(1);
 });
 
-it('removes only the selected cash receipt and closes a table check only after its final order', async () => {
+it('retains paid cash receipts and table check history', async () => {
   const u = await owner();
   const table = await db.table.create({ data: { outletId, label: 'T1' } });
   const check = await db.diningCheck.create({
@@ -264,15 +252,9 @@ it('removes only the selected cash receipt and closes a table check only after i
   }
   const confirmation = await body(first);
   expect(confirmation.acknowledgePayment).toBe(true);
-  await api.deleteOrder(confirmation, 'verified', u);
-  expect(await db.cashCollection.findMany({ where: { shiftId: shift.id } })).toMatchObject([
-    { orderId: last.id },
-  ]);
+  await expect(api.deleteOrder(confirmation, 'verified', u)).rejects.toMatchObject({ status: 409 });
+  expect(await db.cashCollection.count({ where: { shiftId: shift.id } })).toBe(2);
   expect((await db.diningCheck.findUniqueOrThrow({ where: { id: check.id } })).closedAt).toBeNull();
-  await api.deleteOrder(await body(last), 'verified', u);
-  expect((await db.diningCheck.findUniqueOrThrow({ where: { id: check.id } })).closedBy).toBe(
-    userId,
-  );
 });
 
 it('rechecks settlement links after preview without disturbing the captured payment', async () => {
@@ -312,4 +294,222 @@ it('rechecks settlement links after preview without disturbing the captured paym
   expect(await db.auditLog.count({ where: { targetId: order.id, action: 'order.deleted' } })).toBe(
     0,
   );
+});
+
+it('preserves duplicate evidence, requires independent approval, and reverses once without issuing a refund', async () => {
+  const u = await owner(),
+    other = randomUUID();
+  await db.user.create({
+    data: {
+      id: other,
+      name: 'Reviewer',
+      propertyId,
+      status: 'active',
+      email: other + '@example.invalid',
+      roleAssignments: { create: { propertyId, outletId, role: 'cashier', scope: 'outlet' } },
+    },
+  });
+  const reviewer = await reloadActor(db, other);
+  for (const role of [
+    'accountant',
+    'hotel_manager',
+    'manager',
+    'director',
+    'property_admin',
+    'group_admin',
+  ]) {
+    await db.roleAssignment.updateMany({ where: { userId: other }, data: { role } });
+    await expect(api.reversals(propertyId, await reloadActor(db, other))).resolves.toBeInstanceOf(
+      Array,
+    );
+  }
+  await db.roleAssignment.updateMany({ where: { userId: other }, data: { role: 'cashier' } });
+  const product = await db.menuItem.create({
+    data: {
+      propertyId,
+      sku: randomUUID(),
+      baseNameI18n: { en: 'Water' },
+      baseDescI18n: {},
+      dietaryTags: [],
+      allergenTags: [],
+    },
+  });
+  const x = await db.outletMenuItem.create({
+    data: { outletId, menuItemId: product.id, priceMinor: 90000 },
+  });
+  const place = async () => {
+    const bill = await create();
+    const o = await db.order.update({
+      where: { id: bill.id },
+      data: {
+        status: 'placed',
+        items: {
+          create: {
+            outletMenuItemId: x.id,
+            menuItemSnapshot: {},
+            quantity: 1,
+            unitPriceMinor: 90000,
+            linePriceMinor: 90000,
+          },
+        },
+      },
+    });
+    await db.payment.create({
+      data: {
+        orderId: o.id,
+        method: 'manual_pos',
+        provider: 'hotel_manual',
+        providerRef: randomUUID(),
+        status: 'captured',
+        amountMinor: o.totalMinor,
+        idempotencyKey: randomUUID(),
+        currency: o.currency,
+        paidAt: new Date(),
+      },
+    });
+    return o;
+  };
+  const o = await place(),
+    keep = await place();
+  const b = {
+    action: 'request' as const,
+    order: o.id,
+    revision: o.financialRevision,
+    amount: o.totalMinor,
+    kind: 'duplicate' as const,
+    replacement: keep.number,
+    reason: 'Entered twice',
+    evidence: 'Terminal journal 571 confirms one charge',
+    noFunds: true as const,
+  };
+  await expect(api.reversal(propertyId, u, b)).rejects.toMatchObject({ status: 403 });
+  await expect(
+    api.reversal(propertyId, u, { ...b, replacement: o.number }, 'verified'),
+  ).rejects.toThrow();
+  await expect(api.reversal(propertyId, reviewer, b, 'verified')).rejects.toMatchObject({
+    status: 403,
+  });
+  const { id } = await api.reversal(propertyId, u, b, 'verified');
+  await expect(api.reversal(propertyId, u, b, 'verified')).rejects.toThrow();
+  const decision = {
+    action: 'approve' as const,
+    id,
+    reason: 'Terminal matched',
+    verified: true as const,
+  };
+  await expect(api.reversal(propertyId, u, decision, 'verified')).rejects.toMatchObject({
+    status: 403,
+  });
+  await expect(api.reversal(propertyId, reviewer, decision, 'verified')).rejects.toMatchObject({
+    status: 403,
+  });
+  await db.$executeRaw`insert into staff_page_grants(assignment_id,user_id,property_id,outlet_id,role,tasks) select id,"userId","propertyId","outletId",role,ARRAY['orders.reverse_approve'] from role_assignments where "userId"=${other}`;
+  expect(await api.reversals(propertyId, reviewer)).toMatchObject([{ id, canDecide: true }]);
+  await expect(api.reversal(propertyId, reviewer, decision, 'verified')).resolves.toMatchObject({
+    state: 'approved',
+  });
+  await expect(api.reversal(propertyId, reviewer, decision, 'verified')).rejects.toThrow();
+  expect(await db.order.findUnique({ where: { id: o.id } })).toMatchObject({ status: 'voided' });
+  expect(await db.payment.findFirst({ where: { orderId: o.id } })).toMatchObject({
+    status: 'voided',
+    amountMinor: 90000,
+  });
+  expect(await db.payment.findFirst({ where: { orderId: keep.id } })).toMatchObject({
+    status: 'captured',
+  });
+  expect(
+    await db.auditLog.count({
+      where: { targetId: o.id, action: { startsWith: 'order.reversal_' } },
+    }),
+  ).toBe(2);
+  const err = await place();
+  const req = await api.reversal(
+    propertyId,
+    u,
+    { ...b, order: err.id, kind: 'entry_error', replacement: undefined },
+    'verified',
+  );
+  await db.order.update({ where: { id: err.id }, data: { financialRevision: { increment: 1 } } });
+  await expect(
+    api.reversal(propertyId, reviewer, { ...decision, id: req.id }, 'verified'),
+  ).rejects.toThrow();
+  await api.reversal(
+    propertyId,
+    reviewer,
+    { action: 'reject', id: req.id, reason: 'Evidence changed' },
+    'verified',
+  );
+  expect(await db.payment.findFirst({ where: { orderId: err.id } })).toMatchObject({
+    status: 'captured',
+  });
+});
+
+it('limits accountant void authority to verified fully paid bills and requires independent approval', async () => {
+  const uid = randomUUID();
+  await db.user.create({
+    data: {
+      id: uid,
+      propertyId,
+      name: 'Accounts',
+      status: 'active',
+      email: uid + '@example.invalid',
+      roleAssignments: { create: { propertyId, outletId, role: 'accountant', scope: 'outlet' } },
+    },
+  });
+  const staff = await reloadActor(db, uid);
+  const service = new ManagerService(
+    db,
+    { log: async () => {} } as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    { get: () => undefined } as never,
+  );
+  const controller = new TransactionsController(db, service, {
+    verifyStepUp: (v: string) => v === 'verified',
+  } as AuthService);
+  const order = await create('online');
+  await db.order.update({ where: { id: order.id }, data: { status: 'placed' } });
+  const body = {
+    id: order.id,
+    key: randomUUID(),
+    reason: 'Duplicate online bill',
+    amount: order.totalMinor,
+    revision: order.financialRevision,
+  };
+  await expect(controller.paidVoid(staff, body)).rejects.toMatchObject({ status: 403 });
+  await expect(controller.paidVoid(staff, body, 'verified')).rejects.toMatchObject({ status: 409 });
+  await db.payment.create({
+    data: {
+      orderId: order.id,
+      provider: 'paystack',
+      providerRef: randomUUID(),
+      status: 'captured',
+      amountMinor: order.totalMinor,
+      idempotencyKey: randomUUID(),
+      method: 'online',
+      currency: order.currency,
+      paidAt: new Date(),
+    },
+  });
+  await expect(
+    service.requestAction(
+      order.id,
+      { action: 'refund', reason: body.reason },
+      randomUUID(),
+      staff,
+      true,
+    ),
+  ).rejects.toMatchObject({ status: 403 });
+  await expect(
+    controller.paidVoid(staff, { ...body, revision: 99 }, 'verified'),
+  ).rejects.toMatchObject({ status: 409 });
+  const res = await controller.paidVoid(staff, body, 'verified');
+  expect(res.status).toBe('pending');
+  expect((await controller.paidVoid(staff, body, 'verified')).id).toBe(res.id);
+  await expect(service.approve(res.id, 'Self approval', staff, true)).rejects.toMatchObject({
+    status: 403,
+  });
+  await db.roleAssignment.updateMany({ where: { userId: uid }, data: { role: 'supervisor' } });
+  await expect(controller.paidVoid(staff, body, 'verified')).rejects.toMatchObject({ status: 403 });
 });

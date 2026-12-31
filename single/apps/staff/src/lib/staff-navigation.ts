@@ -31,6 +31,7 @@ import {
 
 export type StaffPage =
   | StaffPortalPage['to']
+  | '/hotel-operations'
   | '/stores'
   | '/accounts'
   | '/duty-stock'
@@ -60,7 +61,10 @@ export type StaffPage =
   | '/breakfast-receipts'
   | '/management/brand'
   | '/management/catalogue/sku'
+  | '/reception'
   | '/management/hotel-controls'
+  | '/guides'
+  | '/people'
   | StorePage['to']
   | (typeof teamPages)[number]['to'];
 export interface StaffNavItem {
@@ -86,6 +90,7 @@ export interface StaffNavItem {
 }
 // Sidebar headings are independent from the operating roles used by the mobile dock and Overview.
 export function sidebarGroup({ to, group }: StaffNavItem) {
+  if (['/my-shifts', '/my-balances', '/shift-handover'].includes(to)) return 'My shift';
   if (to === '/breakfast' || to === '/breakfast-receipts') return 'Breakfast';
   if (to === '/finance' || to === '/reports' || to === '/summary') return 'Finance & reports';
   if (to.startsWith('/assisted-orders') || to === '/all-orders' || to === '/my-orders')
@@ -124,6 +129,14 @@ export function staffNavigation(
       icon: icons[page.icon],
     }),
   );
+  if (canSee(user, '/reception'))
+    items.push({
+      to: '/reception',
+      group: 'Operations',
+      label: 'Reception',
+      description: 'Booking diary, rooms and current shift',
+      icon: NotebookTabs,
+    });
   if (hasSkuAccess)
     items.push({
       to: '/management/catalogue/sku',
@@ -138,11 +151,15 @@ export function staffNavigation(
   return items;
 }
 export function staffRoleLabel(user: StaffIdentity) {
-  if (isHotelOwner(user)) return 'Hotel administrator';
+  if (isHotelOwner(user)) return 'Super Admin';
   // Keep the existing display precedence when a person holds several roles.
   for (const role of [
+    'ceo',
+    'hotel_manager',
+    'supervisor',
+    'security',
+    'stock_keeper',
     'property_admin',
-    'manager',
     'kitchen',
     'bar',
     'runner',

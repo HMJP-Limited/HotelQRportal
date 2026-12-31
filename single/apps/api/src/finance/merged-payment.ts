@@ -31,6 +31,7 @@ export type Receipt = {
     number: string;
     amountMinor: number;
     totalMinor: number;
+    placedAt: string;
     priorMinor: number;
     taxMinor: number;
     allocation: string;
@@ -142,6 +143,7 @@ export async function mergedPayment(
       outlet: String((o.outlet.nameI18n as { en?: string })?.en || 'Service outlet'),
       amountMinor: line.amountMinor,
       totalMinor: net?.netTotalMinor ?? o.totalMinor,
+      placedAt: o.placedAt.toISOString(),
       priorMinor: netCollected(o),
       taxMinor: net?.taxMinor ?? o.taxMinor,
       allocation,

@@ -1,4 +1,18 @@
-import { AllowTask } from '../staff/tasks.js';
+import { staffAssignment } from '@hotelqr/contracts';
+import {
+  correctionInput,
+  previewChange,
+  candidates,
+  policy,
+  rolePolicy,
+} from './shift-correction.js';
+import { createHash } from 'node:crypto';
+import { reloadActor } from './transaction-policy.js';
+import { closingSnapshot } from '../reports/shift-reports.js';
+import { cashierProperties, checkedIn } from '../auth/cashier-duty.js';
+import { RealtimeGateway } from '../realtime/realtime.gateway.js';
+import { pendingApprovals } from './staff-shifts.js';
+import { AllowTask, myTasks } from '../staff/tasks.js';
 import { boardQuery, boardShift, outputQuery, shiftBoard, shiftOutput } from './staff-shifts.js';
 import { preferences, configure, shiftHistory, detail } from '../reports/shift-reports.js';
 import {
@@ -11,6 +25,7 @@ import {
   Header,
   Headers,
   NotFoundException,
+  Optional,
   Param,
   ParseUUIDPipe,
   Post,
@@ -47,6 +62,16 @@ const localTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
 const selection = z.strictObject({ day: z.iso.date(), outletId: z.uuid() });
 const startInput = selection.extend({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime() });
 const requestInput = z.strictObject({ requestedEnd: localTime, reason });
+export const endInput = z.strictObject({
+  updatedAt: z.iso.datetime(),
+  confirm: z
+    .strictObject({
+      reason: z.string().trim().min(3).max(240),
+      review: z.string().length(64),
+      acknowledge: z.literal(true),
+    })
+    .optional(),
+});
 const change = z.strictObject({ updatedAt: z.iso.datetime(), reason });
 export const extendInput = z.discriminatedUnion('decision', [
   change.extend({ decision: z.literal('extend'), endsAt: localTime }),
@@ -97,6 +122,8 @@ const snapshot = (shift: Pick<StaffShift, 'startsAt' | 'endsAt'>) => ({
   endsAt: shift.endsAt.toISOString(),
 });
 const dutySelect = {
+  status: true,
+  outletId: true,
   id: true,
   startsAt: true,
   endsAt: true,
@@ -151,7 +178,7 @@ export async function reportingDuty(
       startsAt: window ? { gte: window.start, lt: window.end, lte: now } : { lte: now },
     },
     orderBy: [{ startsAt: 'desc' }, { id: 'desc' }],
-    select: { startsAt: true, endsAt: true },
+    select: { id: true, startsAt: true, endsAt: true },
   });
 }
 
@@ -173,6 +200,20 @@ async function plannedDuty(
   const roles = actor.roles
     .filter((r) => r.propertyId === propertyId && (!r.outletId || r.outletId === outlet.id))
     .map((r) => r.role);
+  const assigned = await latestDuty(db, propertyId, actor.id, now);
+  if (
+    (assigned?.origin === 'roster' || assigned?.origin === 'correction') &&
+    assigned.status === 'scheduled' &&
+    assigned.endsAt > now &&
+    cashierProperties(actor).includes(propertyId)
+  ) {
+    if (
+      (assigned.outletId && assigned.outletId !== outlet.id) ||
+      clock(info.zone, assigned.startsAt).date !== input.day
+    )
+      throw new BadRequestException('Choose the assigned outlet and shift start date.');
+    return { ...assigned, zone: info.zone, name: 'Assigned shift', role: roles[0]! };
+  }
   const [edition] = await db.$queryRaw<Edition[]>`
     SELECT revision,effective::text,settings FROM shift_plans WHERE property_id=${propertyId}
     AND effective<=${input.day}::date ORDER BY revision DESC LIMIT 1`;
@@ -207,7 +248,7 @@ async function plannedDuty(
 async function transaction<T>(db: PrismaClient, fn: (tx: Tx) => Promise<T>) {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await db.$transaction(fn, { isolationLevel: 'Serializable' });
+      return await db.$transaction(fn, { isolationLevel: 'Serializable', timeout: 30000 });
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError)) throw error;
       if (error.code === 'P2034' && attempt < 2) continue;
@@ -265,7 +306,56 @@ export class ShiftDutyController {
   constructor(
     private db: PrismaClient,
     private auth: AuthService,
+    @Optional() private gateway?: RealtimeGateway,
   ) {}
+
+  // Re-check current roles, outlet coverage and granular write grants. The
+  // socket carries only an invalidation. The approval queue is durable.
+  private async notify(p: string, staffId: string) {
+    if (!this.gateway) return;
+    try {
+      this.gateway.shiftChanged(p, [staffId]);
+      const ids = await this.db.$queryRaw<{ id: string }[]>`
+        SELECT DISTINCT a."userId" AS id FROM role_assignments a
+        LEFT JOIN staff_effective_grants g ON g.assignment_id=a.id AND g.user_id=a."userId"
+        WHERE a."propertyId"=${p} AND a."userId"<>${staffId}
+        AND (a.role IN ('group_admin','property_admin','hotel_manager') OR 'shifts.manage'=ANY(g.tasks))`;
+      const users = await this.db.user.findMany({
+        where: { id: { in: ids.map((r) => r.id) }, status: 'active' },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          roleAssignments: { where: { propertyId: p } },
+        },
+      });
+      await Promise.allSettled(
+        users.map(async (u) => {
+          const roles = u.roleAssignments
+            .filter((r) => r.scope !== 'unassigned')
+            .map((r) => ({ propertyId: p, role: r.role, outletId: r.outletId ?? undefined }));
+          const actor: Actor = { id: u.id, name: u.name, email: u.email, propertyId: p, roles };
+          actor.grants = await myTasks(this.db, actor);
+          if (
+            (await pendingApprovals(this.db, p, actor)) ||
+            roles.some((r) => !r.outletId && ['group_admin', 'property_admin'].includes(r.role))
+          )
+            this.gateway!.shiftChanged(p, [actor.id]);
+        }),
+      );
+    } catch {
+      // A transport outage must not turn an already committed request into a failed submission.
+      console.warn('Shift notification unavailable. The approval queue will refresh on reconnect.');
+    }
+  }
+
+  @Get('staff/oversight/:propertyId/shift-approvals')
+  @AllowTask('shifts.manage')
+  @Header('Cache-Control', 'private, no-store')
+  async approvals(@Param('propertyId', ParseUUIDPipe) p: string, @CurrentUser() a: Actor) {
+    allow(a, p);
+    return { pending: await pendingApprovals(this.db, p, a) };
+  }
 
   private admin(actor: Actor, propertyId: string, token?: string, write = false) {
     allow(actor, propertyId, true);
@@ -275,8 +365,145 @@ export class ShiftDutyController {
       });
   }
 
+  @Put('admin/properties/:propertyId/shift-duty/policy/roles')
+  async policyUpdate(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() a: Actor,
+    @Body(new ZodValidationPipe(rolePolicy)) b: z.infer<typeof rolePolicy>,
+    @Headers('x-step-up-token') token?: string,
+  ) {
+    this.admin(a, p, token, true);
+    return transaction(this.db, async (tx) => {
+      allow(await reloadActor(tx, a.id), p, true);
+      const before = await policy(tx, p);
+      if (before.revision !== b.revision)
+        throw new ConflictException('Settings changed. Refresh first.');
+      const { revision, ...settings } = b;
+      await tx.$executeRaw`insert into shift_correction_policy(property_id,revision,settings) values(${p},${revision + 1},${JSON.stringify(settings)}::jsonb) on conflict(property_id) do update set revision=excluded.revision,settings=excluded.settings`;
+      await audit(tx, a, p, p, 'correction_policy', before, {
+        ...settings,
+        revision: revision + 1,
+      });
+      return { saved: true };
+    });
+  }
+
+  @Post('staff/oversight/:propertyId/staff-shifts/corrections/review')
+  @AllowTask('shifts.backdate', 'shifts.create_missing')
+  @Header('Cache-Control', 'private, no-store')
+  async correct(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() a: Actor,
+    @Body(new ZodValidationPipe(correctionInput)) b: z.infer<typeof correctionInput>,
+    @Headers('x-step-up-token') token?: string,
+  ) {
+    allow(a, p);
+    if (b.confirm && !this.auth.verifyStepUp(token, a.id))
+      throw new ForbiddenException({
+        error: { code: 'STEP_UP_REQUIRED', message: 'Verify the shift correction.' },
+      });
+    const result = await transaction(this.db, async (tx) => {
+      const actor = await reloadActor(tx, a.id);
+      allow(actor, p);
+      const current = await tx.roleAssignment.findMany({
+        where: { userId: a.id, propertyId: p },
+        select: {
+          role: true,
+          scope: true,
+          outletId: true,
+          propertyId: true,
+          user: { select: { jobTitle: true } },
+        },
+      });
+      actor.roles = current
+        .filter((r) => r.scope !== 'unassigned')
+        .map((r) => ({
+          role: staffAssignment(r).role,
+          propertyId: p,
+          outletId: r.outletId ?? undefined,
+        }));
+      actor.supervisor = /\bsupervisor\b/i.test(current[0]?.user.jobTitle ?? '');
+      allow(actor, p);
+      actor.grants = await myTasks(tx, actor);
+      const { zone, now } = await hotel(tx, p);
+      const startsAt = localShiftTime(b.startsAt, zone),
+        endsAt = localShiftTime(b.endsAt, zone);
+      const t = b.target;
+      const old =
+        t.mode === 'backdate'
+          ? await boardShift(tx, p, actor, t.id, t.updatedAt, false)
+          : undefined;
+      if (old && !old.canBackdate) throw new ForbiddenException();
+      const choice =
+        t.mode === 'missing'
+          ? (await candidates(tx, p, actor)).find(
+              (c) => c.assignment === t.assignment && c.outlet === t.outlet,
+            )
+          : undefined;
+      const who = old ?? (choice && { ...choice, siteIds: [choice.outlet] });
+      if (!who) throw new ForbiddenException('Staff or outlet is unavailable.');
+      if (startsAt > now) throw new BadRequestException('Select a start in the past.');
+      if (old && startsAt >= old.startsAt && endsAt >= old.endsAt)
+        throw new BadRequestException('Move the start or end earlier. Use Extend to add time.');
+      if (old && endsAt > old.endsAt)
+        throw new BadRequestException('Use Extend to move the end later.');
+      if (+endsAt - +startsAt > 72 * 3600000)
+        throw new BadRequestException('Maximum shift duration is 72 hours.');
+      await checkOverlap(tx, who.userId, startsAt, endsAt, old?.id);
+      const next = { startsAt, endsAt };
+      const preview = await previewChange(tx, p, actor, b, who, old, next);
+      if (!b.confirm) return { preview };
+      if (b.confirm.review !== preview.review)
+        throw new ConflictException('The impact changed. Preview again.');
+      const shift = old
+        ? await tx.staffShift.update({ where: { id: old.id, propertyId: p }, data: next })
+        : await tx.staffShift.create({
+            data: {
+              ...next,
+              propertyId: p,
+              userId: who.userId,
+              outletId: choice!.outlet,
+              role: who.role,
+              createdBy: a.id,
+              origin: 'correction',
+            },
+          });
+      if (old)
+        await tx.staffShiftExtension.updateMany({
+          where: { propertyId: p, shiftId: old.id, status: 'pending' },
+          data: { status: 'superseded', decidedAt: now, decidedBy: a.id, decisionReason: b.reason },
+        });
+      const { changed, before, ...impact } = preview;
+      await audit(
+        tx,
+        a,
+        p,
+        shift.id,
+        old ? 'backdated' : 'missing_created',
+        old ? { ...snapshot(old), totals: before } : undefined,
+        {
+          ...snapshot(shift),
+          userId: who.userId,
+          outletId: shift.outletId,
+          role: shift.role,
+          stockRowsChanged: changed.length,
+          ...impact,
+        },
+        b.reason,
+      );
+      return { saved: true, id: shift.id, recipient: shift.userId };
+    });
+    if (result.recipient) await this.notify(p, result.recipient);
+    return result;
+  }
   @Get('staff/oversight/:propertyId/staff-shifts')
-  @AllowTask('shifts.review', 'shifts.manage')
+  @AllowTask(
+    'shifts.review',
+    'shifts.manage',
+    'shifts.end',
+    'shifts.backdate',
+    'shifts.create_missing',
+  )
   @Header('Cache-Control', 'private, no-store')
   board(
     @Param('propertyId', ParseUUIDPipe) p: string,
@@ -288,7 +515,13 @@ export class ShiftDutyController {
   }
 
   @Get('staff/oversight/:propertyId/staff-shifts/:shiftId')
-  @AllowTask('shifts.review', 'shifts.manage')
+  @AllowTask(
+    'shifts.review',
+    'shifts.manage',
+    'shifts.end',
+    'shifts.backdate',
+    'shifts.create_missing',
+  )
   @Header('Cache-Control', 'private, no-store')
   shiftSummary(
     @Param('propertyId', ParseUUIDPipe) p: string,
@@ -298,6 +531,84 @@ export class ShiftDutyController {
   ) {
     allow(a, p);
     return shiftOutput(this.db, p, a, id, q);
+  }
+
+  @Post([
+    'staff/oversight/:propertyId/staff-shifts/:shiftId/end',
+    'admin/properties/:propertyId/shift-duty/:shiftId/end',
+  ])
+  @AllowTask('shifts.end')
+  async endNow(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Param('shiftId', ParseUUIDPipe) id: string,
+    @CurrentUser() a: Actor,
+    @Body(new ZodValidationPipe(endInput)) input: z.infer<typeof endInput>,
+    @Headers('x-step-up-token') token?: string,
+  ) {
+    allow(a, p);
+    if (input.confirm && !this.auth.verifyStepUp(token, a.id))
+      throw new ForbiddenException({
+        error: { code: 'STEP_UP_REQUIRED', message: 'Verify the shift change.' },
+      });
+    const result = await transaction(this.db, async (tx) => {
+      const actor = await reloadActor(tx, a.id);
+      actor.grants = await myTasks(tx, actor);
+      if (input.confirm)
+        await tx.$queryRaw`select id from staff_shifts where id=${id} and "propertyId"=${p} for update`;
+      const row = await boardShift(tx, p, actor, id, input.updatedAt, false);
+      if (!row.canEnd)
+        throw new ForbiddenException('End Shift Now permission is required for this staff member.');
+      const s = await tx.staffShift.findUniqueOrThrow({ where: { id } });
+      const now = new Date();
+      if (s.status !== 'scheduled' || s.startsAt >= now || s.endsAt <= now)
+        throw new ConflictException('Only an active shift can be ended.');
+      const report = await closingSnapshot(tx, s, now);
+      const { bills, receipts, totals, currency } = report;
+      const review = createHash('sha256')
+        .update(JSON.stringify([id, s.updatedAt, bills, receipts, totals, row.extension]))
+        .digest('hex');
+      const unpaid = bills
+        .filter((b) => b.due > 0)
+        .map((b) => ({ number: b.dailyNumber ?? b.number, due: b.due }));
+      const details = {
+        review,
+        unpaid,
+        orders: totals.orders,
+        payments: receipts.length,
+        outstanding: totals.outstanding,
+        net: totals.net,
+        currency,
+      };
+      if (!input.confirm) return { ...details, ended: false };
+      if (input.confirm.review !== review)
+        throw new ConflictException(
+          'Shift activity changed. Close this review and check the totals again.',
+        );
+      await tx.staffShift.update({ where: { id }, data: { endsAt: now } });
+      await tx.staffShiftExtension.updateMany({
+        where: { propertyId: p, shiftId: id, status: 'pending' },
+        data: {
+          status: 'superseded',
+          decidedAt: now,
+          decidedBy: a.id,
+          decisionReason: input.confirm.reason,
+        },
+      });
+      await tx.$executeRaw`insert into shift_report(property_id,shift_id,staff_id,starts,ends,scope,detail) values(${p},${id},${s.userId},${s.startsAt},${now},${s.outletId ?? '*'},${JSON.stringify(report)}::jsonb)`;
+      await audit(
+        tx,
+        a,
+        p,
+        id,
+        'ended_now',
+        { ...snapshot(s), pending: row.extension?.id ?? null },
+        { ...snapshot({ ...s, endsAt: now }), staffId: s.userId, ...details },
+        input.confirm.reason,
+      );
+      return { ...details, ended: true, recipient: s.userId };
+    });
+    if ('recipient' in result && result.recipient) await this.notify(p, result.recipient);
+    return result;
   }
 
   @Post('staff/oversight/:propertyId/staff-shifts/:shiftId')
@@ -310,7 +621,7 @@ export class ShiftDutyController {
     @Headers('x-step-up-token') token?: string,
   ) {
     allow(a, p);
-    await transaction(this.db, async (tx) => {
+    const recipient = await transaction(this.db, async (tx) => {
       const s = await boardShift(tx, p, a, id, input.updatedAt, true);
       if (!this.auth.verifyStepUp(token, a.id))
         throw new ForbiddenException({
@@ -364,7 +675,9 @@ export class ShiftDutyController {
         },
         input.reason,
       );
+      return s.userId;
     });
+    await this.notify(p, recipient);
     return { saved: true };
   }
 
@@ -380,14 +693,130 @@ export class ShiftDutyController {
   }
   @Get('staff/oversight/:propertyId/shift-reports/:shift')
   @Header('Cache-Control', 'private, no-store')
-  report(
+  async report(
     @Param('propertyId', ParseUUIDPipe) p: string,
     @CurrentUser() a: Actor,
     @Query('live') live: string | undefined,
     @Param('shift', ParseUUIDPipe) id: string,
   ) {
     allow(a, p);
-    return detail(this.db, p, a.id, id, false, live === '1');
+    const data = await detail(this.db, p, a.id, id, false, live === '1');
+    const shift = await this.db.staffShift.findFirstOrThrow({
+      where: {
+        id,
+        propertyId: p,
+        status: { not: 'cancelled' },
+        startsAt: data.starts,
+        endsAt: data.ends,
+      },
+    });
+    const site = await this.db.outlet.findFirst({
+      where: { propertyId: p, ...(shift.outletId ? { id: shift.outletId } : {}), status: 'active' },
+      orderBy: { id: 'asc' },
+      select: { id: true, nameI18n: true, property: { select: { receiptPrintPaper: true } } },
+    });
+    const ended = +data.ends <= Date.now();
+    const canVerify =
+      ended &&
+      shift.userId !== a.id &&
+      a.roles.some(
+        (r) =>
+          r.propertyId === p &&
+          (!r.outletId || r.outletId === shift.outletId) &&
+          ['accountant', 'manager', 'hotel_manager', 'property_admin', 'group_admin'].includes(
+            r.role,
+          ),
+      );
+    const version = createHash('sha256')
+      .update(
+        JSON.stringify(
+          [
+            shift.userId,
+            shift.updatedAt,
+            data.starts,
+            data.ends,
+            data.totals,
+            data.bills,
+            data.receipts,
+            data.items,
+            data.losses,
+          ],
+          (_, value: unknown) =>
+            value && typeof value === 'object' && !Array.isArray(value)
+              ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+              : value,
+        ),
+      )
+      .digest('hex');
+    const checked = ended
+      ? await this.db.auditLog.findFirst({
+          where: {
+            propertyId: p,
+            targetType: 'staff_shift',
+            targetId: id,
+            action: 'staff_shift.report_verified',
+            after: { path: ['version'], equals: version },
+          },
+          orderBy: { createdAt: 'desc' },
+          select: { createdAt: true, actorId: true },
+        })
+      : null;
+    const reviewer = checked?.actorId
+      ? await this.db.user.findUnique({ where: { id: checked.actorId }, select: { name: true } })
+      : null;
+    return {
+      ...data,
+      ended,
+      canPrint:
+        shift.userId === a.id ||
+        !a.roles.some((r) => r.propertyId === p && r.role === 'supervisor') ||
+        a.roles.some(
+          (r) =>
+            r.propertyId === p &&
+            (!r.outletId || r.outletId === shift.outletId) &&
+            ['accountant', 'hotel_manager', 'group_admin', 'property_admin'].includes(r.role),
+        ) ||
+        (await myTasks(this.db, a)).some(
+          (g) =>
+            g.propertyId === p &&
+            (!g.outletId || g.outletId === shift.outletId) &&
+            g.tasks.includes('shifts.print'),
+        ),
+      canVerify,
+      version,
+      verified: checked ? { at: checked.createdAt, name: reviewer?.name || 'Reviewer' } : null,
+      outletId: site?.id,
+      outlet: shift.outletId
+        ? (site?.nameI18n as { en?: string } | null)?.en || 'Assigned outlet'
+        : 'All outlets',
+      paper: site?.property.receiptPrintPaper,
+    };
+  }
+  @Post('staff/oversight/:propertyId/shift-reports/:shift/verify')
+  async verifyReport(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() a: Actor,
+    @Param('shift', ParseUUIDPipe) id: string,
+    @Body(
+      new ZodValidationPipe(
+        z.strictObject({ version: z.string().regex(/^[a-f0-9]{64}$/), confirmed: z.literal(true) }),
+      ),
+    )
+    b: { version: string; confirmed: true },
+  ) {
+    const report = await this.report(p, a, '1', id);
+    if (!report.canVerify)
+      throw new ForbiddenException('An independent reviewer is required after shift end.');
+    if (report.version !== b.version)
+      throw new ConflictException('Shift figures changed. Review again before verifying.');
+    if (!report.verified)
+      await audit(this.db, a, p, id, 'report_verified', undefined, {
+        version: b.version,
+        starts: report.starts.toISOString(),
+        ends: report.ends.toISOString(),
+        outstanding: report.totals.outstanding,
+      });
+    return { saved: true };
   }
   @Put('staff/oversight/:propertyId/shift-reports')
   mailSettings(
@@ -421,7 +850,13 @@ export class ShiftDutyController {
       outlets,
       shift,
       extension,
-      state: shift ? (shift.endsAt > info.now ? 'active' : 'ended') : 'unstarted',
+      state: !shift
+        ? 'unstarted'
+        : shift.endsAt <= info.now || shift.status !== 'scheduled'
+          ? 'ended'
+          : cashierProperties(a).includes(p) && !(await checkedIn(this.db, p, a.id, shift))
+            ? 'unstarted'
+            : 'active',
     };
   }
 
@@ -450,8 +885,18 @@ export class ShiftDutyController {
         if (
           +latest.startsAt === Date.parse(input.startsAt) &&
           +latest.endsAt === Date.parse(input.endsAt)
-        )
+        ) {
+          if (latest.status !== 'scheduled') throw new ConflictException('This shift is closed.');
+          if (!(await checkedIn(tx, p, a.id, latest))) {
+            await plannedDuty(tx, p, a, input, now);
+            await audit(tx, a, p, latest.id, 'checked_in', undefined, {
+              ...snapshot(latest),
+              serviceDate: input.day,
+              ruleOutletId: input.outletId,
+            });
+          }
           return;
+        }
         throw new ConflictException('You already have an active shift.');
       }
       const planned = await plannedDuty(tx, p, a, input, now);
@@ -493,6 +938,11 @@ export class ShiftDutyController {
       const { now, zone } = await hotel(tx, p);
       const shift = await latestDuty(tx, p, a.id, now);
       if (!shift || shift.id !== id) throw new NotFoundException('This is not your latest shift.');
+      if (
+        shift.status !== 'scheduled' ||
+        (cashierProperties(a).includes(p) && !(await checkedIn(tx, p, a.id, shift)))
+      )
+        throw new ConflictException('Only a checked-in shift can be extended.');
       if (shift.endsAt > now) throw new ConflictException('Your current shift is still active.');
       const requestedEnd = localShiftTime(input.requestedEnd, zone);
       if (requestedEnd <= now)
@@ -529,6 +979,7 @@ export class ShiftDutyController {
         input.reason,
       );
     });
+    await this.notify(p, a.id);
     return this.status(p, a);
   }
 
@@ -580,6 +1031,7 @@ export class ShiftDutyController {
       today,
       zone,
       now,
+      policy: await policy(this.db, p),
       rows: rows.map(({ user, userId: _userId, outlet, extensions, ...shift }) => ({
         ...shift,
         startsLocal: localEntry(shift.startsAt, zone),
@@ -603,7 +1055,7 @@ export class ShiftDutyController {
     @Headers('x-step-up-token') token?: string,
   ) {
     this.admin(a, p, token, true);
-    await transaction(this.db, async (tx) => {
+    const recipient = await transaction(this.db, async (tx) => {
       const { zone, now } = await hotel(tx, p);
       const shift = await tx.staffShift.findFirst({
         where: { id, propertyId: p, status: { not: 'cancelled' } },
@@ -636,7 +1088,9 @@ export class ShiftDutyController {
         snapshot({ startsAt, endsAt }),
         input.reason,
       );
+      return shift.userId;
     });
+    if (recipient) await this.notify(p, recipient);
     return { saved: true };
   }
 
@@ -649,7 +1103,7 @@ export class ShiftDutyController {
     @Headers('x-step-up-token') token?: string,
   ) {
     this.admin(a, p, token, true);
-    await transaction(this.db, async (tx) => {
+    const recipient = await transaction(this.db, async (tx) => {
       const { zone, now } = await hotel(tx, p);
       const request = await tx.staffShiftExtension.findFirst({
         where: { propertyId: p, id, shift: { propertyId: p, status: { not: 'cancelled' } } },
@@ -694,7 +1148,9 @@ export class ShiftDutyController {
         },
         input.reason,
       );
+      return shift.userId;
     });
+    await this.notify(p, recipient);
     return { saved: true };
   }
 }

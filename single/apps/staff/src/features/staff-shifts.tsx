@@ -1,4 +1,6 @@
-import { ReasonField } from '@hotelqr/report-ui';
+import { requireSync } from './terminal-health.js';
+import { SplitTotals } from '../desktop/split-totals.js';
+import { EndShift, ReasonField } from '@hotelqr/report-ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -15,7 +17,7 @@ import {
   Check,
   CalendarDays,
 } from 'lucide-react';
-import { api } from '../lib/api.js';
+import { api, ApiError } from '../lib/api.js';
 import { currentUser } from '../lib/auth.js';
 import { localInput } from '../desktop/shift-duty.js';
 import { pos } from '../desktop/bridge.js';
@@ -26,6 +28,8 @@ import {
   sheet,
   reportTypes,
   summaryPrintReference,
+  rollPaper,
+  summaryPrintKind,
   type Report,
   type ReportType,
 } from '../desktop/summary-document.js';
@@ -48,7 +52,11 @@ type Row = {
   updatedAt: string;
   outlet: string;
   state: 'active' | 'ended' | 'upcoming';
+  canPrint?: boolean;
+  canSpreadsheet?: boolean;
   canManage: boolean;
+  canEnd: boolean;
+  canBackdate: boolean;
   extension: {
     id: string;
     status: string;
@@ -74,6 +82,7 @@ type Row = {
   >;
 };
 type Data = {
+  candidates: Candidate[];
   day: string;
   today: string;
   zone: string;
@@ -85,7 +94,7 @@ type Data = {
   stats: Record<Filter, number>;
   rows: Row[];
 };
-type Selection = { row: Row; mode: 'extend' | 'report'; data: Data };
+type Selection = { row: Row; mode: 'end' | 'extend' | 'report'; data: Data };
 const stamp = (at: string, zone: string) =>
   new Date(at).toLocaleString('en-GB', {
     timeZone: zone,
@@ -167,6 +176,261 @@ function Panel({
       </div>
       {children}
     </dialog>
+  );
+}
+
+type Candidate = {
+  previousEnd?: string;
+  assignment: string;
+  outlet: string;
+  staff: string;
+  number: string | null;
+  role: string;
+  label: string;
+};
+type Impact = {
+  orders: number;
+  sales: number;
+  payments: number;
+  net: number;
+  outstanding: number;
+  stock: number;
+};
+type Point = {
+  name: string;
+  before: number | null;
+  added: number | null;
+  after: number | null;
+  net: number | null;
+};
+type Review = {
+  before?: Impact;
+  after: Impact;
+  changed: { before?: Point; after?: Point }[];
+  issued: number;
+  verified: number;
+  pending: boolean;
+  review: string;
+  staff: string;
+};
+function CorrectShift({
+  data: d,
+  row,
+  path,
+  close,
+  saved,
+}: {
+  data: Data;
+  row?: Row;
+  path: string;
+  close: () => void;
+  saved: (day: string, message: string) => void;
+}) {
+  const title = row ? 'Backdate Shift' : 'Create Missing Shift';
+  const [index, pick] = useState(''),
+    [start, from] = useState(row ? localInput(new Date(row.startsAt), d.zone) : ''),
+    [end, to] = useState(row ? localInput(new Date(row.endsAt), d.zone) : ''),
+    [reason, explain] = useState(''),
+    [preview, review] = useState<Review>(),
+    [busy, lock] = useState(false),
+    [error, fail] = useState('');
+  const choice = index === '' ? undefined : d.candidates[Number(index)];
+  const cash = money(d.currency);
+  const metrics: [keyof Impact, string, boolean][] = [
+    ['orders', 'Orders', false],
+    ['sales', 'Sales', true],
+    ['payments', 'Payments', false],
+    ['net', 'Net collected', true],
+    ['outstanding', 'Outstanding', true],
+    ['stock', 'Stock lines', false],
+  ];
+  async function submit() {
+    if (busy || (!row && !choice)) return;
+    lock(true);
+    fail('');
+    try {
+      const request = (confirm: boolean) =>
+        api<{ preview?: Review; saved?: boolean }>(path + '/corrections/review', {
+          method: 'POST',
+          body: JSON.stringify({
+            target: row
+              ? { mode: 'backdate', id: row.id, updatedAt: row.updatedAt }
+              : { mode: 'missing', assignment: choice!.assignment, outlet: choice!.outlet },
+            startsAt: start,
+            endsAt: end,
+            reason,
+            ...(confirm && preview && { confirm: { review: preview.review, acknowledge: true } }),
+          }),
+        });
+      const result = await request(!!preview).catch(async (e) => {
+        if (!preview || !(e instanceof ApiError) || e.status !== 409) throw e;
+        const refreshed = await request(false);
+        fail('The impact changed. Check the refreshed figures before confirming again.');
+        return refreshed;
+      });
+      if (result.saved)
+        saved(
+          start.slice(0, 10),
+          (row?.staff ?? choice?.staff) + ' · Shift saved. Review the updated report.',
+        );
+      else review(result.preview);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 403 && preview) {
+        fail(
+          e.message.startsWith('Request failed')
+            ? 'Verification did not complete. Retry with a fresh code or check your shift privileges.'
+            : e.message,
+        );
+        return;
+      }
+      review(undefined);
+      fail(e instanceof Error ? e.message : 'Refresh and try again.');
+    } finally {
+      lock(false);
+    }
+  }
+  const point = (p?: Point) =>
+    p ? [p.before, p.added, p.net, p.after].map((n) => n ?? '—').join(' / ') : '—';
+  return (
+    <Panel title={title} close={close} busy={busy}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        <div className="ss-summary">
+          {row ? (
+            <>
+              <strong>
+                {row.staff} · {row.outlet}
+              </strong>
+              <span>Recorded · {interval(row, d.zone)}</span>
+            </>
+          ) : (
+            <strong>Record a shift that has already started</strong>
+          )}
+          <span>{d.zone} · End time excluded</span>
+        </div>
+        <fieldset disabled={busy || !!preview}>
+          {!row && (
+            <label>
+              Staff · role · outlet
+              <select required value={index} onChange={(e) => pick(e.target.value)}>
+                <option value="">Choose a staff assignment</option>
+                {d.candidates.map((c, i) => (
+                  <option key={c.assignment + c.outlet} value={i}>
+                    {c.staff} {c.number} · {c.role.replaceAll('_', ' ')} · {c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {choice?.previousEnd &&
+            (() => {
+              const previous = localInput(new Date(choice.previousEnd), d.zone);
+              return (
+                <div className="ss-impact">
+                  <strong>Last recorded end · {stamp(choice.previousEnd, d.zone)}</strong>
+                  <button type="button" onClick={() => from(previous)}>
+                    Start at previous end
+                  </button>
+                  {start && start > previous && (
+                    <p>There is a gap before this shift. Confirm the time off.</p>
+                  )}
+                  {start && start < previous && <p>Check for overlapping shifts before saving.</p>}
+                </div>
+              );
+            })()}
+          <label>
+            Shift start
+            <input
+              type="datetime-local"
+              required
+              value={start}
+              onChange={(e) => from(e.target.value)}
+            />
+          </label>
+          <label>
+            Shift end
+            <input
+              type="datetime-local"
+              required
+              value={end}
+              onChange={(e) => to(e.target.value)}
+            />
+          </label>
+          <label>
+            Reason
+            <textarea
+              required
+              minLength={3}
+              maxLength={300}
+              value={reason}
+              onChange={(e) => explain(e.target.value)}
+              placeholder="Explain the missed shift or incorrect time"
+            />
+          </label>
+        </fieldset>
+        {preview && (
+          <section className="ss-impact" aria-label="Impact preview">
+            <h3>Impact preview · {preview.staff}</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>Shift summary</th>
+                  <th>Recorded</th>
+                  <th>Proposed</th>
+                </tr>
+              </thead>
+              <tbody>
+                {metrics.map(([k, label, amount]) => (
+                  <tr key={k}>
+                    <th scope="row">{label}</th>
+                    {[preview.before, preview.after].map((v, i) => (
+                      <td key={i}>{v ? (amount ? cash(v[k]) : v[k]) : '—'}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <details>
+              <summary>Outlet stock · {preview.changed.length} changed lines</summary>
+              <p>Opening / Added / Net movement / Closing</p>
+              {preview.changed.map(({ before, after }, i) => (
+                <div key={i}>
+                  <strong>{(after ?? before)?.name}</strong>
+                  <p>
+                    {point(before)} → {point(after)}
+                  </p>
+                </div>
+              ))}
+            </details>
+            <p>
+              <strong>Shift reports</strong> · {preview.issued} issued for the old period.{' '}
+              {preview.verified > 0 ? 'Prior verification stays with the original period. ' : ''}
+              Review and verify the new period after it ends.
+            </p>
+            <p>
+              Only shift hours and reporting coverage change. Orders, payment records and physical
+              stock stay unchanged.
+            </p>
+            {preview.pending && (
+              <p role="alert">Saving will supersede the pending extension request.</p>
+            )}
+          </section>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <div className="ss-actions">
+          <button type="button" disabled={busy} onClick={preview ? () => review(undefined) : close}>
+            {preview ? 'Edit' : 'Cancel'}
+          </button>
+          <button className="ss-primary" disabled={busy || reason.trim().length < 3} type="submit">
+            {busy ? 'Working…' : preview ? 'Confirm and save' : 'Preview impact'}
+          </button>
+        </div>
+      </form>
+    </Panel>
   );
 }
 
@@ -338,7 +602,7 @@ function Reports({
   });
   const data = q.data,
     cash = money(d.currency);
-  async function output(format: 'print' | 'pdf' | 'xlsx') {
+  async function output(format: 'print' | 'pdf' | 'xlsx', thermal = false) {
     if (busy) return;
     setBusy(true);
     note('');
@@ -348,7 +612,16 @@ function Reports({
       const excel = format === 'xlsx';
       const bytes = excel
         ? await sheet(report)
-        : await documentPdf(report, type, format === 'print' ? report.paper : 'a4');
+        : await documentPdf(
+            report,
+            type,
+            format !== 'print' || type === 'full' || (type === 'main' && !thermal)
+              ? 'a4'
+              : thermal
+                ? rollPaper(report.paper)
+                : report.paper,
+            format === 'print',
+          );
       const reference = 'Summary-' + r.id + '-' + r.updatedAt.replace(/\D/g, '');
       const file =
         'Shift-' +
@@ -367,6 +640,12 @@ function Reports({
                 user,
                 undefined,
                 report.zone,
+                {
+                  kind: summaryPrintKind(type),
+                  a4: type === 'full' || (type === 'main' && !thermal),
+                  repeat: report.marked,
+                  embedded: report.style?.copies,
+                },
               )) ?? 'Print status unavailable.')
             : await pos.saveSummary(bytes, format, user, file),
         );
@@ -407,30 +686,47 @@ function Reports({
               Print report
               <select value={variant} onChange={(e) => choose(e.target.value as ReportType)}>
                 {Object.entries(reportTypes).map(([k, v]) => (
-                  <option key={k} value={k}>
+                  <option key={k} value={k} disabled={k === 'unsold' && !data.unsoldItems}>
                     {v}
                   </option>
                 ))}
               </select>
             </label>
             <div className="ss-tags">
-              <button className="ss-primary" onClick={() => void output('print')}>
-                <Printer size={16} />
-                Print
-              </button>
-              <button onClick={() => void output('pdf')}>
-                <FileDown size={16} />
-                Save PDF
-              </button>
-              <button onClick={() => void output('xlsx')}>
-                <FileSpreadsheet size={16} />
-                Full Excel
-              </button>
+              {r.canPrint === false ? (
+                <small>Team print permission required</small>
+              ) : (
+                <>
+                  <button className="ss-primary" onClick={() => void output('print')}>
+                    <Printer size={16} />
+                    {variant === 'full' || variant === 'main' ? 'Print A4' : 'Print'}
+                  </button>
+                  {variant === 'main' && (
+                    <button onClick={() => void output('print', true)}>
+                      <Printer size={16} />
+                      Summary · POS
+                    </button>
+                  )}
+                  <button onClick={() => void output('pdf')}>
+                    <FileDown size={16} />
+                    Save PDF
+                  </button>
+                </>
+              )}
+              {r.canSpreadsheet !== false ? (
+                <button onClick={() => void output('xlsx')}>
+                  <FileSpreadsheet size={16} />
+                  Full Excel
+                </button>
+              ) : (
+                <small>Excel requires team spreadsheet access</small>
+              )}
             </div>
             {busy || notice ? (
               <small role="status">{busy ? 'Preparing report…' : notice}</small>
             ) : null}
           </fieldset>
+          <SplitTotals bills={data.bills} money={cash} />
           <div className="ss-totals">
             {(
               [
@@ -460,7 +756,7 @@ function Reports({
                     {[
                       billState(b),
                       b.status,
-                      b.split ? 'Split' : '',
+                      b.split ? 'Split from ' + (b.splitSource || 'unknown origin') : '',
                       b.breakfast ? 'Breakfast' : '',
                     ]
                       .filter(Boolean)
@@ -510,10 +806,13 @@ export function StaffShifts({ property }: { property: string }) {
     user = currentUser()!.id;
   const client = useQueryClient();
   const [day, date] = useState(''),
-    [filter, select] = useState<Filter>('all'),
+    [filter, select] = useState<Filter>(
+      new URLSearchParams(location.search).get('requests') === '1' ? 'pending' : 'all',
+    ),
     [input, type] = useState(''),
     [search, find] = useState(''),
     [page, turn] = useState(1);
+  const [correction, correct] = useState<{ row?: Row; data: Data }>();
   const [selection, open] = useState<Selection>(),
     [notice, tell] = useState('');
   useEffect(() => {
@@ -541,7 +840,7 @@ export function StaffShifts({ property }: { property: string }) {
   function saved(message: string) {
     tell(message);
     open(undefined);
-    for (const key of ['staff-shifts', 'shift-reports', 'shift-report'])
+    for (const key of ['staff-shifts', 'shift-reports', 'shift-report', 'shift-approvals'])
       void client.invalidateQueries({ queryKey: [key, property] });
   }
   function change(value: string) {
@@ -562,6 +861,12 @@ export function StaffShifts({ property }: { property: string }) {
           </small>
         </div>
         <div className="ss-tags">
+          {d && d.candidates?.length > 0 && (
+            <button className="ss-primary" onClick={() => correct({ data: d })}>
+              <ClockPlus size={16} />
+              Create Missing Shift
+            </button>
+          )}
           <label className="ss-date">
             <CalendarDays size={17} />
             <input
@@ -701,6 +1006,17 @@ export function StaffShifts({ property }: { property: string }) {
                       <Printer size={16} />
                       Reports
                     </button>
+                    {r.canBackdate && (
+                      <button onClick={() => correct({ row: r, data: d })}>
+                        <Clock3 size={16} />
+                        Backdate Shift
+                      </button>
+                    )}
+                    {r.canEnd && r.state === 'active' && (
+                      <button type="button" onClick={() => open({ row: r, data: d, mode: 'end' })}>
+                        End Shift Now
+                      </button>
+                    )}
                     {r.canManage && (
                       <button
                         className="ss-primary"
@@ -740,6 +1056,35 @@ export function StaffShifts({ property }: { property: string }) {
           </>
         )}
       </section>
+      {correction && (
+        <CorrectShift
+          {...correction}
+          path={path}
+          close={() => correct(undefined)}
+          saved={(when, message) => {
+            correct(undefined);
+            change(when);
+            select('all');
+            type('');
+            find('');
+            saved(message);
+          }}
+        />
+      )}
+      {selection?.mode === 'end' && (
+        <Panel title="End Shift Now" busy={true} close={() => open(undefined)}>
+          <EndShift
+            row={selection.row}
+            path={path}
+            send={async (...args) => {
+              await requireSync(currentUser()!.id);
+              return api(...args);
+            }}
+            close={() => open(undefined)}
+            saved={() => saved(selection.row.staff + ' · Shift ended.')}
+          />
+        </Panel>
+      )}
       {selection?.mode === 'extend' && (
         <Extend selection={selection} path={path} close={() => open(undefined)} saved={saved} />
       )}

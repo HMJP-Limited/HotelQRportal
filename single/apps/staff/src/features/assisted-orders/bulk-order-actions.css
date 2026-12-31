@@ -31,7 +31,6 @@ button.ops-button.bulk-order-staff,
 button.ops-button.bulk-order-outlet {
   background: var(--staff-soft);
 }
-button.ops-button.bulk-order-pay svg,
 button.ops-button.bulk-order-staff svg,
 button.ops-button.bulk-order-outlet svg {
   color: var(--staff-brand);
@@ -123,4 +122,29 @@ dialog.bulk-outlet-dialog {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
   }
+}
+button.ops-button.bulk-order-pay {
+  --batch-color: #11634e;
+}
+button.ops-button.bulk-order-merge {
+  --batch-color: #674291;
+}
+button.ops-button.bulk-order-print {
+  --batch-color: #225c9d;
+}
+:is(.pos-history .history-results footer, .bulk-order-actions, .staff-shell)
+  button.ops-button.bulk-order-action:is(.bulk-order-pay, .bulk-order-merge, .bulk-order-print) {
+  background: var(--batch-color);
+  border-color: var(--batch-color);
+  color: white;
+  gap: 6px;
+  display: inline-flex;
+  align-items: center;
+}
+button.ops-button.bulk-order-action:not(:disabled):hover {
+  filter: brightness(1.13);
+}
+button.ops-button.bulk-order-action.bulk-order-pay svg {
+  color: inherit;
+  flex: none;
 }

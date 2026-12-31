@@ -1,5 +1,5 @@
 import JsBarcode from 'jsbarcode';
-import { lookupCode } from '../payment/collections-policy.js';
+import { lookupCode, slipBarcode } from '../payment/collections-policy.js';
 import type { PrintStyle } from '@hotelqr/contracts';
 import { receiptFont, thermalLogo, receiptCode, invoiceImage } from './receipt-platform.js';
 import { PDFDocument, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
@@ -72,6 +72,8 @@ export interface ReceiptPrintContext {
   hotel?: { address?: string; phone?: string; email?: string; website?: string; logo?: Uint8Array };
   supplyDate?: Date | string;
   placedAt?: Date | string;
+  localPaymentAt?: Date | string;
+  localPaymentStatus?: string;
   printedAt?: Date | string;
   timeZone?: string;
   outlet?: string;
@@ -250,7 +252,7 @@ export function customerPayments(context: ReceiptPrintContext) {
         reference: p.customerReference,
         sender: p.sender,
         transferReference: p.transferReference,
-        time: stamp(p.paidAt ?? undefined, context.timeZone ?? 'UTC'),
+        time: stamp(p.paidAt ?? p.capturedAt ?? undefined, context.timeZone ?? 'UTC'),
         tendered: change > 0n ? tendered.toString() : null,
         change: change > 0n ? change.toString() : null,
       };
@@ -696,9 +698,13 @@ async function renderReceipt(
   const paid = customerPayments(context);
   const latest = [
     ...(context.payments ?? [])
-      .filter((p) => hasRecordedPayment(p.status) && BigInt(p.amountMinor) > 0n)
-      .map((p) => p.paidAt),
-    context.postedAt,
+      .filter(
+        (p) =>
+          p.currency === receipt.order.currency &&
+          hasRecordedPayment(p.status) &&
+          BigInt(p.amountMinor) > 0n,
+      )
+      .map((p) => p.paidAt ?? p.capturedAt),
   ]
     .filter((v): v is Date => !!v)
     .sort((a, b) => +b - +a)[0];
@@ -715,12 +721,8 @@ async function renderReceipt(
   type Detail = [string, string | null | undefined];
   const details: Detail[] = [
     ['Outlet', location],
-    [
-      kind === 'vat' ? 'Supply date' : 'Ordered',
-      !latest || kind === 'digital' || kind === 'vat' || ticket || internal
-        ? stamp(kind === 'vat' ? (context.supplyDate ?? context.placedAt) : context.placedAt, zone)
-        : null,
-    ],
+    ['Order time', stamp(context.placedAt, zone) ?? 'Unavailable'],
+    ['Supply date', kind === 'vat' ? stamp(context.supplyDate ?? context.placedAt, zone) : null],
     [
       'Staff',
       style?.staff !== false && (!ticket || style?.staff)
@@ -729,8 +731,21 @@ async function renderReceipt(
     ],
     [
       'Payment time',
-      !ticket && !(kind === 'digital' && paid.length > 1) ? stamp(latest, zone) : null,
+      context.local
+        ? context.localPaymentAt
+          ? stamp(context.localPaymentAt, zone)
+          : (context.localPaymentStatus ?? 'Unavailable')
+        : latest
+          ? stamp(latest, zone)
+          : context.postedAt
+            ? 'Room posting'
+            : ownerMeal
+              ? 'Executive'
+              : paid.length
+                ? 'Unavailable'
+                : 'Not paid',
     ],
+    ['Posted to room', stamp(context.postedAt, zone)],
     [
       'Scheduled',
       ticket && receipt.order.scheduledFor ? stamp(receipt.order.scheduledFor, zone) : null,
@@ -985,40 +1000,38 @@ async function renderReceipt(
       aligned('Valid until ' + stamp(transfer.expires, zone), 'center', false, 8);
       aligned('Use once for this order only', 'center', false, 8);
     }
-    if (context.lookup && context.lookup !== 'off') {
-      const code = lookupCode(receipt.order.id);
-      if (context.lookup === 'qr') {
-        const img = await document.embedPng(await receiptCode(code, 192));
-        ensure(94);
-        page!.drawImage(img, { x: (pageWidth - 72) / 2, y: y - 73, width: 72, height: 72 });
-        y -= 78;
-      } else {
-        const bars: { encodings?: { data: string }[] } = {};
-        JsBarcode(bars, code, { format: 'CODE128', displayValue: false });
-        const bits = bars.encodings!.map((e) => e.data).join('');
-        const step = Math.min(content / (bits.length + 24), 1.2);
-        ensure(60);
-        let x = (pageWidth - step * bits.length) / 2;
-        for (const bit of bits) {
-          if (bit === '1')
-            page!.drawRectangle({ x, y: y - 40, width: step, height: 36, color: ink });
-          x += step;
-        }
-        y -= 47;
-      }
-      aligned('STAFF LOOKUP  ' + code, 'center', false, 7, grey);
-    }
   }
-  // The lookup carries no payment or guest data. Staff must verify the live record.
-  if (!context.local && kind === 'sales' && /^[a-f0-9-]{36}$/i.test(receipt.order.id)) {
-    const lookup = await document.embedPng(
-      await receiptCode('hotelqr:receipt:' + receipt.order.id, 192),
-    );
-    ensure(91);
-    y -= 6;
-    page!.drawImage(lookup, { x: (pageWidth - 72) / 2, y: y - 72, width: 72, height: 72 });
-    y -= 74;
-    aligned('Staff receipt lookup', 'center', false, 7, grey);
+  const lookup = context.lookup ?? 'barcode';
+  if (
+    !context.local &&
+    !ownerMeal &&
+    (kind === 'check' || kind === 'sales') &&
+    lookup !== 'off' &&
+    /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(receipt.order.id)
+  ) {
+    const code = lookup === 'qr' ? lookupCode(receipt.order.id) : slipBarcode(receipt.order.id);
+    if (lookup === 'qr') {
+      const img = await document.embedPng(await receiptCode(code, 192));
+      ensure(94);
+      page!.drawImage(img, { x: (pageWidth - 72) / 2, y: y - 73, width: 72, height: 72 });
+      y -= 78;
+    } else {
+      const bars: { encodings?: { data: string }[] } = {};
+      JsBarcode(bars, code, { format: 'CODE128', displayValue: false });
+      const bits = bars.encodings!.map((e) => e.data).join('');
+      // Align modules to whole dots on common 203 dpi receipt printers.
+      const dot = 72 / 203;
+      const step = Math.min(Math.floor(content / (bits.length + 22) / dot), 3) * dot;
+      ensure(60);
+      let x = Math.round((pageWidth - step * bits.length) / (2 * dot)) * dot;
+      for (const bit of bits) {
+        if (bit === '1')
+          page!.drawRectangle({ x, y: y - 40, width: step, height: 36, color: rgb(0, 0, 0) });
+        x += step;
+      }
+      y -= 47;
+    }
+    aligned('STAFF LOOKUP  ' + code, 'center', false, 7, grey);
   }
   if (ownerMeal) {
     const gap = 17;
@@ -1050,6 +1063,20 @@ async function renderReceipt(
       y -= block + gap;
     }
     y += gap;
+  }
+  if (kind === 'kot') {
+    ensure(150);
+    y -= 6;
+    for (const [i, line] of [
+      'KITCHEN COPY - NOT A RECEIPT',
+      'I certify that I checked the prepared items, quantities, changes and allergy instructions against this order before handover.',
+      'Kitchen staff: ______________',
+      'Signature: __________________',
+      'Date / time: ________________',
+    ].entries()) {
+      if (i > 1) y -= 9;
+      aligned(line, 'left', i === 0, thermal ? 8 : 10);
+    }
   }
   const closing = style?.footer ?? (!ticket && !internal ? 'Thank you for choosing us.' : '');
   if (closing) {

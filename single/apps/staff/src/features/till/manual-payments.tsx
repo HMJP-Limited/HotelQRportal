@@ -1,3 +1,4 @@
+import { RepeatAlert } from '../repeat-alert.js';
 import { CollectionTools, ScanCheck, PaymentMonitor } from './collection.js';
 import { SplitSales } from '../split-sales.js';
 import { ModifiedOrderLabel } from '../assisted-orders/order-change-history.js';
@@ -50,6 +51,12 @@ export function ManualPayments({
   view?: TillView;
 }) {
   const navigate = useNavigate();
+  function reviewPayment(bill: string) {
+    void navigate({
+      to: '/assisted-orders/cashier',
+      search: { outletId, bill, collection: 'manual' },
+    });
+  }
   const operator = currentUser();
   const assignment =
     operator?.roles.find((role) => role.outletId === outletId) ??
@@ -268,6 +275,14 @@ export function ManualPayments({
               <SplitLabel bill={bill} />
               <OrderSavingsLabels bill={bill} />
             </h3>
+            {assignment && (
+              <RepeatAlert
+                key={bill.id}
+                property={assignment.propertyId}
+                id={bill.id}
+                number={bill.number}
+              />
+            )}
             <p>
               Outstanding {money(bill)} ·{' '}
               {bill.method === 'manual_pos'
@@ -438,7 +453,7 @@ export function ManualPayments({
       ) : (
         <>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <ScanCheck key={outletId} outlet={outletId} />
+            <ScanCheck key={outletId} outlet={outletId} review={reviewPayment} />
             <PaymentMonitor key={'payments-' + outletId} outlet={outletId} />
           </div>
           <div className="manual-tools">
@@ -509,12 +524,7 @@ export function ManualPayments({
                       className="ops-button order-action action-payment"
                       title={b.alternatives?.length ? 'Change payment method' : 'Pay'}
                       aria-label={b.alternatives?.length ? 'Change payment method' : 'Pay'}
-                      onClick={() => {
-                        void navigate({
-                          to: '/assisted-orders/cashier',
-                          search: { outletId, bill: b.number, collection: 'manual' },
-                        });
-                      }}
+                      onClick={() => reviewPayment(b.number)}
                     >
                       {b.alternatives?.length ? (
                         <ArrowLeftRight size={17} aria-hidden />

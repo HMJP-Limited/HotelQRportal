@@ -21,6 +21,7 @@ export interface RunnerTicket {
   number: string;
   status: string;
   notes?: string | null;
+  placedAt?: string;
   readyAt: string | null;
   claimedByStaff: string | null;
   routeRank?: number;

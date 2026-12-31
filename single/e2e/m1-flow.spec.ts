@@ -1,7 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { PrismaClient } from '@prisma/client';
 import { readFile } from 'node:fs/promises';
-import { signInStaff } from './support/staff-auth.js';
+import {
+  approveFixtureAction,
+  signInStaff,
+  waitForStaffApprovalWindow,
+} from './support/staff-auth.js';
 import { gotoNamedPage, openStaffWorkspace } from './support/navigation.js';
 
 const prisma = new PrismaClient({
@@ -164,7 +168,7 @@ test('V1 guest can reopen the last menu offline without caching private flows @o
 
 test('M-1 staff can authenticate and open the catalog workspace', async ({ page }) => {
   await signInStaff(page);
-  await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Hotel Operations Dashboard' })).toBeVisible();
   await openStaffWorkspace(page, 'Outlet Management');
   await expect(page.getByRole('heading', { level: 1, name: 'Outlet Management' })).toBeVisible();
   const property = page.getByRole('combobox', { name: 'Property', exact: true });
@@ -175,6 +179,8 @@ test('M-1 staff can authenticate and open the catalog workspace', async ({ page 
 test('V1 KDS filters stations and replays an offline daypart action on reconnect', async ({
   page,
 }) => {
+  test.setTimeout(100_000);
+  await waitForStaffApprovalWindow();
   let outletId = '';
   try {
     await signInStaff(page);
@@ -192,10 +198,13 @@ test('V1 KDS filters stations and replays an offline daypart action on reconnect
     await expect(page.getByText(/1 action saved/)).toBeVisible();
     await page.unroute('**/api/v1/staff/outlet/*/daypart-override');
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await approveFixtureAction(page);
     await expect(page.getByRole('button', { name: 'Clear override' })).toBeVisible({
       timeout: 15_000,
     });
     await page.getByRole('button', { name: 'Clear override' }).click();
+    await approveFixtureAction(page);
+    await expect(page.getByRole('button', { name: 'Clear override' })).toBeHidden();
   } finally {
     await page.unroute('**/api/v1/staff/outlet/*/daypart-override');
     if (outletId)
@@ -209,8 +218,9 @@ test('V1 KDS filters stations and replays an offline daypart action on reconnect
 test('V1 manager schedules scoped staff coverage and reads property analytics', async ({
   page,
 }) => {
-  const email = process.env.BOOTSTRAP_ADMIN_EMAIL;
-  if (!email) throw new Error('Bootstrap email is required');
+  test.setTimeout(100_000);
+  await waitForStaffApprovalWindow();
+  const email = 'schedule.runner@hotelqr.test';
   try {
     await signInStaff(page);
     await openStaffWorkspace(page, 'Manager');
@@ -246,6 +256,7 @@ test('V1 manager schedules scoped staff coverage and reads property analytics', 
     await page.getByLabel('Ends').fill(localInput(endsAt));
     await page.getByLabel('Notes').fill('Playwright schedule coverage');
     await page.getByRole('dialog').getByRole('button', { name: 'Schedule shift' }).click();
+    await approveFixtureAction(page);
     await expect(page.getByText('Staff schedule saved.')).toBeVisible();
     const row = page
       .locator('.manager-shifts article')
@@ -256,6 +267,7 @@ test('V1 manager schedules scoped staff coverage and reads property analytics', 
       .getByRole('dialog')
       .getByRole('button', { name: /confirm|cancel shift/i })
       .click();
+    await approveFixtureAction(page);
     await expect(page.getByText('Shift cancelled. Its audit record is retained.')).toBeVisible();
   } finally {
     const user = await prisma.user.findUnique({ where: { email } });

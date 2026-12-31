@@ -1,12 +1,24 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Layers3, Plus, Save } from 'lucide-react';
-import { staffTaskKeys, STAFF_TASKS, propertyTask, type StaffTask } from '@hotelqr/contracts';
+import {
+  greetingRights,
+  staffGroupIdentity,
+  GROUP_CATEGORIES,
+  STAFF_ACCESS_GROUPS,
+  staffTaskKeys,
+  STAFF_TASKS,
+  propertyTask,
+  type StaffTask,
+} from '@hotelqr/contracts';
 import { ReasonField } from '@hotelqr/report-ui';
 import { ownerApi } from '../api.js';
 import './custom-groups.css';
 
+const available = STAFF_ACCESS_GROUPS.filter((g) => !['director', 'group_admin'].includes(g.role));
 type Group = {
+  category: string;
+  primaryRoles: string[];
   id: string | null;
   revision: number;
   name: string;
@@ -30,6 +42,8 @@ const blank: Group = {
   id: null,
   revision: 0,
   name: '',
+  category: 'Others',
+  primaryRoles: [],
   parent: null,
   enabled: true,
   permissions: [],
@@ -47,7 +61,13 @@ function ancestors(group: Group, groups: Group[]) {
   }
   return chain;
 }
-export function CustomGroups({ property }: { property: string }) {
+export function CustomGroups({
+  property,
+  inspect,
+}: {
+  property: string;
+  inspect: (role: string) => void;
+}) {
   const url = '/api/v1/admin/properties/' + property + '/access-groups';
   const q = useQuery({
     queryKey: ['custom-groups', property],
@@ -82,6 +102,36 @@ export function CustomGroups({ property }: { property: string }) {
         <Layers3 />
         <h2>Custom access groups</h2>
         {!draft && (
+          <select
+            aria-label="Duplicate built-in role"
+            disabled={!q.data}
+            value=""
+            onChange={(e) => {
+              const g = available.find((item) => item.role === e.target.value);
+              if (g)
+                edit({
+                  ...blank,
+                  name: g.name + ' copy',
+                  category: g.category,
+                  primaryRoles: [g.role],
+                  permissions: [
+                    ...greetingRights(staffGroupIdentity(g.role), 'reference-property'),
+                    ...(['property_admin', 'hotel_manager', 'supervisor'].includes(g.role)
+                      ? ['shifts.manage' as const]
+                      : []),
+                  ],
+                });
+            }}
+          >
+            <option value="">Duplicate built-in role…</option>
+            {available.map((g) => (
+              <option key={g.role} value={g.role}>
+                {g.name}
+              </option>
+            ))}
+          </select>
+        )}
+        {!draft && (
           <button
             className="policy-primary"
             disabled={!q.data || q.isError}
@@ -104,32 +154,78 @@ export function CustomGroups({ property }: { property: string }) {
       )}
       {q.isPending && <p>Loading groups…</p>}
       {!draft &&
-        groups.map((g) => (
-          <div key={g.id} className="cg-row">
-            <div>
-              <strong>{g.name}</strong>
-              <small>
-                {ancestors(g, groups)
-                  .reverse()
-                  .map((a) => a.name)
-                  .join(' / ') || 'Independent group'}
-              </small>
+        GROUP_CATEGORIES.flatMap((category) =>
+          groups.filter((g) => (g.category ?? 'Others') === category),
+        ).map((g) => (
+          <div key={g.id}>
+            <div key={g.id} className="cg-row">
+              <div>
+                <small>{g.category ?? 'Others'}</small>
+                <strong>{g.name}</strong>
+                <small>
+                  {ancestors(g, groups)
+                    .reverse()
+                    .map((a) => a.name)
+                    .join(' / ') || 'Independent group'}
+                </small>
+              </div>
+              <span>
+                {g.enabled && ancestors(g, groups).every((a) => a.enabled) ? 'Active' : 'Disabled'}{' '}
+                · {g.members.length} assignments
+              </span>
+              <button
+                className="policy-secondary"
+                onClick={() =>
+                  edit({ ...g, id: null, name: g.name + ' copy', members: [], revision: 0 })
+                }
+              >
+                Duplicate
+              </button>
+              <button className="policy-secondary" onClick={() => edit(g)}>
+                Edit
+              </button>
             </div>
-            <span>
-              {g.enabled && ancestors(g, groups).every((a) => a.enabled) ? 'Active' : 'Disabled'} ·{' '}
-              {g.members.length} assignments
-            </span>
-            <button
-              className="policy-secondary"
-              onClick={() =>
-                edit({ ...g, id: null, name: g.name + ' copy', members: [], revision: 0 })
-              }
-            >
-              Duplicate
-            </button>
-            <button className="policy-secondary" onClick={() => edit(g)}>
-              Edit
-            </button>
+            <details className="cg-details">
+              <summary>View access · {g.name}</summary>
+              <p>
+                Primary role access stays in force independently. Select a role to inspect its pages
+                and actions.
+              </p>
+              {(g.primaryRoles?.length ? g.primaryRoles : available.map((r) => r.role)).map((r) => (
+                <button
+                  type="button"
+                  className="policy-secondary"
+                  key={r}
+                  onClick={() => inspect(r)}
+                >
+                  {available.find((a) => a.role === r)?.name ?? r}
+                </button>
+              ))}
+              <div className="cg-scroll">
+                {staffTaskKeys.map((t) => {
+                  const path = [g, ...ancestors(g, groups)],
+                    block = path.find((x) => x.blocked.includes(t)),
+                    source = path.find((x) => x.permissions.includes(t));
+                  return (
+                    <div key={t}>
+                      <strong>{STAFF_TASKS[t][1]}</strong>
+                      <small>
+                        {STAFF_TASKS[t][0]} · {propertyTask(t) ? 'Hotel only' : 'Hotel or outlet'} ·{' '}
+                        {path.some((x) => !x.enabled)
+                          ? 'Disabled'
+                          : block
+                            ? 'Blocked by ' + block.name
+                            : source === g
+                              ? 'Allowed'
+                              : source
+                                ? 'Inherited from ' + source.name
+                                : 'No additional access'}
+                      </small>
+                    </div>
+                  );
+                })}
+              </div>
+            </details>
           </div>
         ))}
       {draft && (
@@ -156,6 +252,17 @@ export function CustomGroups({ property }: { property: string }) {
         >
           <fieldset disabled={busy}>
             <div className="cg-row">
+              <label>
+                Category
+                <select
+                  value={draft.category ?? 'Others'}
+                  onChange={(e) => set({ ...draft, category: e.target.value })}
+                >
+                  {GROUP_CATEGORIES.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
               <label>
                 Group name
                 <input
@@ -193,6 +300,31 @@ export function CustomGroups({ property }: { property: string }) {
                 />{' '}
                 Enabled
               </label>
+            </div>
+            <h3>Primary roles</h3>
+            <p>
+              Choose eligible assignments. Leave all unchecked for any eligible role. Members keep
+              their existing role permissions. Duplicating a role starts with that same role
+              requirement and no members.
+            </p>
+            <div className="cg-roles">
+              {available.map((g) => (
+                <label key={g.role}>
+                  <input
+                    type="checkbox"
+                    checked={draft.primaryRoles?.includes(g.role) ?? false}
+                    onChange={(e) =>
+                      set({
+                        ...draft,
+                        primaryRoles: e.target.checked
+                          ? [...(draft.primaryRoles ?? []), g.role]
+                          : (draft.primaryRoles ?? []).filter((r) => r !== g.role),
+                      })
+                    }
+                  />
+                  {g.name}
+                </label>
+              ))}
             </div>
             {chain.some((a) => !a.enabled) && (
               <p role="status">
@@ -274,6 +406,12 @@ export function CustomGroups({ property }: { property: string }) {
                 />
                 <div className="cg-scroll">
                   {members
+                    .filter(
+                      (m) =>
+                        !draft.primaryRoles?.length ||
+                        draft.primaryRoles.includes(m.role) ||
+                        draft.members.includes(m.id),
+                    )
                     .filter((m) =>
                       (m.name + ' ' + m.role + ' ' + (m.outlet || 'Entire hotel'))
                         .toLowerCase()
@@ -296,6 +434,9 @@ export function CustomGroups({ property }: { property: string }) {
                         <span>
                           {m.name}
                           <small>
+                            {draft.primaryRoles?.length && !draft.primaryRoles.includes(m.role)
+                              ? 'Remove incompatible assignment · '
+                              : ''}
                             {m.role.replaceAll('_', ' ')} · {m.outlet || 'Entire hotel'} ·{' '}
                             {m.outletId ? outlets.length : effective.length} duties
                           </small>

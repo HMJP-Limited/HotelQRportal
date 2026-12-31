@@ -1,3 +1,4 @@
+import { SummaryController } from '../finance/pos-summary.js';
 import { ConfigService } from '@nestjs/config';
 import { PricingService } from '../cart/pricing.service.js';
 import { randomUUID } from 'node:crypto';
@@ -100,6 +101,11 @@ it('moves only order credit, verifies eligible staff and preserves the creator, 
     await expect(send(lead, order.id, transfer)).rejects.toThrow(/changed/);
     expect((await history(admin)).total).toBe(0);
     expect((await history(waiter)).total).toBe(1);
+    const shiftHistory = await personalOrders(db, waiter, p, historyQuery.parse({ day: 'shift' }));
+    expect(await personalStats(db, waiter, p, { period: 'shift' })).toMatchObject({
+      total: shiftHistory.total,
+      shifts: shiftHistory.shifts,
+    });
     expect(await personalStats(db, waiter, p, { period: 'day' })).toMatchObject({
       total: 1,
       pending: 1,
@@ -245,3 +251,174 @@ it('moves only order credit, verifies eligible staff and preserves the creator, 
     await db.$disconnect();
   }
 }, 60000);
+
+it('shows both sides of midnight, excludes the previous duty and respects outlet access', async () => {
+  const db = new PrismaClient();
+  try {
+    const { id: propertyId } = await db.property.create({
+      data: { name: 'Overnight test', timeZone: 'Africa/Lagos' },
+    });
+    const { id: outletId } = await db.outlet.create({
+      data: { propertyId, type: 'bar', nameI18n: { en: 'Pool' } },
+    });
+    const { id } = await db.user.create({
+      data: {
+        propertyId,
+        email: randomUUID() + '@example.invalid',
+        name: 'Tester',
+        roleAssignments: { create: { propertyId, role: 'waiter', outletId } },
+      },
+    });
+    const actor = {
+      propertyId,
+      id,
+      name: 'Tester',
+      email: 'staff@example.invalid',
+      roles: [{ role: 'waiter', propertyId, outletId }],
+    };
+    const now = new Date('2026-12-28T03:00:00Z');
+    await db.staffShift.create({
+      data: {
+        propertyId,
+        outletId,
+        userId: id,
+        role: 'waiter',
+        origin: 'staff_login',
+        createdBy: id,
+        startsAt: new Date('2026-12-27T07:00:00Z'),
+        endsAt: new Date('2026-12-28T10:00:00Z'),
+      },
+    });
+    for (const stamp of ['2026-12-27T06:59:59Z', '2026-12-27T07:00:00Z', '2026-12-28T01:45:00Z']) {
+      await db.order.create({
+        data: {
+          propertyId,
+          outletId,
+          number: randomUUID(),
+          placedAt: new Date(stamp),
+          paymentMethod: 'manual_pos',
+          subtotalMinor: 100,
+          totalMinor: 100,
+          taxMinor: 0,
+          serviceChargeMinor: 0,
+          status: 'completed',
+          events: {
+            create: { actorType: 'staff', actorId: id, revision: 1, toStatus: 'completed' },
+          },
+        },
+      });
+    }
+    const timed = historyQuery.parse({
+      day: '2026-12-27',
+      through: '2026-12-28',
+      fromTime: '08:00',
+      untilTime: '02:45',
+    });
+    expect(await personalOrders(db, actor, propertyId, timed, now)).toMatchObject({ total: 1 });
+    expect(
+      await personalOrders(db, actor, propertyId, { ...timed, untilTime: '02:46' }, now),
+    ).toMatchObject({ total: 2 });
+    const last = (time: Date) =>
+      personalOrders(db, actor, propertyId, historyQuery.parse({ day: 'last_shift' }), time);
+    expect(await last(now)).toMatchObject({ total: 0, shifts: [] });
+    expect(await last(new Date('2026-12-28T10:00:00Z'))).toMatchObject({
+      total: 2,
+      shifts: [{ kind: 'previous', outletId }],
+    });
+    expect(await last(new Date('2027-01-15T10:00:00Z'))).toMatchObject({ total: 2 });
+    expect(await personalStats(db, actor, propertyId, { period: 'shift' }, now)).toMatchObject({
+      total: 2,
+      fulfilled: 2,
+      shifts: [{ kind: 'current', outletId }],
+    });
+    expect(await personalStats(db, actor, propertyId, { period: 'day' }, now)).toMatchObject({
+      total: 1,
+    });
+    await expect(
+      personalStats(db, actor, propertyId, { period: 'shift', outletId: randomUUID() }, now),
+    ).rejects.toThrow();
+    const register = new SummaryController(db);
+    const custom = {
+      mode: 'mine' as const,
+      site: outletId,
+      start: '2020-01-01',
+      end: '2020-01-02',
+      fromTime: '22:15',
+      untilTime: '08:00',
+      print: '1' as const,
+    };
+    for (const issue of [undefined, 'print', 'pdf', 'xlsx'] as const) {
+      expect(await register.read(actor, { ...custom, issue })).toMatchObject({
+        timed: true,
+        from: new Date('2020-01-01T21:15Z'),
+        to: new Date('2020-01-02T07:00Z'),
+      });
+    }
+    await expect(register.read(actor, { ...custom, end: custom.start })).rejects.toThrow();
+    await expect(register.read(actor, { ...custom, lastShift: 'latest' })).rejects.toThrow();
+    const request = {
+      mode: 'mine' as const,
+      site: outletId,
+      lastShift: 'latest',
+      print: '1' as const,
+    };
+    const ended = new Date('2027-01-15T10:00:00Z');
+    expect(
+      await personalStats(db, actor, propertyId, { period: 'last_shift' }, ended),
+    ).toMatchObject({ total: 2 });
+    const duty = await db.staffShift.findFirstOrThrow({ where: { userId: id } });
+    // Move the fixture into the past so server time cannot affect the report.
+    const end = new Date(Date.now() - 86400000);
+    const delta = end.getTime() - duty.endsAt.getTime();
+    const start = new Date(+duty.startsAt + delta);
+    await db.staffShift.update({ where: { id: duty.id }, data: { startsAt: start, endsAt: end } });
+    for (const row of await db.order.findMany({ where: { propertyId } }))
+      await db.order.update({
+        where: { id: row.id },
+        data: { placedAt: new Date(+row.placedAt + delta) },
+      });
+    const boundary = await db.order.findFirstOrThrow({
+      where: { propertyId },
+      orderBy: { placedAt: 'asc' },
+    });
+    await db.order.update({ where: { id: boundary.id }, data: { placedAt: end } });
+    const expected = {
+      lastShiftId: duty.id,
+      timed: true,
+      from: start,
+      to: end,
+      totals: { orders: 2 },
+    };
+    expect(await register.read(actor, request)).toMatchObject(expected);
+    for (const variant of [
+      'full',
+      'main',
+      'orders',
+      'payments',
+      'items',
+      'unsold',
+      'pending',
+    ] as const) {
+      expect(
+        await register.read(actor, {
+          ...request,
+          mode: 'mine_all',
+          lastShift: duty.id,
+          issue: 'print',
+          variant,
+        }),
+      ).toMatchObject(expected);
+    }
+    await expect(register.read(actor, { ...request, lastShift: randomUUID() })).rejects.toThrow();
+    await expect(register.read(actor, { ...request, mode: 'hotel' })).rejects.toThrow();
+    await expect(register.read(actor, { ...request, start: '2026-12-28' })).rejects.toThrow();
+    await expect(register.read({ ...actor, id: randomUUID() }, request)).rejects.toThrow();
+    const runner = { ...actor, roles: [{ propertyId, role: 'runner' }] };
+    expect(await personalStats(db, runner, propertyId, { period: 'shift' }, now)).toMatchObject({
+      kind: 'service',
+      shifts: [{ outletId }],
+    });
+  } finally {
+    await db.$disconnect();
+  }
+});

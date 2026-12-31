@@ -42,7 +42,7 @@ describe('NFR-MAINT-002 shared API contracts', () => {
     const base = {
       setupToken: 'a-secure-random-setup-token-with-32-characters',
       email: 'owner@example.invalid',
-      name: 'Hotel Owner',
+      name: 'Super Admin',
     };
     expect(
       StaffSuperAdminSetupSchema.safeParse({ ...base, password: 'pronu3498@#D' }).success,

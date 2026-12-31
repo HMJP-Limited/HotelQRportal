@@ -1,3 +1,4 @@
+import { useSplitStation } from '../features/split-receiver.js';
 import { createFileRoute, redirect } from '@tanstack/react-router';
 import { OutletStock } from '@hotelqr/report-ui/operations';
 import { promotionProperty } from '../features/promotion-workspace.js';
@@ -16,5 +17,14 @@ export const Route = createFileRoute('/duty-stock')({
 });
 function Page() {
   const { property, actor } = Route.useRouteContext();
-  return <OutletStock key={property + actor} api={api} property={property} user={actor} />;
+  const { station } = useSplitStation(property, actor);
+  return (
+    <OutletStock
+      preferred={station}
+      key={property + actor}
+      api={api}
+      property={property}
+      user={actor}
+    />
+  );
 }

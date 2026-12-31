@@ -28,8 +28,14 @@ async function access(db: PrismaClient, p: string, u: string, email = false) {
   if (!roles.length) throw new ForbiddenException();
   const admin = roles.some((r) => !r.outletId && leads.slice(0, 2).includes(r.role));
   let managers: Role[] = roles.filter(
-    (r) => leads.includes(r.role) || (!email && r.role === 'accountant'),
+    (r) => leads.includes(r.role) || (!email && ['accountant', 'hotel_manager'].includes(r.role)),
   );
+  if (!email && roles.some((r) => r.role === 'supervisor')) {
+    const grants = await db.$queryRaw<
+      { outlet: string | null }[]
+    >`select g.outlet_id as outlet from staff_effective_grants g join role_assignments a on a.id=g.assignment_id and g.role=a.role and g.user_id=a."userId" and g.property_id=a."propertyId" and g.outlet_id is not distinct from a."outletId" join users u on u.id=a."userId" where (a."outletId" is null or exists(select 1 from outlets where id=a."outletId" and status='active' and "propertyId"=${p})) and u.status='active' and a."propertyId"=${p} and a."userId"=${u} and a.role='supervisor' and coalesce(a.scope,'')<>'unassigned' and 'shifts.history'=ANY(g.tasks)`;
+    managers.push(...grants.map((g) => ({ role: 'supervisor', outletId: g.outlet })));
+  }
   if (roles.some((r) => r.role === 'director')) {
     const { config } = await directorScope(db, p, u);
     if (
@@ -164,22 +170,29 @@ export async function shiftHistory(db: PrismaClient, p: string, u: string, query
   };
 }
 async function compute(db: PrismaClient, s: StaffShift, end = s.endsAt) {
+  return db.$transaction((tx) => closingSnapshot(tx, s, end), {
+    isolationLevel: 'RepeatableRead',
+    timeout: 45000,
+  });
+}
+export async function closingSnapshot(
+  db: import('@prisma/client').Prisma.TransactionClient,
+  s: StaffShift,
+  end = s.endsAt,
+) {
   const sites = await db.outlet.findMany({
     where: { propertyId: s.propertyId, ...(s.outletId && { id: s.outletId }) },
     select: outletSelect,
   });
   if (!sites.length) throw new ForbiddenException();
-  const data = await db.$transaction(
-    (tx) =>
-      summary(tx, sites, {
-        start: s.startsAt,
-        end,
-        operator: s.userId,
-        scope: 'mine_all',
-        timed: true,
-      }),
-    { isolationLevel: 'RepeatableRead', timeout: 45000 },
-  );
+  const data = await summary(db, sites, {
+    start: s.startsAt,
+    end,
+    operator: s.userId,
+    staffShiftId: s.id,
+    scope: 'mine_all',
+    timed: true,
+  });
   const { property, operator, zone, currency, totals, items, issued } = data;
   return {
     property,
@@ -190,11 +203,33 @@ async function compute(db: PrismaClient, s: StaffShift, end = s.endsAt) {
     items,
     issued,
     bills: data.bills.map(
-      ({ number, at, status, due, amount, outlet, method, dailyNumber, destination }) => ({
+      ({
+        number,
+        at,
+        paidAt,
+        postedAt,
+        clockState,
+        status,
+        due,
+        amount,
+        outlet,
+        method,
+        dailyNumber,
+        destination,
+        split,
+        splitSource,
+        splitSourceId,
+      }) => ({
+        split,
+        splitSource,
+        splitSourceId,
         dailyNumber,
         destination,
         number,
         at,
+        paidAt,
+        postedAt,
+        clockState,
         status,
         due,
         amount,
@@ -234,7 +269,17 @@ export async function detail(
     throw new ForbiddenException();
   const now = Date.now();
   if (+s.startsAt > now) throw new ForbiddenException();
-  const early = +s.endsAt + 3600000 > now;
+  const early =
+    +s.endsAt + 3600000 > now &&
+    (+s.endsAt > now ||
+      !(await db.auditLog.count({
+        where: {
+          propertyId: p,
+          targetId: s.id,
+          action: 'staff_shift.ended_now',
+          after: { path: ['endsAt'], equals: s.endsAt.toISOString() },
+        },
+      })));
   if (early && (!preview || mail))
     throw new ConflictException('Report available one hour after shift end.');
   const scope = s.outletId ?? '*';

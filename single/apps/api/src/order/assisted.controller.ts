@@ -1,3 +1,7 @@
+import { related, repeatSelection, repeatWindow } from './repeat-orders.js';
+import { ForbiddenException } from '@nestjs/common';
+import { printRule } from '@hotelqr/contracts';
+import { outletRules } from '../printer/profiles.js';
 import { mergedReceipt } from '../finance/merged-payment.js';
 import { takesOrders } from '@hotelqr/contracts';
 import { available, staffSurface } from '../payment/collections-policy.js';
@@ -318,6 +322,40 @@ export class AssistedOrderController {
     return { limit: availableStock(item.menuItem, item) };
   }
 
+  @Get('outlets/:id/favourites')
+  @ScopedTask('waiter', 'tables.manage', 'orders.take')
+  @Header('Cache-Control', 'private, no-store')
+  async favourites(@CurrentUser() actor: StaffUserData, @Param('id', ParseUUIDPipe) id: string) {
+    const outlet = await this.db.outlet.findFirst({
+      where: { ...assistedOutletScope(actor), id, status: 'active' },
+      select: { propertyId: true },
+    });
+    if (!outlet) throw new NotFoundException('Outlet unavailable');
+    const totals = await this.db.orderItem.groupBy({
+      by: ['outletMenuItemId'],
+      where: {
+        status: { notIn: ['cancelled', 'voided', 'refunded'] },
+        order: {
+          propertyId: outlet.propertyId,
+          outletId: id,
+          isSynthetic: false,
+          status: { notIn: ['cart_pending', 'cancelled', 'voided', 'expired', 'refunded'] },
+          paymentMethod: { not: 'owner_internal' },
+          ...creditedOrders(actor.id),
+        },
+      },
+      _sum: { quantity: true },
+    });
+    return totals
+      .filter((t) => (t._sum.quantity ?? 0) > 0)
+      .sort(
+        (a, b) =>
+          b._sum.quantity! - a._sum.quantity! ||
+          a.outletMenuItemId.localeCompare(b.outletMenuItemId),
+      )
+      .map((t) => t.outletMenuItemId);
+  }
+
   @Get('outlets/:id')
   @ScopedTask('waiter', 'tables.manage', 'orders.take')
   async context(
@@ -421,6 +459,7 @@ export class AssistedOrderController {
         allowed.card &&
         allowed.provider !== 'stripe',
       tables,
+      duplicateMinutes: await repeatWindow(this.db, outlet.propertyId),
       currency: outlet.property.baseCurrency,
     };
   }
@@ -562,7 +601,9 @@ export class AssistedOrderController {
       select: { propertyId: true },
     });
     if (!o) throw new NotFoundException();
-    return { sales: automatic(await profiles(this.db, o.propertyId)).sales };
+    const rows = await profiles(this.db, o.propertyId);
+    const rule = printRule(outletRules(rows, outletId), 'sales', 'automatic');
+    return { sales: rule ? rule.copies > 0 : automatic(rows).sales };
   }
   @Post('outlets/:outletId/print-result')
   @ScopedTask('waiter', 'tables.manage', 'orders.take')
@@ -660,6 +701,7 @@ export class AssistedOrderController {
               .optional(),
             paper: ReceiptPaperSchema.optional(),
             reprint: z.literal('1').optional(),
+            autoKitchen: z.literal('1').optional(),
             print: z.literal('1').optional(),
             output: z.enum(['desktop', 'web', 'mobile']).optional(),
           })
@@ -667,6 +709,7 @@ export class AssistedOrderController {
       ),
     )
     query: {
+      autoKitchen?: '1';
       document?: import('./receipt-pdf.js').OrderDocument;
       paper?: import('./receipt-pdf.js').ReceiptPaper;
       reprint?: '1';
@@ -684,6 +727,43 @@ export class AssistedOrderController {
     if (!order) throw new NotFoundException('Order unavailable in this outlet');
     const native = /^HotelQRStaff\//.test(reply.request?.headers?.['user-agent'] ?? '');
     const output = query.output ?? (query.print && !native ? 'desktop' : undefined);
+    if (query.autoKitchen) {
+      const { kitchenPolicy } = await import('../printer/kitchen-policy.js');
+      if (
+        actor.lockedStation ||
+        output !== 'desktop' ||
+        query.document !== 'kot' ||
+        !query.print ||
+        query.reprint ||
+        !(await kitchenPolicy(this.db, outletId))
+      )
+        throw new ForbiddenException('Automatic kitchen printing is unavailable.');
+      const now = new Date(),
+        after = new Date(now.getTime() - 600000);
+      const fresh = await this.db.order.findFirst({
+        where: {
+          id: order.id,
+          outletId,
+          isSynthetic: false,
+          status: { in: ['placed', 'accepted', 'preparing'] },
+          printJob: null,
+          OR: [
+            { releaseAt: null, placedAt: { gte: after, lte: now } },
+            { releaseAt: { gte: after, lte: now } },
+          ],
+        },
+        select: { id: true },
+      });
+      if (
+        !fresh ||
+        (
+          await this.db.$queryRaw<
+            { id: string }[]
+          >`select order_id as id from prep_tickets where order_id=${order.id} limit 1`
+        ).length
+      )
+        throw new ConflictException('Review the current ticket before printing.');
+    }
     const pdf = await this.orders.getStaffOrderPrint(
       order.id,
       outletId,
@@ -711,7 +791,17 @@ export class AssistedOrderController {
     const { kind, reprint: marked } = pdf;
     await recordDocument(this.db, order.propertyId, actor.id, kind, order.number, marked);
     // Two collated checks in ONE spool job. Never multiply other documents or downloaded PDFs.
-    const count = jobCopies(kind, !!output, !!query.print, marked, pdf.configuredCopies);
+    const rule =
+      query.print && output !== 'desktop'
+        ? printRule(
+            outletRules(await profiles(this.db, order.propertyId), outletId),
+            kind,
+            marked ? 'reprint' : 'manual',
+          )
+        : undefined;
+    if (rule?.copies === 0) throw new ForbiddenException('Printing disabled for this outlet.');
+    const count =
+      rule?.copies ?? jobCopies(kind, !!output, !!query.print, marked, pdf.configuredCopies);
     return reply
       .type('application/pdf')
       .header('X-Order-Reserved', output ? '1' : '0')
@@ -794,6 +884,19 @@ export class AssistedOrderController {
     return assistedOrderChanges(this.db, actor, propertyId, orderId, 'till', page);
   }
 
+  @Get('stock-worksheet/:propertyId')
+  @ScopedTask('waiter', 'orders.take', 'orders.history')
+  @Roles(...ASSISTED_ORDER_ROLES)
+  @Header('Cache-Control', 'private, no-store')
+  async stockSheet(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Query(new ZodValidationPipe(z.strictObject({ outletId: z.uuid().optional() })))
+    query: { outletId?: string },
+  ) {
+    const { stockWorksheet } = await import('./stock-worksheet.js');
+    return stockWorksheet(this.db, actor, propertyId, query.outletId);
+  }
   @Get('stats/:propertyId')
   @ScopedTask('waiter', 'orders.take', 'orders.history')
   @Roles(...ASSISTED_ORDER_ROLES, 'kitchen', 'bar', 'runner')
@@ -891,6 +994,15 @@ export class AssistedOrderController {
       throw new ConflictException('The payment provider returned an invalid checkout link');
     return { checkoutUrl: intent.checkoutUrl };
   }
+  @Get('related/:orderId')
+  async relatedOrders(@CurrentUser() actor: StaffUserData, @Param('orderId') id: string) {
+    const source = await this.db.order.findFirst({
+      where: { id, isSynthetic: false, retiredBatchId: null, outlet: assistedOutletScope(actor) },
+      select: repeatSelection,
+    });
+    if (!source) return [];
+    return related(this.db, source);
+  }
   @Post('review')
   @ScopedTask('waiter', 'orders.take')
   @HttpCode(200)
@@ -912,6 +1024,10 @@ export class AssistedOrderController {
     @Body(
       new ZodValidationPipe(
         AssistedPlacementSchema.extend({
+          repeatCheck: z
+            .string()
+            .regex(/^[0-9a-f]{64}$/)
+            .optional(),
           pricingRevision: z.number().int().nonnegative().optional(),
         }),
       ),

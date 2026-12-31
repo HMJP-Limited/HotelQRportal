@@ -1,3 +1,7 @@
+import { DirectController } from '../foundation/direct.controller.js';
+import { NightScheduler } from '../foundation/night-scheduler.js';
+import { ClockBridge } from '../foundation/time-bridge.js';
+import { HoldExpiry } from '../foundation/hold-expiry.js';
 import { DeskController } from './desk.controller.js';
 import { FoundationController } from '../foundation/foundation.controller.js';
 import { ResourcesController } from './resources.controller.js';
@@ -24,7 +28,9 @@ import { ConfigService } from '@nestjs/config';
 @Module({
   imports: [OrderModule, AuthModule, NotificationModule, PaymentModule, PmsModule],
   controllers: [
+    ClockBridge,
     FoundationController,
+    DirectController,
     DeskController,
     BackupSettingsController,
     ResourcesController,
@@ -37,6 +43,8 @@ import { ConfigService } from '@nestjs/config';
     MobileAdminController,
   ],
   providers: [
+    HoldExpiry,
+    NightScheduler,
     StaffService,
     DeliveryProofService,
     {

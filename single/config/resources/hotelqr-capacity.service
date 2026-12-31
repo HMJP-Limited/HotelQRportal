@@ -1,0 +1,8 @@
+[Unit]
+Description=LadyLynx disk capacity alert
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/hotelqr-capacity
+DynamicUser=yes
+ProtectSystem=strict
+NoNewPrivileges=yes

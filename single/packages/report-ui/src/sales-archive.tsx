@@ -270,7 +270,7 @@ function Workspace({
     </div>
   );
   if (view !== 'archive' && (!admin || !h.owner))
-    return <p>Only the hotel owner can manage retirement.</p>;
+    return <p>Only the Super Admin can manage retirement.</p>;
   return (
     <>
       <header>

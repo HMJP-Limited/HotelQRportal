@@ -41,6 +41,7 @@ export async function bootstrap() {
       request.url.startsWith('/api/v1/auth/') ||
       request.url.startsWith('/api/v1/admin/') ||
       request.url.startsWith('/api/v1/superadmin/') ||
+      request.url.startsWith('/api/v1/greetings/') ||
       request.url.startsWith('/api/v1/reports/')
     ) {
       reply.header('Cache-Control', 'no-store');

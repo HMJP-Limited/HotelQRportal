@@ -1,3 +1,4 @@
+import { EndShift } from '@hotelqr/report-ui';
 import { useId, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Clock3, RefreshCw } from 'lucide-react';
@@ -26,7 +27,7 @@ type Shift = {
   outlet: string;
   extensions: Extension[];
 };
-type Queue = { today: string; zone: string; now: string; rows: Shift[] };
+type Queue = { policy: Policy; today: string; zone: string; now: string; rows: Shift[] };
 
 export function ShiftDutyAdmin({ plan, today }: { plan: string; today: string }) {
   const path = plan.replace(/shift-plan$/, 'shift-duty');
@@ -72,6 +73,14 @@ export function ShiftDutyAdmin({ plan, today }: { plan: string; today: string })
           <RefreshCw size={15} aria-hidden /> Refresh
         </button>
       </div>
+      {data?.policy && (
+        <CorrectionPolicy
+          key={data.policy.revision}
+          value={data.policy}
+          path={path}
+          refresh={() => void q.refetch()}
+        />
+      )}
       <div className="hq-roster-grid">
         <label>
           Shift date
@@ -128,7 +137,7 @@ function ShiftActivity({
   path: string;
   refresh: () => void;
 }) {
-  const [operation, setOperation] = useState<'adjust' | 'decision'>();
+  const [operation, setOperation] = useState<'adjust' | 'decision' | 'end'>();
   const [start, from] = useState(row.startsLocal);
   const [end, until] = useState(row.endsLocal);
   const [reason, explain] = useState('');
@@ -147,7 +156,7 @@ function ShiftActivity({
       refresh();
     },
   });
-  function prepare(next: 'adjust' | 'decision') {
+  function prepare(next: 'adjust' | 'decision' | 'end') {
     setOperation(next);
     from(row.startsLocal);
     until(next === 'decision' && extension ? extension.endLocal : row.endsLocal);
@@ -180,7 +189,7 @@ function ShiftActivity({
       },
     });
   }
-  const disabled = save.isPending;
+  const disabled = save.isPending || operation === 'end';
   return (
     <article className="qr-duty-record">
       <header>
@@ -196,6 +205,16 @@ function ShiftActivity({
           </p>
         </div>
         <div className="qr-duty-actions">
+          {state === 'Active' && (
+            <button
+              type="button"
+              className="ops-button"
+              disabled={disabled}
+              onClick={() => prepare('end')}
+            >
+              End Shift Now
+            </button>
+          )}
           {extension && (
             <button
               className="ops-button is-primary"
@@ -222,136 +241,149 @@ function ShiftActivity({
           {extension.reason}
         </p>
       )}
-      {operation && (
-        <form
-          className="qr-duty-edit"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (operation === 'decision') decide('approved');
-            else
-              save.mutate({
-                method: 'PUT',
-                url: path + '/' + row.id,
-                input: {
-                  startsAt: start,
-                  endsAt: end,
-                  updatedAt: row.updatedAt,
-                  reason,
-                },
-              });
+      {operation === 'end' ? (
+        <EndShift
+          row={row}
+          path={path}
+          send={ownerApi}
+          saved={() => {
+            setOperation(undefined);
+            refresh();
           }}
-        >
-          <div className="hq-roster-grid">
-            {operation === 'adjust' && (
+          close={() => setOperation(undefined)}
+        />
+      ) : (
+        operation && (
+          <form
+            className="qr-duty-edit"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (operation === 'decision') decide('approved');
+              else
+                save.mutate({
+                  method: 'PUT',
+                  url: path + '/' + row.id,
+                  input: {
+                    startsAt: start,
+                    endsAt: end,
+                    updatedAt: row.updatedAt,
+                    reason,
+                  },
+                });
+            }}
+          >
+            <div className="hq-roster-grid">
+              {operation === 'adjust' && (
+                <label>
+                  Shift start
+                  <input
+                    type="datetime-local"
+                    required
+                    disabled={disabled}
+                    value={start}
+                    onChange={(event) => from(event.target.value)}
+                  />
+                </label>
+              )}
               <label>
-                Shift start
+                {operation === 'decision' ? 'Approved end time' : 'Shift end'}
                 <input
                   type="datetime-local"
                   required
                   disabled={disabled}
-                  value={start}
-                  onChange={(event) => from(event.target.value)}
+                  value={end}
+                  aria-invalid={review?.invalid}
+                  aria-describedby={review ? hint : undefined}
+                  onChange={(event) => changeEnd(event.target.value)}
                 />
               </label>
-            )}
-            <label>
-              {operation === 'decision' ? 'Approved end time' : 'Shift end'}
-              <input
-                type="datetime-local"
-                required
-                disabled={disabled}
-                value={end}
-                aria-invalid={review?.invalid}
-                aria-describedby={review ? hint : undefined}
-                onChange={(event) => changeEnd(event.target.value)}
-              />
-            </label>
-            <label>
-              Reason
-              <input
-                required
-                minLength={3}
-                maxLength={300}
-                disabled={disabled}
-                value={reason}
-                onChange={(event) => explain(event.target.value)}
-              />
-            </label>
-          </div>
-          {review && extension && (
-            <div className="qr-duty-guidance">
-              <div id={hint} aria-live="polite">
-                <small>{data.zone} · 24-hour time</small>
-                {review.invalid ? (
-                  <p role="alert">
-                    {end && <>You selected {clockLabel(end)}. </>}
-                    Choose a time after {time.format(new Date(row.endsAt))}.
-                  </p>
-                ) : (
-                  <p>
-                    New end · {end.slice(0, 10)} at <strong>{clockLabel(end)}</strong>
-                    {review.ended && (
-                      <>
-                        . This time has passed. Approval updates the record and leaves the shift
-                        ended.
-                      </>
-                    )}
-                  </p>
-                )}
-              </div>
-              <div className="qr-duty-actions">
-                {review.suggestion && (
-                  <button
-                    type="button"
-                    className="ops-button"
-                    disabled={disabled}
-                    onClick={() => changeEnd(review.suggestion!)}
-                  >
-                    Use {clockLabel(review.suggestion)}
-                  </button>
-                )}
-                {end !== extension.endLocal && (
-                  <button
-                    type="button"
-                    className="ops-button"
-                    disabled={disabled}
-                    onClick={() => changeEnd(extension.endLocal)}
-                  >
-                    Use requested time · {time.format(new Date(extension.requestedEnd))}
-                  </button>
-                )}
-              </div>
+              <label>
+                Reason
+                <input
+                  required
+                  minLength={3}
+                  maxLength={300}
+                  disabled={disabled}
+                  value={reason}
+                  onChange={(event) => explain(event.target.value)}
+                />
+              </label>
             </div>
-          )}
-          <footer className="qr-duty-actions">
-            <button
-              className="ops-button"
-              type="button"
-              disabled={disabled}
-              onClick={() => setOperation(undefined)}
-            >
-              Cancel
-            </button>
-            {operation === 'decision' && (
+            {review && extension && (
+              <div className="qr-duty-guidance">
+                <div id={hint} aria-live="polite">
+                  <small>{data.zone} · 24-hour time</small>
+                  {review.invalid ? (
+                    <p role="alert">
+                      {end && <>You selected {clockLabel(end)}. </>}
+                      Choose a time after {time.format(new Date(row.endsAt))}.
+                    </p>
+                  ) : (
+                    <p>
+                      New end · {end.slice(0, 10)} at <strong>{clockLabel(end)}</strong>
+                      {review.ended && (
+                        <>
+                          . This time has passed. Approval updates the record and leaves the shift
+                          ended.
+                        </>
+                      )}
+                    </p>
+                  )}
+                </div>
+                <div className="qr-duty-actions">
+                  {review.suggestion && (
+                    <button
+                      type="button"
+                      className="ops-button"
+                      disabled={disabled}
+                      onClick={() => changeEnd(review.suggestion!)}
+                    >
+                      Use {clockLabel(review.suggestion)}
+                    </button>
+                  )}
+                  {end !== extension.endLocal && (
+                    <button
+                      type="button"
+                      className="ops-button"
+                      disabled={disabled}
+                      onClick={() => changeEnd(extension.endLocal)}
+                    >
+                      Use requested time · {time.format(new Date(extension.requestedEnd))}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+            <footer className="qr-duty-actions">
               <button
                 className="ops-button"
                 type="button"
-                disabled={disabled || reason.trim().length < 3}
-                onClick={() => decide('declined')}
+                disabled={disabled}
+                onClick={() => setOperation(undefined)}
               >
-                Decline extension
+                Cancel
               </button>
-            )}
-            <button
-              className="ops-button is-primary"
-              type="submit"
-              disabled={disabled || reason.trim().length < 3 || review?.invalid}
-            >
-              {operation === 'decision' ? 'Approve extension' : 'Save shift hours'}
-            </button>
-          </footer>
-          {save.error && <p role="alert">{save.error.message}</p>}
-        </form>
+              {operation === 'decision' && (
+                <button
+                  className="ops-button"
+                  type="button"
+                  disabled={disabled || reason.trim().length < 3}
+                  onClick={() => decide('declined')}
+                >
+                  Decline extension
+                </button>
+              )}
+              <button
+                className="ops-button is-primary"
+                type="submit"
+                disabled={disabled || reason.trim().length < 3 || review?.invalid}
+              >
+                {operation === 'decision' ? 'Approve extension' : 'Save shift hours'}
+              </button>
+            </footer>
+            {save.error && <p role="alert">{save.error.message}</p>}
+          </form>
+        )
       )}
       {row.extensions.some((item) => item.status !== 'pending') && (
         <details>
@@ -368,5 +400,78 @@ function ShiftActivity({
         </details>
       )}
     </article>
+  );
+}
+const correctionRoles = ['accountant', 'hotel_manager', 'director', 'property_admin'] as const;
+type Policy = { revision: number; backdate: string[]; missing: string[] };
+function CorrectionPolicy({
+  value,
+  path,
+  refresh,
+}: {
+  value: Policy;
+  path: string;
+  refresh: () => void;
+}) {
+  const [draft, edit] = useState(value);
+  const save = useMutation({
+    mutationFn: () =>
+      ownerApi(path + '/policy/roles', { method: 'PUT', body: JSON.stringify(draft) }),
+    onSuccess: refresh,
+  });
+  return (
+    <details className="qr-correction-policy">
+      <summary>Staff portal · Shift correction permissions</summary>
+      <p>
+        Choose default access for each role. Super Admin retains both controls. Additional
+        permissions can be granted separately in staff access groups. Outlet restrictions still
+        apply.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Role</th>
+            <th>Backdate Shift</th>
+            <th>Create Missing Shift</th>
+          </tr>
+        </thead>
+        <tbody>
+          {correctionRoles.map((role) => (
+            <tr key={role}>
+              <th scope="row">
+                {role === 'hotel_manager' ? 'Manager / Hotel Manager' : role.replaceAll('_', ' ')}
+              </th>
+              {(['backdate', 'missing'] as const).map((k) => (
+                <td key={k}>
+                  <input
+                    type="checkbox"
+                    aria-label={role + ' ' + k}
+                    checked={draft[k].includes(role)}
+                    disabled={save.isPending}
+                    onChange={(e) =>
+                      edit({
+                        ...draft,
+                        [k]: e.target.checked
+                          ? [...draft[k], role]
+                          : draft[k].filter((x) => x !== role),
+                      })
+                    }
+                  />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <button
+        type="button"
+        className="ops-button is-primary"
+        disabled={save.isPending || JSON.stringify(value) === JSON.stringify(draft)}
+        onClick={() => save.mutate()}
+      >
+        Save shift permissions
+      </button>
+      {save.error && <p role="alert">{save.error.message}</p>}
+    </details>
   );
 }

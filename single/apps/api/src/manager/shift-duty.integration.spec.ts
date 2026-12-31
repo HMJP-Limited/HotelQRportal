@@ -1,3 +1,5 @@
+import { requireCashierDuty } from '../auth/cashier-duty.js';
+import type { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { expect, it, vi } from 'vitest';
@@ -21,9 +23,16 @@ it('checks in once, follows the selected shift through expiry and applies author
   const owner = actor('group_admin');
   const staff = actor('cashier', outlet);
   const other = actor('cashier', outlet);
-  const service = new ShiftDutyController(db, {
-    verifyStepUp: (token: string, id: string) => token === 'verified' && id === owner.id,
-  } as AuthService);
+  const lead = actor('supervisor', outlet);
+  const gm = actor('hotel_manager');
+  const shiftChanged = vi.fn();
+  const service = new ShiftDutyController(
+    db,
+    {
+      verifyStepUp: (token: string, id: string) => token === 'verified' && id === owner.id,
+    } as AuthService,
+    { shiftChanged } as unknown as RealtimeGateway,
+  );
   const day = '2026-12-24';
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(day + 'T12:00:00Z'));
@@ -39,7 +48,7 @@ it('checks in once, follows the selected shift through expiry and applies author
         nameI18n: { en: 'Restaurant' },
       },
     });
-    for (const person of [staff, other, owner]) {
+    for (const person of [staff, other, owner, lead, gm]) {
       const { outletId, role } = person.roles[0]!;
       await db.user.create({
         data: {
@@ -58,6 +67,19 @@ it('checks in once, follows the selected shift through expiry and applies author
     await db.$executeRaw`INSERT INTO shift_plans (property_id, revision, effective, settings, publisher, reason)
       VALUES (${property}, 1, ${day}::date, ${plan}::jsonb, ${owner.id}, 'QA schedule')`;
     expect((await service.status(property, staff)).state).toBe('unstarted');
+    // Both PIN and full desktop sign-in verify the device before showing shift controls.
+    const terminal = '/api/v1/staff/mobile/terminal';
+    await requireCashierDuty(db, staff, terminal);
+    for (const route of [
+      terminal + 's/:id',
+      '/api/v1/staff/outlets/:id/orders',
+      '/api/v1/staff/outlets/:id/payments',
+    ])
+      await expect(requireCashierDuty(db, staff, route)).rejects.toMatchObject({ status: 403 });
+    const check = () => requireCashierDuty(db, staff, '/api/v1/staff/outlets/:id/till');
+    await expect(check()).rejects.toMatchObject({ status: 403 });
+    await requireCashierDuty(db, staff, '/api/v1/staff/properties/:propertyId/shift-duty/start');
+    await requireCashierDuty(db, owner, '/api/v1/staff/outlets/:id/till');
     await expect(service.preview(property, staff, { day, outletId: randomUUID() })).rejects.toThrow(
       'assigned service outlet',
     );
@@ -74,6 +96,14 @@ it('checks in once, follows the selected shift through expiry and applies author
     const shift = checkedIn[0].shift!;
     expect(checkedIn[1].shift?.id).toBe(shift.id);
     expect(checkedIn[0].state).toBe('active');
+    await check();
+    await expect(
+      requireCashierDuty(db, other, '/api/v1/staff/outlets/:id/till'),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      requireCashierDuty(db, staff, '/api/v1/staff/outlets/:id/till', new Date(preview.endsAt)),
+    ).rejects.toMatchObject({ status: 403 });
+    await requireCashierDuty(db, staff, terminal, new Date(preview.endsAt));
     const request = { requestedEnd: '2026-12-25T12:30', reason: 'Finish the remaining orders' };
     await expect(service.request(property, shift.id, staff, request)).rejects.toThrow(
       'still active',
@@ -91,6 +121,17 @@ it('checks in once, follows the selected shift through expiry and applies author
     expect((await service.request(property, shift.id, staff, request)).extension?.status).toBe(
       'pending',
     );
+    await expect(check()).rejects.toMatchObject({ status: 403 });
+    expect(shiftChanged).toHaveBeenCalledWith(property, [owner.id]);
+    expect(shiftChanged).not.toHaveBeenCalledWith(property, [other.id]);
+    expect(shiftChanged).not.toHaveBeenCalledWith(property, [lead.id]);
+    expect(await service.approvals(property, lead)).toEqual({ pending: 0 });
+    for (const reviewer of [gm]) {
+      expect(shiftChanged).toHaveBeenCalledWith(property, [reviewer.id]);
+      expect(await service.approvals(property, reviewer)).toEqual({ pending: 1 });
+    }
+    expect(await service.approvals(property, other)).toEqual({ pending: 0 });
+    expect(await service.approvals(property, owner)).toEqual({ pending: 1 });
     await expect(service.queue(property, staff, {})).rejects.toMatchObject({ status: 403 });
     const queue = await service.queue(property, owner, { day: '2026-12-26' });
     const pending = queue.rows[0]!.extensions[0]!;
@@ -103,6 +144,8 @@ it('checks in once, follows the selected shift through expiry and applies author
       status: 403,
     });
     await service.decide(property, pending.id, owner, decision, 'verified');
+    await check();
+    expect(await service.approvals(property, owner)).toEqual({ pending: 0 });
     expect(await service.status(property, staff)).toMatchObject({
       state: 'active',
       shift: { id: shift.id, endsAt: new Date('2026-12-25T11:30:00Z') },
@@ -120,6 +163,7 @@ it('checks in once, follows the selected shift through expiry and applies author
       timed: true,
     });
     vi.setSystemTime(new Date('2026-12-25T11:31:00Z'));
+    await expect(check()).rejects.toMatchObject({ status: 403 });
     const ended = (await service.status(property, staff)).shift!;
     await service.adjust(
       property,
@@ -137,6 +181,44 @@ it('checks in once, follows the selected shift through expiry and applies author
     expect(await db.auditLog.count({ where: { propertyId: property, targetId: shift.id } })).toBe(
       4,
     );
+    const active = (await service.status(property, staff)).shift!;
+    const args = { updatedAt: active.updatedAt.toISOString() };
+    await expect(service.endNow(property, shift.id, lead, args)).rejects.toThrow();
+    const endPreview = await service.endNow(property, shift.id, owner, args);
+    const close = {
+      ...args,
+      confirm: {
+        reason: 'Emergency handover',
+        review: endPreview.review,
+        acknowledge: true as const,
+      },
+    };
+    await expect(service.endNow(property, shift.id, owner, close)).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(
+      service.endNow(
+        property,
+        shift.id,
+        owner,
+        { ...close, confirm: { ...close.confirm, review: 'x'.repeat(64) } },
+        'verified',
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      service.endNow(property, shift.id, owner, close, 'verified'),
+    ).resolves.toMatchObject({ ended: true });
+    expect((await service.status(property, staff)).state).toBe('ended');
+    await expect(check()).rejects.toMatchObject({ status: 403 });
+    await expect(service.endNow(property, shift.id, owner, close, 'verified')).rejects.toThrow();
+    expect(
+      await db.auditLog.count({
+        where: { propertyId: property, targetId: shift.id, action: 'staff_shift.ended_now' },
+      }),
+    ).toBe(1);
+    expect(
+      await db.$queryRaw`select count(*)::int n from shift_report where shift_id=${shift.id}`,
+    ).toEqual([{ n: 1 }]);
   } finally {
     vi.useRealTimers();
     await db.$executeRaw`DELETE FROM shift_plans WHERE property_id=${property}`;

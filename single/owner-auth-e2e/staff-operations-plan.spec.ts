@@ -160,7 +160,7 @@ test('owner reviews an MCP invitation and approves the displayed recipient with 
   const preview = {
     name: 'Fixture Staff',
     email: 'fixture@example.invalid',
-    role: 'Shift manager',
+    role: 'Shift Supervisor',
     property: 'Fixture Hotel',
     outlet: 'Entire property',
   };

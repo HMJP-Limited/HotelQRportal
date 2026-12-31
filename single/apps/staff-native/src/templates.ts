@@ -12,6 +12,12 @@ export function preparation(t: SplitTicket, copy: boolean): Local {
     number: t.number,
     dailyNumber: t.dailyNumber,
     at: t.placedAt,
+    paidAt: t.paidAt,
+    paymentStatus: t.postedAt
+      ? 'Room posting'
+      : t.clockState === 'Paid'
+        ? 'Unavailable'
+        : t.clockState,
     destination: t.location,
     copy,
     badge: t.change,

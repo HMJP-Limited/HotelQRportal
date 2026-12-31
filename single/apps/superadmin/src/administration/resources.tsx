@@ -1,3 +1,4 @@
+import { forecast } from './forecast';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -28,6 +29,9 @@ type Schedule = {
   staging: boolean;
   development: boolean;
   minimum: number;
+  rollbackVersions: number;
+  workspaceBudget: number;
+  targetGiB: number;
   emergency90: boolean;
   emergency95: boolean;
   postBuild: boolean;
@@ -35,9 +39,28 @@ type Schedule = {
   idleMinutes: number;
 };
 type Report = {
+  recovery?: { connected: boolean; waiting: number; verified: number };
+  inventory?: {
+    at: number;
+    duplicates: string[][];
+    rows: {
+      guards?: string[];
+      idle?: number;
+      classification?: string;
+      token?: string;
+      name: string;
+      bytes: number;
+      dependencies: number;
+      shared: number;
+      held: boolean;
+      errors: number;
+    }[];
+  } | null;
   revision: number;
   settings: Schedule;
   next: number | null;
+  retryAt?: number | null;
+  deferredCount?: number;
   level: number;
   since: number;
   pending: number | null;
@@ -57,7 +80,22 @@ type Report = {
   emergencyAfter: Record<string, number>;
   metrics: {
     at: number;
-    disk: { percent: number; total: number; free: number; inodes: number };
+    disk: {
+      percent: number;
+      total: number;
+      free: number;
+      inodes: number;
+      scratch?: number;
+      audit?: {
+        at: number;
+        pending: { files: number; bytes: number };
+        review: number;
+        protected: number;
+        layers: number;
+        images?: { app: string; size: number; delta: number | null }[];
+        retired?: number;
+      };
+    };
     cpu: number;
     cores: number;
     load: number;
@@ -79,7 +117,7 @@ type Report = {
     skipped?: number;
     percent?: number;
   }[];
-  samples: { at: number; percent: number }[];
+  samples: { at: number; percent: number; free?: number; compacted?: number | null }[];
 };
 const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 function size(bytes: number) {
@@ -140,6 +178,7 @@ export function Resources({ propertyId }: { propertyId: string }) {
   const [sending, send] = useState(false),
     [error, fail] = useState(''),
     [notice, show] = useState('');
+  const [selected, pick] = useState<string[]>([]);
   const [all, expand] = useState(false);
   const d = q.data;
   const dirty = !!draft && JSON.stringify(draft.s) !== JSON.stringify(d?.settings);
@@ -161,6 +200,10 @@ export function Resources({ propertyId }: { propertyId: string }) {
   const stale = q.isError || Date.now() / 1000 - m.at > 120;
   const changed = !!draft && draft.rev !== d.revision;
   const busy = sending || !!d.pending || stale;
+  const bulk =
+    d.inventory?.rows.filter(
+      (x) => x.classification === 'Closed' && x.token && selected.includes(x.token),
+    ) ?? [];
   const total = d.preview.reduce((sum, c) => sum + c.bytes, 0);
   const count = d.preview.reduce((sum, c) => sum + c.files, 0);
   const worker = d.worker?.status;
@@ -172,7 +215,7 @@ export function Resources({ propertyId }: { propertyId: string }) {
     show('');
     fail('');
   };
-  async function submit(action: 'save' | 'run') {
+  async function submit(action: 'save' | 'run' | 'retire', workspace?: string, token?: string) {
     if (!d || busy || changed) return;
     if (
       action === 'run' &&
@@ -192,10 +235,22 @@ export function Resources({ propertyId }: { propertyId: string }) {
         body: JSON.stringify({
           action,
           revision: d.revision,
-          ...(action === 'run' ? { confirm: true } : { settings: s }),
+          ...(action === 'retire'
+            ? {
+                workspace,
+                token,
+                confirm: true,
+                ...(!workspace
+                  ? { batch: bulk.map((x) => ({ workspace: x.name, token: x.token })) }
+                  : {}),
+              }
+            : action === 'run'
+              ? { confirm: true }
+              : { settings: s }),
         }),
       });
       cache.setQueryData([path], result);
+      pick([]);
       setDraft(undefined);
       show(
         action === 'save'
@@ -293,11 +348,242 @@ export function Resources({ propertyId }: { propertyId: string }) {
             <span>File entries used {pct(disk.inodes)}</span>
             <span>Alerts in QR Admin at 80% · 90% · 95%</span>
           </div>
+          <h3>Release capacity</h3>
+          <p>
+            Space needed for another build ·{' '}
+            {size(Math.max(0, 6.5 * 2 ** 30 - Math.min(disk.free, disk.scratch ?? disk.free)))} ·
+            Free after eligible retirements (estimate) ·{' '}
+            {size(Math.min(disk.total, disk.free + (disk.audit?.pending.bytes ?? 0)))}
+          </p>
+          <p>
+            Packaging reserve ·{' '}
+            {disk.free < 40 * 2 ** 30 || (disk.scratch ?? Infinity) < 6.5 * 2 ** 30
+              ? 'Below minimum'
+              : 'Check build volume before packaging'}{' '}
+            · 6.5 GiB minimum · 40 GiB host minimum · {d.settings.targetGiB ?? 80} GiB target
+          </p>
+          {disk.scratch !== undefined && <p>Temporary storage · {size(disk.scratch)} free</p>}
+          {disk.audit && (
+            <>
+              <p>
+                Retention queue · {disk.audit.pending.files} files ·{' '}
+                {size(disk.audit.pending.bytes)} pending final checks
+              </p>
+              <p>
+                Containers · {disk.audit.protected} referenced images · {disk.audit.layers} shared
+                or active layers · {disk.audit.review} other images for manual review
+              </p>
+              <small>
+                {disk.audit.images?.map((x) => (
+                  <span key={x.app}>
+                    {x.app.toUpperCase()} image · {size(x.size)}{' '}
+                    {x.delta === null
+                      ? 'baseline'
+                      : (x.delta < 0 ? '−' : '+') + size(Math.abs(x.delta))}{' '}
+                    <br />
+                  </span>
+                ))}
+                Restored and retired workspaces · {size(disk.audit.retired ?? 0)} reclaimed <br />
+                Inventory at {stamp(disk.audit.at)} · Keep rollback images and shared layers.
+              </small>
+            </>
+          )}
+          <p role={disk.percent >= 85 ? 'alert' : 'status'}>
+            {disk.percent >= 90
+              ? 'Emergency · check verified cleanup and protect recovery files'
+              : disk.percent >= 85
+                ? 'Escalate to management and pause nonessential builds'
+                : disk.percent >= 80
+                  ? 'Accelerate archival of completed builds'
+                  : disk.percent >= 75
+                    ? 'Review preventive cleanup'
+                    : 'Routine monitoring'}
+          </p>
+          <p>
+            Last 24 hours ·{' '}
+            {size(
+              d.history
+                .filter((h) => h.at >= m.at - 86400)
+                .reduce((sum, h) => sum + (h.freed || 0), 0),
+            )}{' '}
+            reclaimed in recorded cleanup jobs · {size(total)} in current preview
+          </p>
+          {d.retryAt && (
+            <p role="alert">
+              Scheduled cleanup blocked {d.deferredCount} times. Next retry {stamp(d.retryAt)}.{' '}
+              {(d.deferredCount ?? 0) >= 3 ? 'Check the build queue and release lock.' : ''}
+            </p>
+          )}
+          <p role="status">{forecast(d.samples, disk.free, disk.total)}</p>
+          {d.recovery && (
+            <p>
+              Independent image restore ·{' '}
+              {d.recovery.connected ? 'Worker installed' : 'Worker required on a separate host'} ·{' '}
+              {d.recovery.waiting} awaiting verification · {d.recovery.verified} verified within 24
+              hours
+            </p>
+          )}
+          <details>
+            <summary>Release storage and duplicate dependencies</summary>
+            {d.inventory ? (
+              <>
+                <p>
+                  {stamp(d.inventory.at)} · {d.inventory.rows.length} workspaces ·{' '}
+                  {d.inventory.duplicates.length} matching lockfile groups. Shared hard links
+                  counted once. Budget per workspace {d.settings.workspaceBudget} GiB.
+                </p>
+                <div style={{ overflow: 'auto', maxHeight: 400 }}>
+                  <table>
+                    <thead>
+                      <tr>
+                        {['Workspace', 'Disk', 'Dependencies', 'Shared links', 'Review'].map(
+                          (x) => (
+                            <th key={x}>{x}</th>
+                          ),
+                        )}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {d.inventory.rows.map((x) => (
+                        <tr key={x.name}>
+                          <td>
+                            {x.classification === 'Closed' && x.token && (
+                              <input
+                                type="checkbox"
+                                aria-label={'Select ' + x.name}
+                                checked={selected.includes(x.token)}
+                                onChange={(e) =>
+                                  pick(
+                                    e.target.checked
+                                      ? [...selected, x.token!]
+                                      : selected.filter((t) => t !== x.token),
+                                  )
+                                }
+                              />
+                            )}
+                            {x.name}
+                          </td>
+                          <td>{size(x.bytes)}</td>
+                          <td>{size(x.dependencies)}</td>
+                          <td>{size(x.shared)}</td>
+                          <td>
+                            {x.held
+                              ? 'Hold'
+                              : x.errors
+                                ? 'Incomplete'
+                                : x.bytes > d.settings.workspaceBudget * 2 ** 30
+                                  ? 'Over budget'
+                                  : 'Within budget'}{' '}
+                            · {x.classification} · {x.idle} days idle{' '}
+                            <small>{x.guards?.join(' · ')}</small>{' '}
+                            {x.classification === 'Closed' && (
+                              <button
+                                type="button"
+                                disabled={busy || dirty}
+                                onClick={() => {
+                                  if (
+                                    window.confirm(
+                                      'Archive ' +
+                                        x.name +
+                                        ' and remove its local copy after restoration checks?',
+                                    )
+                                  )
+                                    void submit('retire', x.name, x.token);
+                                }}
+                              >
+                                Approve retirement
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy || dirty || !bulk.length || bulk.length > 25}
+                  onClick={() => {
+                    if (
+                      confirm(
+                        'Archive and retire after verification? ' +
+                          bulk.map((x) => x.name).join(', '),
+                      )
+                    )
+                      void submit('retire');
+                  }}
+                >
+                  Approve selected ({bulk.length}/25) ·{' '}
+                  {size(bulk.reduce((n, x) => n + x.bytes, 0))}
+                </button>
+                <p>
+                  Protected workspaces ·{' '}
+                  {size(
+                    d.inventory.rows
+                      .filter((x) => x.classification === 'Protected')
+                      .reduce((n, x) => n + x.bytes, 0),
+                  )}
+                  . Dependencies · {size(d.inventory.rows.reduce((n, x) => n + x.dependencies, 0))}.
+                  Review the listed guards before moving a dependency.
+                </p>
+                <p>
+                  Matching lockfiles indicate consolidation candidates. Shared files are counted
+                  once. Review native modules and runtime versions before reuse.
+                </p>
+                {d.inventory.duplicates.map((group, i) => (
+                  <details key={i}>
+                    <summary>Matching dependencies · {group.length} workspaces</summary>
+                    {group.join(', ')}
+                  </details>
+                ))}
+              </>
+            ) : (
+              <p>Waiting for the first nightly inventory.</p>
+            )}
+          </details>
+          <p>
+            Target shortfall ·{' '}
+            {size(Math.max(0, (d.settings.targetGiB ?? 80) * 2 ** 30 - disk.free))}
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <th>Period ending</th>
+                <th>Available</th>
+                <th>Net change</th>
+                <th>Archive savings</th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.samples
+                .filter((_, i) => i > 0 && (i % 24 === 0 || i === d.samples.length - 1))
+                .map((x) => {
+                  const prev = d.samples[Math.max(0, d.samples.indexOf(x) - 24)]!;
+                  const delta = x.free != null && prev.free != null ? x.free - prev.free : null;
+                  return (
+                    <tr key={x.at}>
+                      <td>{stamp(x.at)}</td>
+                      <td>{x.free == null ? '—' : size(x.free)}</td>
+                      <td>
+                        {delta == null ? '—' : (delta < 0 ? '−' : '+') + size(Math.abs(delta))}
+                      </td>
+                      <td>
+                        {x.compacted != null &&
+                        prev.compacted != null &&
+                        x.compacted >= prev.compacted
+                          ? size(x.compacted - prev.compacted)
+                          : '—'}
+                      </td>
+                    </tr>
+                  );
+                })}
+            </tbody>
+          </table>
           {d.samples.length > 1 && (
             <div className="host-samples">
               <small>Hourly samples · last {d.samples.length} readings</small>
               <div>
-                {d.samples.map((x) => (
+                {d.samples.slice(-24).map((x) => (
                   <span
                     key={x.at}
                     title={stamp(x.at) + ' · ' + pct(x.percent)}
@@ -449,6 +735,40 @@ export function Resources({ propertyId }: { propertyId: string }) {
                   </select>
                 </label>
               )}
+              <label>
+                Rollback versions per image (3–30)
+                <input
+                  type="number"
+                  min={3}
+                  max={30}
+                  disabled={busy}
+                  value={s.rollbackVersions ?? 3}
+                  onChange={(e) => update({ rollbackVersions: Number(e.target.value) })}
+                />
+              </label>
+              <label>
+                Workspace budget in GiB
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  disabled={busy}
+                  value={s.workspaceBudget ?? 4}
+                  onChange={(e) => update({ workspaceBudget: Number(e.target.value) })}
+                />
+              </label>
+              <label>
+                Free space target (GiB)
+                <input
+                  type="number"
+                  min={40}
+                  max={512}
+                  disabled={busy}
+                  value={s.targetGiB ?? 80}
+                  onChange={(e) => update({ targetGiB: Number(e.target.value) })}
+                />
+                <small>Scheduled cleanup runs below this target or at the usage threshold.</small>
+              </label>
               <label>
                 Minimum disk usage
                 <select

@@ -1,3 +1,7 @@
+import { timedBill, orderClock } from '../finance/bill-balance.js';
+import { registerAccess } from '../order/breakfast-access.js';
+import { slipOrderFilter } from '../payment/collections-policy.js';
+import { outletRules } from './profiles.js';
 import sharp from 'sharp';
 import { receiptHeader, storedBrand } from '../common/hotel-identity.js';
 import { thermalLogo } from '../order/receipt-platform.js';
@@ -27,6 +31,20 @@ import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { listRecords, renderRecord } from '../admin/print-management.js';
+import { printRule } from '@hotelqr/contracts';
+function outletAutomatic(rows: Awaited<ReturnType<typeof profiles>>, id: string) {
+  const defaults = automatic(rows);
+  const policy = outletRules(rows, id);
+  const enabled = (kind: string, base: boolean) => {
+    const rule = printRule(policy, kind, 'automatic');
+    return rule ? rule.copies > 0 : base;
+  };
+  return {
+    sales: enabled('sales', defaults.sales),
+    bar: enabled('bot', defaults.bar),
+    kitchen: enabled('kot', defaults.kitchen),
+  };
+}
 import { automatic, profiles, profile } from './profiles.js';
 
 const basket = z
@@ -125,11 +143,12 @@ export function permittedDocuments(actor: StaffUserData, propertyId: string, out
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class MobilePrintController {
   constructor(private db: PrismaClient) {}
-  private async authorize(actor: StaffUserData, outletId: string, kind?: PrintKind) {
+  private async outletAccess(actor: StaffUserData, outletId: string) {
     const outlet = await this.db.outlet.findFirst({
       where: { id: outletId, status: 'active' },
       select: {
         propertyId: true,
+        type: true,
         property: {
           select: { receiptPrintPaper: true, receiptPrintMarginMm: true, receiptPrintDesign: true },
         },
@@ -137,8 +156,13 @@ export class MobilePrintController {
     });
     if (!outlet) throw new ForbiddenException();
     const allowed = permittedDocuments(actor, outlet.propertyId, outletId);
-    if (!allowed.length || (kind && !allowed.includes(kind))) throw new ForbiddenException();
     return { ...outlet, allowed };
+  }
+  private async authorize(actor: StaffUserData, outletId: string, kind?: PrintKind) {
+    const outlet = await this.outletAccess(actor, outletId);
+    if (!outlet.allowed.length || (kind && !outlet.allowed.includes(kind)))
+      throw new ForbiddenException();
+    return outlet;
   }
   @Get('floor')
   async floor(@CurrentUser() actor: StaffUserData, @site() outletId: string) {
@@ -337,7 +361,7 @@ export class MobilePrintController {
     });
     if (!device) throw new ForbiddenException();
     const setup = androidProfile(device, actor.roles, session.mobileVersion);
-    const rules = automatic(await profiles(this.db, propertyId));
+    const rules = outletAutomatic(await profiles(this.db, propertyId), outletId);
     const routes = setup?.routes.filter(
       (r) =>
         r.outletId === outletId &&
@@ -456,7 +480,7 @@ export class MobilePrintController {
     const { allowed, propertyId, property } = await this.authorize(actor, outletId);
     const rows = await profiles(this.db, propertyId);
     return {
-      automatic: automatic(rows),
+      automatic: outletAutomatic(rows, outletId),
       design: property.receiptPrintDesign,
       paper: property.receiptPrintPaper,
       margin: property.receiptPrintMarginMm,
@@ -465,6 +489,34 @@ export class MobilePrintController {
         return { kind, paper: style.paper ?? property.receiptPrintPaper, copies: style.copies };
       }),
     };
+  }
+  @Get('rules')
+  @Header('Cache-Control', 'private, no-store')
+  async rules(@CurrentUser() actor: StaffUserData, @site() outletId: string) {
+    const { propertyId, type, allowed } = await this.outletAccess(actor, outletId);
+    if (allowed.length) return outletRules(await profiles(this.db, propertyId), outletId);
+    if (
+      actor.roles.some(
+        (r) =>
+          r.propertyId === propertyId &&
+          (!r.outletId || r.outletId === outletId) &&
+          ['director', 'hotel_manager', 'supervisor', 'stock_keeper'].includes(r.role),
+      )
+    ) {
+      return outletRules(await profiles(this.db, propertyId), outletId).filter(
+        (row) => row.kind === 'summary',
+      );
+    }
+    // The register routes breakfast reports through Rooms even for restaurant-only staff.
+    if (type !== 'in_room_dining') throw new ForbiddenException();
+    const { roomOutlet, rights, lead } = await registerAccess(this.db, propertyId, actor);
+    if (roomOutlet?.id !== outletId || (!rights.reports && !lead)) throw new ForbiddenException();
+    return outletRules(await profiles(this.db, propertyId), outletId).filter(
+      (row) =>
+        row.kind === 'breakfast' ||
+        row.kind === 'worksheet' ||
+        (rights.reports && row.kind === 'breakfastPeriod'),
+    );
   }
   @Get('templates')
   @Header('Cache-Control', 'private, no-store')
@@ -530,7 +582,8 @@ export class MobilePrintController {
       logo,
       monochrome,
       contact: receiptHeader(hotel.branding, identity),
-      automatic: automatic(rows),
+      automatic: outletAutomatic(rows, outletId),
+      rules: outletRules(rows, outletId),
       documents,
     };
   }
@@ -561,12 +614,16 @@ export class MobilePrintController {
   async verify(
     @CurrentUser() actor: StaffUserData,
     @site() outletId: string,
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id') code: string,
   ) {
     const { propertyId } = await this.authorize(actor, outletId, 'sales');
-    const order = await this.db.order.findFirst({
+    const id = slipOrderFilter(code) ?? slipOrderFilter('hotelqr:receipt:' + code);
+    if (!id) throw new ForbiddenException();
+    const rows = await this.db.order.findMany({
+      take: 2,
       where: { id, propertyId, outletId, isSynthetic: false },
       select: {
+        id: true,
         number: true,
         status: true,
         totalMinor: true,
@@ -577,8 +634,13 @@ export class MobilePrintController {
         },
       },
     });
-    if (!order) throw new ForbiddenException();
-    return order;
+    if (rows.length !== 1) throw new ForbiddenException();
+    const { id: orderId, ...record } = rows[0]!;
+    const bill = await this.db.order.findFirstOrThrow({
+      where: { id: orderId, propertyId, outletId, isSynthetic: false },
+      select: { ...timedBill, status: true, currency: true, paymentMethod: true, totalMinor: true },
+    });
+    return { ...record, ...orderClock(bill) };
   }
 
   // An original is reserved before transport, even if a phone dies before reporting the outcome.

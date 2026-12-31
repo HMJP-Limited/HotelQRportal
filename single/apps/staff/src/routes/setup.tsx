@@ -50,7 +50,7 @@ function StaffSetupHandoffPage() {
       <AuthDesignFrame
         theme={presentation.theme}
         hotelName={hotelName}
-        title="Staff access starts with the hotel owner"
+        title="Staff access starts with the Super Admin"
         description="The hotel super admin creates the first owner identity, then invites the staff team."
         kicker="Ownership boundary"
         stage="setup"
@@ -85,7 +85,7 @@ function StaffSetupHandoffPage() {
     <main className="staff-setup-shell">
       <section className="staff-setup-story">
         <HotelLogo hotelName={hotelName} surface="dark" />
-        <h1>Staff access begins with the hotel owner.</h1>
+        <h1>Staff access begins with the Super Admin.</h1>
         <p>
           The Hotel Super Admin is created in the separate owner portal, then invites and scopes
           every staff account used here.

@@ -4,6 +4,7 @@ import type { Prisma } from '@prisma/client';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 
 const operatingRoles = [
+  'security',
   'stock_keeper',
   'waiter',
   'bar',
@@ -12,6 +13,14 @@ const operatingRoles = [
   'kitchen',
   'runner',
 ];
+export const gmStaffRoles = [...operatingRoles, 'supervisor'];
+export function limitedManager(actor: StaffUserData, propertyId: string) {
+  const local = actor.roles.filter((r) => r.propertyId === propertyId);
+  return (
+    local.some((r) => r.role === 'hotel_manager') &&
+    !local.some((r) => !r.outletId && ['group_admin', 'property_admin'].includes(r.role))
+  );
+}
 const managementRoles = ['group_admin', 'property_admin', 'manager'];
 
 export function teamAccess(
@@ -22,7 +31,9 @@ export function teamAccess(
   const local = roles.filter((r) => r.propertyId === propertyId);
   const director = local.some((r) => r.role === 'director');
   const grants = local.filter((r) =>
-    director ? r.role === 'director' : managementRoles.includes(r.role),
+    director
+      ? r.role === 'director'
+      : managementRoles.includes(r.role) || (r.role === 'hotel_manager' && !r.outletId),
   );
   const readers =
     director || !local.length
@@ -62,7 +73,12 @@ export function teamScope(
     ? []
     : [
         ...operatingRoles,
-        ...(admin ? ['accountant', 'manager'] : []),
+        ...(admin
+          ? ['accountant', 'supervisor']
+          : grants.some((r) => r.role === 'hotel_manager')
+            ? ['supervisor']
+            : []),
+        ...(owner ? ['hotel_manager', 'ceo'] : []),
         ...(testing ? ['director'] : []),
       ];
   const subordinate = [...assignable, ...(owner ? ['property_admin', 'director'] : [])];
@@ -84,6 +100,10 @@ export function teamScope(
   const writable: Prisma.UserWhereInput = {
     AND: [
       visibleUser,
+      // A roleless invitation has no subordinate role to establish management authority.
+      ...(grants.some((r) => r.role === 'hotel_manager') && !admin
+        ? [{ roleAssignments: { some: { propertyId, role: { in: gmStaffRoles } } } }]
+        : []),
       ...(!manageFull
         ? [{ roleAssignments: { some: { propertyId, outletId: { in: managedOutlets } } } }]
         : []),

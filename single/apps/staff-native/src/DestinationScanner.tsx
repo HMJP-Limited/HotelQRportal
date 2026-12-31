@@ -1,3 +1,4 @@
+import { nativeOrderTimes } from './order-times';
 import { Text } from './locale';
 import { tint } from './theme';
 import { feedback } from './feedback';
@@ -63,13 +64,13 @@ export function DestinationScanner({
           return;
         }
         if (!mounted.current) return;
-        const codes = await scanFromURLAsync(picked.assets[0]!.uri, ['qr']);
-        if (codes.length !== 1) throw Error(t('Choose a photo with one hotel QR code'));
+        const codes = await scanFromURLAsync(picked.assets[0]!.uri, ['qr', 'code128']);
+        if (codes.length !== 1) throw Error(t('Choose a photo with one hotel code'));
         value = codes[0]!.data;
       }
-      if (/^hotelqr:receipt:[a-f0-9-]{36}$/i.test(value)) {
+      if (/^(hotelqr:receipt:[a-f0-9-]{36}|HQ[a-f0-9]{16}|[0-9]{20})$/i.test(value)) {
         const record = await client.api(
-          '/staff/mobile/printing/' + o.id + '/verify/' + value.slice(16),
+          '/staff/mobile/printing/' + o.id + '/verify/' + value.replace(/^hotelqr:receipt:/i, ''),
         );
         if (mounted.current) verify(record);
         return;
@@ -98,9 +99,9 @@ export function DestinationScanner({
     }
   }
   return (
-    <Sheet title="Scan QR" close={close}>
+    <Sheet title="Scan code" close={close}>
       {!online ? (
-        <Text style={s.text}>{t('Reconnect to verify a hotel QR code')}</Text>
+        <Text style={s.text}>{t('Reconnect to verify a hotel code')}</Text>
       ) : receipt ? (
         <View style={s.card}>
           <Text style={s.h}>Hotel record · {receipt.number}</Text>
@@ -110,7 +111,7 @@ export function DestinationScanner({
           <Text style={s.title}>
             {receipt.currency} {(receipt.totalMinor / 100).toFixed(2)}
           </Text>
-          <Text style={s.small}>{new Date(receipt.placedAt).toLocaleString()}</Text>
+          <Text style={s.small}>{nativeOrderTimes(receipt)}</Text>
           {receipt.payments.map((p: any, i: number) => (
             <Text key={i} style={s.text}>
               {p.status} · {p.currency} {(p.amountMinor / 100).toFixed(2)}{' '}
@@ -118,7 +119,8 @@ export function DestinationScanner({
             </Text>
           ))}
           <Text style={s.small}>
-            Match the number, amount and payment records. A QR code alone does not confirm payment.
+            Match the number, amount and payment records. A printed code alone does not confirm
+            payment.
           </Text>
           <Button title="Scan again" onPress={retry} />
         </View>
@@ -151,7 +153,7 @@ export function DestinationScanner({
         </View>
       ) : busy ? (
         <Text accessibilityRole="progressbar" style={s.text}>
-          {t('Checking QR code…')}
+          {t('Checking code…')}
         </Text>
       ) : problem ? (
         <>
@@ -162,14 +164,14 @@ export function DestinationScanner({
         </>
       ) : (
         <>
-          <Text style={s.text}>{t('Scan a hotel table, room or pickup card.')}</Text>
+          <Text style={s.text}>{t('Scan a hotel card, Guest Check or Sales Receipt.')}</Text>
           {permission?.granted ? (
             <View collapsable={false} style={{ width: '100%', height: 285 }}>
               <CameraView
                 style={StyleSheet.absoluteFill}
                 facing="back"
                 enableTorch={lamp}
-                barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+                barcodeScannerSettings={{ barcodeTypes: ['qr', 'code128'] }}
                 onMountError={() => error(t('Camera unavailable'))}
                 onBarcodeScanned={(r) => void check(r.data)}
               />

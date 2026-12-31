@@ -5,7 +5,12 @@ import { randomUUID, createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { settleOrderStock } from '../catalog/catalog-inventory.js';
-import { billPayments, billNetDue, assertNoPendingCorrection } from '../finance/bill-balance.js';
+import {
+  timedBill,
+  orderClock,
+  billNetDue,
+  assertNoPendingCorrection,
+} from '../finance/bill-balance.js';
 import { enqueueOrderNotification } from '../notification/notification-outbox.js';
 import { assistedOutletScope, guestDocumentScope } from './assisted-scope.js';
 import { canWaive } from './service-count.js';
@@ -66,6 +71,7 @@ export function orderNotes(
           OR: [{ id: input.reference }, { number: input.reference }],
         },
         include: {
+          ...timedBill,
           outlet: { select: { nameI18n: true, property: { select: { timeZone: true } } } },
         },
       });
@@ -132,7 +138,7 @@ export function orderNotes(
         const original = await tx.order.findUniqueOrThrow({
           where: { id: other.id },
           include: {
-            ...billPayments,
+            ...timedBill,
             outlet: { select: { nameI18n: true } },
             items: {
               include: {
@@ -200,6 +206,7 @@ export function orderNotes(
           number: o.number,
           outlet: String(snapshot(o.outlet.nameI18n).en ?? 'Outlet'),
           placedAt: o.placedAt,
+          ...orderClock(o.id === order.id ? order : original),
           currency: o.currency,
           totalMinor: o.totalMinor,
           revision: o.revision,
@@ -282,6 +289,8 @@ export function orderNotes(
         };
       });
       return {
+        placedAt: order.placedAt,
+        ...orderClock(order),
         timeZone: order.outlet.property.timeZone,
         notes,
         links,

@@ -66,6 +66,7 @@ export * from './pricing.js';
 export * from './schemas/print-management.js';
 export * from './barcode.js';
 export * from './staff-tasks.js';
+export * from './greeting-access.js';
 
 export * from './schemas/promotions.js';
 
@@ -73,3 +74,5 @@ export * from './pos-header.js';
 
 export { transactionLabel } from './transaction-label.js';
 export * from './close-review.js';
+export * from './reception.js';
+export * from './guest-register.js';

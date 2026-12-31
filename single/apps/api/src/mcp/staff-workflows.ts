@@ -13,7 +13,7 @@ import { registerDesks } from './desk-tools.js';
 const leads = ['property_admin', 'manager'];
 const recording: StaffTask[] = ['breakfast.supervise', 'breakfast.record'];
 const tasks: Record<string, StaffTask[]> = {
-  list_all_orders: ['orders.read'],
+  list_all_orders: ['orders.read', 'orders.reverse_request', 'orders.reverse_approve'],
   quote_order: ['orders.take'],
   place_assisted_order: ['orders.take'],
   search_menu: ['orders.take', 'tables.manage'],
@@ -21,6 +21,8 @@ const tasks: Record<string, StaffTask[]> = {
   get_assisted_payment_status: ['orders.take'],
   start_card_checkout: ['orders.take'],
   get_executive_orders: ['orders.executive_report'],
+  preview_shift_move: ['orders.move_shift'],
+  prepare_shift_move: ['orders.move_shift'],
   preview_outlet_move: ['orders.move_outlet'],
   prepare_outlet_move: ['orders.move_outlet'],
   list_split_tickets: ['split.food', 'split.drinks'],
@@ -55,8 +57,8 @@ const tasks: Record<string, StaffTask[]> = {
   submit_expense: ['finance.expenses'],
   get_team: ['team.read', 'team.export'],
   export_team: ['team.read', 'team.export'],
-  get_staff_shifts: ['shifts.review', 'shifts.manage'],
-  get_staff_shift_details: ['shifts.review', 'shifts.manage'],
+  get_staff_shifts: ['shifts.review', 'shifts.manage', 'shifts.end'],
+  get_staff_shift_details: ['shifts.review', 'shifts.manage', 'shifts.end'],
   manage_staff_shift: ['shifts.manage'],
   get_my_daily_summary: ['summary.read'],
   list_categories: ['restaurant.read', 'catalogue.read', 'catalogue.edit'],
@@ -125,7 +127,7 @@ const selection = z.strictObject({
     .max(100)
     .refine((ids) => new Set(ids).size === ids.length, 'Select each order only once.'),
 });
-async function assignment(c: ToolContext, orderIds: string[]) {
+async function assignment(c: ToolContext, orderIds: string[], moveShift = false) {
   const outletId = c.access.grant.outletId ?? undefined;
   const rows = await c.db.order.findMany({
     where: { propertyId: c.property, outletId, id: { in: orderIds }, isSynthetic: false },
@@ -152,7 +154,7 @@ async function assignment(c: ToolContext, orderIds: string[]) {
   }));
   // This is the same read-only recipient and eligibility check as the POS.
   // An approval repeats the preview, then submits its exact versions to the locked write.
-  const { staff } = await orderAttribution(c.db, c.actor, c.property, { outletId, orders });
+  const result = await orderAttribution(c.db, c.actor, c.property, { outletId, orders, moveShift });
   const current = rows.map((r) => r.attribution?.staffId ?? r.events[0]!.actorId!);
   const people = await c.db.user.findMany({
     where: { id: { in: current } },
@@ -160,7 +162,12 @@ async function assignment(c: ToolContext, orderIds: string[]) {
   });
   const names = new Map(people.map((person) => [person.id, person.name]));
   return {
-    staff: staff ?? [],
+    staff: result.staff ?? [],
+    ...('shifts' in result && {
+      shifts: result.shifts,
+      previous: result.previous,
+      timeZone: result.timeZone,
+    }),
     orders: rows.map((r, i) => ({
       ...orders[i]!,
       number: r.number,
@@ -299,6 +306,55 @@ export function registerStaffWorkflows(read: RegisterRead, write: RegisterWrite)
           totalsMinor: totals,
           orders,
           effect: 'Changes staff credit only. Original entries and payment records stay unchanged.',
+        },
+      };
+    },
+  );
+  read(
+    'preview_shift_move',
+    'orders',
+    ['group_admin'],
+    'List eligible staff and shifts for up to 100 orders, with current assignments and hotel time zone.',
+    selection,
+    (c, i) => assignment(c, i.orderIds, true),
+  );
+  write(
+    'prepare_shift_move',
+    'orders',
+    ['group_admin'],
+    'Prepare an audited correction of sales credit and stock to a shift from preview_shift_move. Original payments remain unchanged.',
+    selection.extend({
+      shiftId: z.uuid(),
+      staffId: z.uuid(),
+      reason: z.string().trim().min(3).max(240),
+    }),
+    async (c, i) => {
+      const { orders, staff, shifts, previous, timeZone } = await assignment(c, i.orderIds, true);
+      const target = shifts?.find((s) => s.id === i.shiftId && s.userId === i.staffId);
+      if (!target) throw new BadRequestException('Choose an eligible staff member and shift.');
+      return {
+        method: 'POST',
+        path: 'staff/assisted-orders/assignment/' + c.property,
+        body: transferInput.parse({
+          moveShift: true,
+          outletId: c.access.grant.outletId ?? undefined,
+          orders: orders.map(({ id, version, total }) => ({ id, version, total })),
+          change: {
+            staffId: i.staffId,
+            shiftId: i.shiftId,
+            updatedAt: target.updatedAt.toISOString(),
+            reason: i.reason,
+          },
+        }),
+        preview: {
+          orders,
+          previous,
+          timeZone,
+          recipient: staff.find((s) => s.id === i.staffId),
+          target,
+          reason: i.reason,
+          effect:
+            'Moves sales and reconciles tracked stock. Original entries and payments stay unchanged.',
         },
       };
     },

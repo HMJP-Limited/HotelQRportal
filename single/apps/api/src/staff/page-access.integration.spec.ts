@@ -68,19 +68,39 @@ it('binds tasks to a current hotel assignment with scoped edits, audit, immediat
           reason: 'Shift duties',
         });
         await expect(customGroups(tx, p, user, defaults)).rejects.toThrow();
+        await expect(
+          customGroups(tx, p, owner, {
+            ...defaults,
+            primaryRoles: ['security'],
+            members: [assignment],
+          }),
+        ).rejects.toThrow(/primary roles/);
         const root = await customGroups(tx, p, owner, defaults);
         if (!('id' in root)) throw Error('Expected a new group');
         const child = await customGroups(tx, p, owner, {
           ...defaults,
           parent: root.id,
           name: 'Annex',
+          category: 'Others',
+          primaryRoles: ['runner'],
           blocked: ['orders.read'],
-          permissions: ['split.collect'],
+          permissions: ['split.collect', 'greetings.cards', 'greetings.schedule'],
           members: [assignment],
         });
         if (!('id' in child)) throw Error('Expected a new group');
+        const list = await customGroups(tx, p, owner);
+        if (!('groups' in list)) throw Error('Expected groups');
+        expect(list.groups.find((g) => g.id === child.id)).toMatchObject({
+          category: 'Others',
+          primaryRoles: ['runner'],
+          members: [assignment],
+        });
         expect(await myTasks(tx, user)).toEqual([
-          { propertyId: p, outletId: outlet, tasks: ['orders.executive_report', 'split.collect'] },
+          {
+            propertyId: p,
+            outletId: outlet,
+            tasks: ['greetings.cards', 'orders.executive_report', 'split.collect'],
+          },
         ]);
         await expect(
           customGroups(tx, p, owner, { ...defaults, ...root, parent: child.id }),
@@ -233,6 +253,20 @@ it('binds tasks to a current hotel assignment with scoped edits, audit, immediat
         ).rejects.toThrow();
         await saveTasks(tx, owner, p, { ...reportEdit, tasks: [], revision: 1 });
         expect(reports.rolePacks(await reports.actor(user.id), p)).toEqual([]);
+        const greeting = {
+          ...reportEdit,
+          path: '/greetings',
+          tasks: ['greetings.reports' as const],
+          revision: 2,
+        };
+        await saveTasks(tx, owner, p, greeting);
+        expect(
+          (await reports.actor(user.id)).grants.some((g) => g.tasks.includes('greetings.reports')),
+        ).toBe(true);
+        await saveTasks(tx, owner, p, { ...greeting, revision: 3, tasks: [] });
+        expect(
+          (await reports.actor(user.id)).grants.some((g) => g.tasks.includes('greetings.reports')),
+        ).toBe(false);
         await tx.outlet.update({ where: { id: outlet }, data: { status: 'inactive' } });
         expect(await myTasks(tx, user)).toEqual([]);
         await tx.roleAssignment.delete({ where: { id: assignment } });

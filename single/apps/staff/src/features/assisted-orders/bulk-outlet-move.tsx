@@ -409,7 +409,7 @@ function BulkOutletDialog({
               <label>
                 Transfer reason
                 <ReasonField
-                  category="order"
+                  category="outlet"
                   required
                   minLength={5}
                   maxLength={200}

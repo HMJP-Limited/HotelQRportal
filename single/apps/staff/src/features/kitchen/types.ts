@@ -34,6 +34,7 @@ export interface Ticket {
   status: string;
   revision: number;
   placedAt: string;
+  releaseAt?: string | null;
   scheduledFor: string | null;
   notes: string | null;
   items: TicketItem[];

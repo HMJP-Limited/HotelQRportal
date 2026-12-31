@@ -1,3 +1,5 @@
+import { Production } from './production';
+import { KitchenAuto } from './auto.js';
 import { canSee, task } from '../../lib/portal-policy.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useEffect, useMemo, useState } from 'react';
@@ -327,6 +329,14 @@ export function KitchenPage() {
         <div>
           <span className="staff-eyebrow">Kitchen</span>
           <h1>Kitchen display</h1>
+          {selected && canReject && (
+            <KitchenAuto
+              key={outletId}
+              outlet={outletId}
+              tickets={tickets.data}
+              online={online && !tickets.isError}
+            />
+          )}
           <p>Review incoming tickets and track preparation by station.</p>
         </div>
         <div className="kitchen-header-actions">
@@ -351,6 +361,14 @@ export function KitchenPage() {
           </button>
         </div>
       </header>
+      {selected && hasSnapshot && (
+        <Production
+          entries={matching}
+          now={now}
+          outlet={selected.nameI18n.en || outletId}
+          stale={!online || tickets.isError}
+        />
+      )}
       <section className="kitchen-scope" aria-label="Kitchen scope">
         <label>
           Outlet

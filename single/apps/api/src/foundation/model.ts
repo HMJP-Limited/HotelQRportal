@@ -1,3 +1,4 @@
+import { authority, configured } from '../auth/business-policy.js';
 import { BadRequestException, ForbiddenException, ConflictException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -22,7 +23,7 @@ export function requireThat(ok: unknown, msg: string): asserts ok {
 export function permit(ok: unknown): asserts ok {
   if (!ok) throw new ForbiddenException('Outside your hotel duties');
 }
-export function current(ok: unknown) {
+export function current(ok: unknown): asserts ok {
   if (!ok) throw new ConflictException('The record changed. Refresh and review it again.');
 }
 export function amount(x: string, signed = false) {
@@ -67,10 +68,46 @@ export async function context(tx: Tx, p: string, user: StaffUserData) {
   );
   const has = (role: string) => mine.some((s) => !s.outlet && s.role === role);
   const duty = (name: string) => mine.some((s) => s.duty === name && !s.outlet);
-  const owner = has('group_admin'),
+  const owner =
+      has('group_admin') ||
+      (has('director') &&
+        !user.mcpGrantId &&
+        user.roles.some((r) => r.role === 'property_admin' && r.propertyId === p && !r.outletId)),
     admin = owner || has('property_admin'),
     finance = admin || has('accountant');
+  const repairs = await tx.$queryRaw<{ assignment: string; task: string }[]>`
+  select g.assignment_id assignment,t.task from staff_effective_grants g join role_assignments a on a.id=g.assignment_id and a."userId"=g.user_id and a.role=g.role and a."propertyId"=g.property_id
+  cross join lateral unnest(g.tasks) t(task) where g.property_id=${p} and g.outlet_id is null and a."outletId" is null and (t.task like 'repair.%' or t.task like 'drawer.%' or t.task like 'night.%' or t.task like 'report.%' or t.task like 'pilot.%') and coalesce(a.scope,'')<>'unassigned'`;
+  const canRepair = (key: string) =>
+    owner ||
+    repairs.some(
+      (g) => g.task === 'repair.' + key && mine.some((s) => s.assignment === g.assignment),
+    );
+  const drawerGrants = repairs.filter((g) => g.task.startsWith('drawer.'));
+  const canDrawer = (key: string) =>
+    owner ||
+    drawerGrants.some(
+      (g) => g.task === 'drawer.' + key && mine.some((s) => s.assignment === g.assignment),
+    );
+  const reportRight = (key: string) =>
+    owner ||
+    repairs.some(
+      (g) => g.task === 'report.' + key && mine.some((s) => s.assignment === g.assignment),
+    );
   const access = {
+    reportView: reportRight('view'),
+    reportExport: reportRight('export'),
+    reportPrepare: reportRight('prepare'),
+    drawerOpen: canDrawer('open'),
+    drawerMove: canDrawer('move'),
+    drawerClose: canDrawer('close'),
+    drawerAccept: canDrawer('accept'),
+    drawerReview: canDrawer('review'),
+    repairBlock: canRepair('block'),
+    repairManage: canRepair('manage'),
+    repairComplete: canRepair('complete'),
+    repairVerify: canRepair('verify'),
+    repairClear: canRepair('clear'),
     owner,
     admin,
     finance,
@@ -81,7 +118,7 @@ export async function context(tx: Tx, p: string, user: StaffUserData) {
     cleaner: owner || duty('Housekeeping'),
     audit: owner || duty('Auditor'),
   };
-  permit(Object.values(access).some(Boolean));
+  permit(Object.entries(access).some(([key, allowed]) => key !== 'reportExport' && allowed));
   const [hotel] = await tx.$queryRaw<
     { today: string; currency: string; zone: string }[]
   >`select (now() at time zone "timeZone")::date::text today, "baseCurrency" currency,"timeZone" zone from properties where id=${p} and status='active'`;
@@ -89,13 +126,34 @@ export async function context(tx: Tx, p: string, user: StaffUserData) {
   const controls = await tx.$queryRaw<
     Control[]
   >`select kind,id,data,revision,code from hotel_controls where property_id=${p} order by updated desc`;
-  return { tx, p, staff, who: user.id, access, controls, ...hotel };
+  return {
+    tx,
+    p,
+    staff,
+    repairs,
+    drawerGrants,
+    nightGrants: repairs.filter((g) => g.task.startsWith('night.')),
+    who: user.id,
+    authorization: authority(user, p),
+    approvalConfigured: await configured(tx, p, ['Hotel operations', 'Reception', 'Finance']),
+    access,
+    controls,
+    ...hotel,
+  };
 }
-export type Ctx = Awaited<ReturnType<typeof context>>;
+export type Ctx = Awaited<ReturnType<typeof context>> & {
+  admission?: import('./admission.js').AdmissionChoice;
+};
 export function lookup(c: Pick<Ctx, 'controls'>, kind: string, code: string) {
   return c.controls.find((x) => x.kind === kind && x.code === code);
 }
-export async function save(c: Ctx, kind: string, code: string, data: Data, id: string) {
+export async function save(
+  c: Pick<Ctx, 'tx' | 'p' | 'who' | 'controls'>,
+  kind: string,
+  code: string,
+  data: Data,
+  id: string,
+) {
   const old = lookup(c, kind, code);
   await c.tx
     .$executeRaw`insert into hotel_controls(property_id,id,kind,code,data,author) values(${c.p},${id},${kind},${code},${JSON.stringify(data)}::jsonb,${c.who})

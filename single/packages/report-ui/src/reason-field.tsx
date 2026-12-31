@@ -3,6 +3,114 @@ import { ChevronDown } from 'lucide-react';
 import './reason-field.css';
 
 const reasons = {
+  delivery: [
+    'Room delivery requested',
+    'Guest unavailable for restaurant service',
+    'Room delivery completed',
+    'Additional delivery requested',
+    'Missed delivery entry',
+  ],
+  dining: [
+    'Breakfast service',
+    'Morning service log',
+    'Restaurant attendance confirmed',
+    'Missed register entry',
+  ],
+  registration: [
+    'Guest occupancy confirmed',
+    'Room changed',
+    'Additional guest registered',
+    'Correct room occupancy',
+  ],
+  noShow: ['Guest did not respond', 'Guest absent during service', 'Early departure'],
+  decline: [
+    'Guest declined service',
+    'Guest left before breakfast',
+    'Guest made other dining arrangements',
+  ],
+  breakfastDate: [
+    'Missed register entry',
+    'Service recorded on the wrong date',
+    'Delayed service entry',
+    'Register unavailable during service',
+  ],
+  correction: [
+    'Correct service outcome',
+    'Correct room occupancy',
+    'Duplicate breakfast entry',
+    'Incorrect quantity recorded',
+    'Wrong room selected',
+    'Missed register entry',
+  ],
+  afterHours: [
+    'Guest requested late breakfast',
+    'Early departure',
+    'Delayed kitchen service',
+    'Approved service outside breakfast hours',
+  ],
+  outlet: [
+    'Incorrect outlet selected',
+    'Order fulfilled by another outlet',
+    'Guest changed service location',
+  ],
+  reassignment: [
+    'Order assigned to wrong staff',
+    'Shift handover',
+    'Staff covering another outlet',
+    'Service transferred to another staff member',
+  ],
+  reprint: [
+    'Reprint damaged slip',
+    'Printer failed',
+    'Paper ran out',
+    'Guest requested another copy',
+  ],
+  discount: [
+    'Approved guest discount',
+    'Service recovery',
+    'Agreed promotional rate',
+    'Incorrect price charged',
+    'Approved complimentary service',
+  ],
+  split: [
+    'Guest requested separate bills',
+    'Incorrect split portion',
+    'Shared items',
+    'Incorrect staff allocation',
+    'Guest changed payment arrangement',
+  ],
+  voidOrder: [
+    'Guest requested cancellation',
+    'Duplicate order',
+    'Wrong order entered',
+    'Incorrect item entered',
+    'Incorrect quantity recorded',
+    'Item unavailable',
+    'Preparation error',
+    'Guest left before service',
+  ],
+  deletion: ['Duplicate order', 'Order entered in error', 'Training order recorded as live'],
+  waiver: [
+    'Approved service charge waiver',
+    'No delivery service provided',
+    'Duplicate charge',
+    'Service recovery',
+  ],
+  link: [
+    'Same guest and table',
+    'Shared payer',
+    'Additional order for this room',
+    'Correct a previous link',
+  ],
+  preparation: [
+    'Item unavailable',
+    'Equipment failure',
+    'Preparation error',
+    'Incorrect preparation instructions',
+    'Preparation issue resolved',
+    'Printer failed',
+    'Reprint damaged slip',
+  ],
   breakfast: [
     'Morning service log',
     'Guest requested late breakfast',
@@ -20,6 +128,7 @@ const reasons = {
     'Missed register entry',
   ],
   order: [
+    'Incorrect executive beneficiary',
     'Payment recorded in error',
     'Wrong split portion',
     'Guest requested cancellation',
@@ -117,11 +226,13 @@ const reasons = {
 type Kind = keyof typeof reasons;
 type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value'> & {
   category: Kind;
+  suggestions?: readonly string[];
   value?: string;
   onValueChange?: (reason: string) => void;
 };
 export function ReasonField({
   category,
+  suggestions,
   value,
   onValueChange,
   name,
@@ -143,12 +254,11 @@ export function ReasonField({
     [other, write] = useState(false),
     [active, point] = useState(0);
   const selected = value ?? saved;
-  const choices = [
-    ...new Set([...reasons[category], ...reasons.review, ...Object.values(reasons).flat()]),
-  ];
+  const choices = [...new Set(suggestions ?? reasons[category])];
   const options = [
     ...choices.filter(
       (r) =>
+        r.length >= minLength &&
         r.length <= maxLength &&
         query
           .trim()
@@ -163,6 +273,12 @@ export function ReasonField({
     save(s);
     onValueChange?.(s);
   };
+  const previousChoices = useRef(choices);
+  useEffect(() => {
+    if (!other && previousChoices.current.includes(selected) && !choices.includes(selected))
+      update('');
+    previousChoices.current = choices;
+  });
   const choose = (s: string) => {
     search('');
     show(false);
@@ -235,7 +351,7 @@ export function ReasonField({
             }
             if (open && e.key === 'Enter') {
               e.preventDefault();
-              choose(options[active]!);
+              if (options[active]) choose(options[active]!);
             }
             if (open && e.key === 'Escape') {
               e.preventDefault();

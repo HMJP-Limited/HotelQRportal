@@ -1,3 +1,5 @@
+import { OrderTimes } from './order-times';
+import { BillDetails, OutletAmounts } from './shared-bill.js';
 import { ReasonField } from '@hotelqr/report-ui';
 import { OrderNotes } from './assisted-orders/order-notes.js';
 import { EditUnpaid } from './assisted-orders/edit-unpaid.js';
@@ -14,6 +16,8 @@ import { automaticReceipt, PrintOrder } from './assisted-orders/print-order.js';
 import './split-sales.css';
 
 export type Sale = {
+  placedAt?: string;
+  bill?: import('./shared-bill.js').SharedBill;
   canCorrect: boolean;
   itemCredit?: number;
   voided: boolean;
@@ -53,6 +57,7 @@ export type Sale = {
   outlet: string;
   destination: string;
   source: string;
+  orderedBy?: string | null;
   sourceName: string;
   currency: string;
   remaining: number;
@@ -158,6 +163,7 @@ export function SalesPanel({
     retry: false,
     refetchInterval: selected || busy ? false : 15000,
   });
+  const [focused, focus] = useState('');
   const rows = (q.data?.rows ?? []).filter(
     (s) =>
       (direction === 'all' ||
@@ -179,15 +185,24 @@ export function SalesPanel({
           s.location,
           s.code,
           s.outlet,
+          s.orderedBy,
           s.sourceName,
           s.name,
           s.section,
           ...s.items.map((i) => i.name),
+          ...(s.bill?.portions.flatMap((p) => [p.code, p.outlet, ...p.items.map((i) => i.name)]) ??
+            []),
         ]
           .join(' ')
           .toLowerCase()
           .includes(search.trim().toLowerCase())),
   );
+  const chosen = rows.find((r) => r.id === focused) ?? rows[0];
+  const billCount = new Set(rows.map((r) => r.order_id)).size;
+  const dueByCurrency = new Map<string, number>();
+  for (const row of rows)
+    if (row.active)
+      dueByCurrency.set(row.currency, (dueByCurrency.get(row.currency) ?? 0) + row.due);
   const send = async (s: Sale, fields: FormData) => {
     if (busy) return;
     wait(true);
@@ -305,8 +320,29 @@ export function SalesPanel({
       }}
     >
       <header>
-        <h2>{inline || 'Split sales'}</h2>
-        <button aria-label="Refresh split sales" disabled={busy} onClick={() => void q.refetch()}>
+        <div>
+          <small>Split orders</small>
+          <h2>{inline || 'Split sales'}</h2>
+        </div>
+        {!q.isError && !!rows.length && (
+          <div className="sales-rollup">
+            <span>
+              {billCount} {billCount === 1 ? 'bill' : 'bills'}
+            </span>
+            <span>{rows.filter((r) => r.active && !r.name).length} unassigned</span>
+            {[...dueByCurrency].map(([currency, n]) => (
+              <strong key={currency}>
+                {new Intl.NumberFormat('en-NG', { style: 'currency', currency }).format(n / 100)}{' '}
+                due on shown portions
+              </strong>
+            ))}
+          </div>
+        )}
+        <button
+          aria-label="Refresh split sales"
+          disabled={busy || !!selected}
+          onClick={() => void q.refetch()}
+        >
           <RefreshCw size={17} />
         </button>
         {!inline && (
@@ -315,7 +351,11 @@ export function SalesPanel({
           </button>
         )}
       </header>
-      <div className="sales-filter">
+      <fieldset
+        disabled={busy || !!selected}
+        className="sales-filter"
+        style={{ margin: 0, minWidth: 0, border: 0 }}
+      >
         <input
           type="search"
           placeholder="Room, ID, outlet, staff or item"
@@ -352,8 +392,13 @@ export function SalesPanel({
           <option value="due">Not Paid</option>
           <option value="paid">Paid</option>
         </select>
-      </div>
+      </fieldset>
       <p role="status">
+        {selected && !busy && (
+          <button type="button" onClick={() => pick('')}>
+            Close action
+          </button>
+        )}{' '}
         {notice ||
           (q.isError
             ? 'Unable to load sales. Refresh before continuing.'
@@ -363,18 +408,66 @@ export function SalesPanel({
                 ? 'No matching portions. Select a date to see settled bills.'
                 : rows.length +
                   (rows.length === 1 ? ' portion' : ' portions') +
-                  ' · Sales credit follows the assigned staff. Collections stay with the cashier.')}
+                  ' · Select a portion to review the full guest bill.')}
       </p>
-      <section>
+      <section className="sale-browser">
+        {!q.isError && chosen && (
+          <nav aria-label="Choose a portion">
+            {rows.map((r) => {
+              const format = new Intl.NumberFormat('en-NG', {
+                style: 'currency',
+                currency: r.currency,
+              });
+              const money = (value: number) => format.format(value / 100);
+              return (
+                <button
+                  type="button"
+                  key={r.id}
+                  disabled={busy || !!selected}
+                  aria-pressed={chosen.id === r.id}
+                  onClick={() => {
+                    focus(r.id);
+                    pick('');
+                    say('');
+                  }}
+                >
+                  <span>
+                    <strong>
+                      {r.location} · {r.code}
+                    </strong>
+                    <small>
+                      {r.sourceName} → {r.outlet}
+                    </small>
+                  </span>
+                  <span>
+                    <small>Order total</small>
+                    <strong>{money(r.bill?.total ?? r.total)}</strong>
+                    <small>
+                      {!r.active
+                        ? r.status
+                        : r.due
+                          ? 'Portion due · ' + money(r.due)
+                          : r.net
+                            ? 'Paid'
+                            : 'No charge'}
+                    </small>
+                  </span>
+                  <OutletAmounts bill={r.bill} money={money} />
+                </button>
+              );
+            })}
+          </nav>
+        )}
         {!q.isError &&
-          rows.map((s) => {
+          chosen &&
+          [chosen].map((s) => {
             const money = (n: number) =>
               new Intl.NumberFormat('en-NG', { style: 'currency', currency: s.currency }).format(
                 n / 100,
               );
             const key = [s.id, s.revision, s.version, s.method, s.remaining, s.due].join('-');
             return (
-              <article key={key}>
+              <article key={key} data-open={s.active && s.due > 0}>
                 <div className="sale-line">
                   <div>
                     <strong>
@@ -382,8 +475,10 @@ export function SalesPanel({
                     </strong>{' '}
                     <b>{s.section}</b>
                     <small>
-                      {s.number} · Record ID {s.code} · From {s.sourceName}
+                      {s.number} · Record ID {s.code} · From {s.sourceName} · Ordered by{' '}
+                      {s.orderedBy || 'Unknown'}
                     </small>
+                    <OrderTimes order={s} />
                   </div>
                   <div>
                     <strong>{money(s.net)}</strong>
@@ -402,23 +497,28 @@ export function SalesPanel({
                     </small>
                   </div>
                 </div>
-                <p>
-                  {!!s.itemCredit && <b>Voided · {money(s.itemCredit)} </b>}
-                  {s.items.map((i) => i.qty + ' × ' + i.name).join(' · ')}
-                  {s.service ? ' · Service ' + money(s.service) : ''}
-                </p>
+                {s.bill ? (
+                  <BillDetails bill={s.bill} money={money} />
+                ) : (
+                  <p>
+                    {!!s.itemCredit && <b>Voided · {money(s.itemCredit)} </b>}
+                    {s.items.map((i) => i.qty + ' × ' + i.name).join(' · ')}
+                    {s.service ? ' · Service ' + money(s.service) : ''}
+                  </p>
+                )}
                 <small>
                   {s.collected
                     .map((c) => 'Settled via ' + c.name + ' ' + money(c.amount))
                     .join(' · ')}{' '}
-                  {s.active &&
+                  {!s.bill &&
+                    s.active &&
                     (s.collected.length ? ' · Bill balance ' : 'Bill balance ') +
                       money(s.remaining) +
                       ' of ' +
                       money(s.total)}
                 </small>
                 <div className="sale-line">
-                  <strong>{s.name || 'Unassigned'}</strong>
+                  <strong>Sales credit · {s.name || 'Unassigned'}</strong>
                   {s.claim && s.active && (
                     <button disabled={busy} onClick={() => void send(s, new FormData())}>
                       Take sale
@@ -438,7 +538,7 @@ export function SalesPanel({
                     s.remaining > 0 &&
                     ['manual_pos', 'manual_transfer'].includes(s.method) && (
                       <button disabled={busy} onClick={() => pick(selected === key ? '' : key)}>
-                        <WalletCards size={16} /> Pay
+                        <WalletCards size={16} /> Mark paid
                       </button>
                     )}
                   {s.operator && (
@@ -486,7 +586,7 @@ export function SalesPanel({
                         title="Request void"
                         onClick={() => pick(key + 'void')}
                       >
-                        <ReceiptText size={17} />
+                        <ReceiptText size={17} /> Request void
                       </button>
                     </>
                   )}
@@ -569,7 +669,7 @@ export function SalesPanel({
                             <label>
                               Reason
                               <ReasonField
-                                category="order"
+                                category="split"
                                 name="reason"
                                 required
                                 minLength={5}
@@ -639,7 +739,7 @@ export function SalesPanel({
                     <label>
                       Reason
                       <ReasonField
-                        category="order"
+                        category="split"
                         name="reason"
                         required
                         minLength={6}
@@ -670,7 +770,7 @@ export function SalesPanel({
                       ))}
                     </select>
                     <ReasonField
-                      category="order"
+                      category="split"
                       required
                       name="reason"
                       minLength={5}

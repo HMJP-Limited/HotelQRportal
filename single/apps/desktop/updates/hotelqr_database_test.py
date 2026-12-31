@@ -29,6 +29,13 @@ class DatabaseTest(unittest.TestCase):
         db.command('database_schedule','user',dict(dbRevision=db.status()['revision'],
                     plan={**db.DEFAULT,'enabled':True,**values}))
 
+    def test_tiered(self):
+        copies=[dict(name=f'hotelqr-202601{i:02}T010000Z-1111111111111111.dump.age',at=(self.at-timedelta(days=100-i)).isoformat()) for i in range(1,25)]
+        self.assertEqual(len(db.expired(copies,3,self.at)),21)
+        self.assertLess(len(db.expired(copies,3,self.at,4,2)),21)
+        with self.assertRaises(ValueError):
+            db.validate(dict(db.DEFAULT,weeks=-1))
+
     def test_calendar(self):
         self.update()
         self.assertEqual(db.status()['next'],'2026-12-26T02:15:00+01:00')

@@ -1,3 +1,4 @@
+import { Carry } from './supervision.js';
 import { useState, useEffect, useRef } from 'react';
 import { useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -35,7 +36,7 @@ type Rota = {
 };
 type Edit = { action: string; row?: DeskRow; request: string };
 const labels: Record<string, string> = {
-  handover: 'New handover',
+  handover: 'New handover or complaint',
   availability: 'Share availability',
   supply: 'Request stock',
   swap: 'Request swap',
@@ -270,6 +271,13 @@ function Desk({ page, hotel, picker }: { page: Page; hotel: string; picker: Reac
           )}
         </div>
       </header>
+      {id === 'shift-handover' &&
+        user.roles.some(
+          (r) =>
+            r.propertyId === hotel &&
+            !r.outletId &&
+            ['supervisor', 'hotel_manager', 'group_admin', 'property_admin'].includes(r.role),
+        ) && <Carry property={hotel} />}
       <QueryNotice query={q} label={page.label} />
       {!online && <p role="alert">Offline. Reconnect to make changes.</p>}
       {notice && <p role="status">{notice}</p>}
@@ -342,7 +350,7 @@ function Desk({ page, hotel, picker }: { page: Page; hotel: string; picker: Reac
                 <option value="">All outlets</option>
                 <Options list={data.outlets} />
               </select>
-              {id !== 'stock-requests' && id !== 'shift-handover' && (
+              {id !== 'stock-requests' && (
                 <select aria-label="Type" value={kind} onChange={(e) => setKind(e.target.value)}>
                   <option value="">{id === 'service-dispatch' ? 'All teams' : 'All types'}</option>
                   {[...new Set([...rows.map((r) => r.kind), kind].filter(Boolean))].map((k) => (
@@ -416,7 +424,8 @@ function Desk({ page, hotel, picker }: { page: Page; hotel: string; picker: Reac
                         notifications: 'Recent alerts will appear here.',
                         'my-shifts': 'Share your availability for an upcoming shift.',
                         'stock-requests': 'Choose Request stock to send a supply request.',
-                        'shift-handover': 'Start a handover to pass work to the next shift.',
+                        'shift-handover':
+                          'Record a guest complaint or pass work to the next shift.',
                         'service-dispatch': 'Incoming work will appear automatically.',
                       }[id]}
                 </p>
@@ -597,6 +606,7 @@ function Editor({
                   : action === 'handover'
                     ? {
                         title: v('title'),
+                        complaint: f.has('complaint'),
                         urgent: f.has('urgent'),
                         assignee: v('assignee') || undefined,
                       }
@@ -664,6 +674,13 @@ function Editor({
           )}
           {action === 'handover' && (
             <>
+              <label>
+                <input name="complaint" type="checkbox" /> Guest complaint
+              </label>
+              <small>
+                Complaints are visible to the author, assigned staff member and handover managers.
+                Use a room or order reference and omit private guest details.
+              </small>
               <label>
                 Subject
                 <input required name="title" minLength={2} maxLength={100} />

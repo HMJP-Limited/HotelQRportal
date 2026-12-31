@@ -56,7 +56,7 @@ export class ResourcesController {
       !body ||
       typeof body !== 'object' ||
       !('action' in body) ||
-      (body.action !== 'save' && body.action !== 'run')
+      (body.action !== 'save' && body.action !== 'run' && body.action !== 'retire')
     )
       throw new BadRequestException();
     return this.forward(actor, p, body);

@@ -520,6 +520,11 @@ export function OfflineTill({
                             user.id,
                             undefined,
                             zone,
+                            {
+                              kind: variant === 'main' || variant === 'full' ? 'summary' : variant,
+                              embedded: style.copies,
+                              rules: t.rules ?? [],
+                            },
                           )) ?? 'Check print queue.'
                         );
                       })

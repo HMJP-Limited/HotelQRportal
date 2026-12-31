@@ -33,7 +33,10 @@ export async function passkeyLogin() {
     options: Parameters<typeof startAuthentication>[0]['optionsJSON'];
   }>('options', {});
   const response = await startAuthentication({ optionsJSON: options });
-  return post<{ user: HotelSuperAdminIdentity; accessToken: string }>('verify', {
+  return post<
+    | { user: HotelSuperAdminIdentity; accessToken: string }
+    | { authenticatorChallenge: string; enrollment?: { secret: string; provisioningUri: string } }
+  >('verify', {
     challengeId,
     response,
   });

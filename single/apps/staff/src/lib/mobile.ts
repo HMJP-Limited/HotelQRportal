@@ -18,6 +18,7 @@ export function native(
 export function mobileWorkspaces(user: StaffIdentity) {
   const shortcuts: Partial<Record<StaffPage, string>> = {
     '/': 'Home',
+    '/reception': 'Reception',
     '/assisted-orders': 'Order',
     '/assisted-orders/table-checks': 'Tables',
     '/assisted-orders/cashier': 'Till',
@@ -26,6 +27,7 @@ export function mobileWorkspaces(user: StaffIdentity) {
     '/all-orders': 'All orders',
     '/manager': 'Manager',
     '/finance': 'Finance',
+    '/greetings': 'Greetings',
     '/reports': 'Reports',
   };
   return staffNavigation(user).flatMap((item) => {

@@ -1,3 +1,5 @@
+import { OrderTimes } from '../features/order-times';
+import { elapsed } from './shared-bill.js';
 import { canSee } from '../lib/portal-policy.js';
 import { currentUser } from '../lib/auth.js';
 import { ReasonField } from '@hotelqr/report-ui';
@@ -42,57 +44,45 @@ export type Ticket = {
   revision: number;
   location: string;
   placedAt: string;
+  paidAt?: string | null;
+  clockState?: string;
+  postedAt?: string | null;
   lines: { qty: number; options: string[]; notes: string; name: string; allergens: string[] }[];
 };
 const next: Record<string, string> = { waiting: 'accept', accepted: 'prepare', preparing: 'ready' };
-async function printTicket(t: Ticket, operator: string, repeat: boolean) {
-  const { PDFDocument, StandardFonts } = await import('pdf-lib');
-  const doc = await PDFDocument.create(),
-    font = await doc.embedFont(StandardFonts.HelveticaBold);
-  const rows: string[] = [];
-  function add(text: string) {
-    let line = '';
-    for (const ch of text.normalize('NFKD').replace(/[^ -~]/g, ' ')) {
-      if (font.widthOfTextAtSize(line + ch, 10) > 124) {
-        const split = line.lastIndexOf(' ');
-        const n = split > 6 ? split : line.length;
-        rows.push(line.slice(0, n));
-        line = line.slice(n).trimStart();
-      }
-      line += ch;
-    }
-    if (line.trim()) rows.push(line);
-  }
-  if (repeat) add('*** REPRINT ***');
-  add(t.section === 'food' ? 'KITCHEN TICKET' : 'BAR TICKET');
-  add(t.change + ' / v' + t.revision);
-  add(t.receiving);
-  add('From ' + t.origin);
-  add(t.location);
-  add(t.number);
-  if (t.dailyNumber) add('Record ID: ' + t.dailyNumber);
-  add(new Date(t.placedAt).toLocaleString('en-GB', { timeZone: 'Africa/Lagos' }));
-  if (t.delta?.length) {
-    add('CHANGES');
-    t.delta.forEach(add);
-    if (t.lines.length) add('CURRENT TOTAL ITEMS');
-  }
-  for (const l of t.lines) {
-    add('------------------------------');
-    add(l.qty + ' x ' + l.name);
-    l.options.forEach(add);
-    if (l.notes) add('Note: ' + l.notes);
-    if (l.allergens.length) add('Allergens: ' + l.allergens.join(', '));
-  }
-  for (let start = 0; start < rows.length; start += 50) {
-    const part = rows.slice(start, start + 50),
-      height = part.length * 13 + 28,
-      page = doc.addPage([144, height]);
-    part.forEach((text, i) =>
-      page.drawText(text, { x: 9, y: height - 17 - i * 13, font, size: 10 }),
-    );
-  }
-  const bytes = (await doc.save()).slice().buffer as ArrayBuffer;
+async function printTicket(t: Ticket, operator: string, repeat: boolean, auto: boolean) {
+  const { renderLocal, templateFor } = await import('../desktop/print-template.js');
+  const { api } = await import('../lib/api.js');
+  const template = await api<import('../desktop/print-template.js').Templates>(
+    '/api/v1/staff/mobile/printing/' + t.destination + '/templates',
+  );
+  const kind = t.section === 'food' ? 'kot' : 'bot';
+  const o = { id: t.destination, propertyId: template.propertyId, nameI18n: { en: t.receiving } };
+  const style = templateFor(template, o, kind);
+  const bytes = (
+    await renderLocal(template, o, currentUser()?.name ?? '', {
+      kind,
+      number: t.number,
+      dailyNumber: t.dailyNumber,
+      badge: t.change + ' / v' + t.revision,
+      copy: repeat,
+      at: t.placedAt,
+      paidAt: t.paidAt,
+      paymentStatus: t.postedAt
+        ? 'Room posting'
+        : t.clockState === 'Paid'
+          ? 'Unavailable'
+          : t.clockState,
+      destination: t.location,
+      notices: [
+        'From ' + t.origin,
+        ...(t.delta?.length ? ['CHANGES', ...t.delta, 'CURRENT TOTAL ITEMS'] : []),
+      ],
+      items: t.lines.map((l) => ({ ...l, qty: l.qty })),
+      lines: [],
+    })
+  ).slice().buffer as ArrayBuffer;
+  if (currentUser()?.id !== operator) throw Error('Sign in before printing.');
   if (!pos) throw Error('Open this queue on the receiving desktop to print.');
   const ref = t.number + '-' + (t.section === 'food' ? 'KOT' : 'BOT') + '-v' + t.revision;
   const result = await pos.print(
@@ -101,7 +91,8 @@ async function printTicket(t: Ticket, operator: string, repeat: boolean) {
     t.destination,
     operator,
     repeat ? undefined : 'ticket:' + t.id + ':' + t.revision,
-    'Africa/Lagos',
+    template.zone,
+    { kind, repeat, manual: !auto, embedded: repeat ? 1 : style.copies, rules: template.rules },
   );
   if (!result || /cancel|already sent|failed/i.test(result))
     throw Error('Print unconfirmed. Check the printer before reprinting.');
@@ -128,9 +119,9 @@ export function Preparation({
   const viewKey = 'hotelqr.split.view.' + property + '.' + user;
   const [layout, setLayout] = useState(() => {
     try {
-      return localStorage.getItem(viewKey) === 'list' ? 'list' : 'grid';
+      return localStorage.getItem(viewKey) === 'grid' ? 'grid' : 'list';
     } catch {
-      return 'grid';
+      return 'list';
     }
   });
   const [mode, changeMode] = useState(initialMode),
@@ -196,6 +187,7 @@ export function Preparation({
     void navigate({ to: '/split-orders', search: { propertyId: property } });
   };
   const [stage, setStage] = useState('all');
+  const [oldest, sortOldest] = useState(true);
   const matches = tickets
     .filter((t) => {
       if (mode === 'local') return t.source === t.destination;
@@ -218,9 +210,15 @@ export function Preparation({
         .toLowerCase()
         .includes(search.trim().toLowerCase()),
     )
-    .reverse();
+    .sort((a, b) => (oldest ? 1 : -1) * (Date.parse(a.placedAt) - Date.parse(b.placedAt)));
   const stages = ['all', 'waiting', 'accepted', 'preparing', 'ready', 'issue', 'cancelled'];
-  const shown = matches.filter((t) => stage === 'all' || t.stage === stage);
+  const escalated = (t: Ticket) =>
+    t.level >= 2 && !t.archived_at && !['ready', 'cancelled'].includes(t.stage);
+  const priority = matches
+    .filter(escalated)
+    .sort((a, b) => b.level - a.level || b.seconds - a.seconds);
+  const shown =
+    stage === 'priority' ? priority : matches.filter((t) => stage === 'all' || t.stage === stage);
   async function act(t: Ticket, action: string, reason?: string) {
     if (working.current) return;
     if (['reprint', 'reset', 'issue'].includes(action)) {
@@ -243,7 +241,7 @@ export function Preparation({
       if (reason) write((prev) => ({ ...prev, [t.id]: '' }));
       if (action === 'claim' || action === 'auto_claim' || action === 'reprint') {
         try {
-          await printTicket(t, user, action === 'reprint');
+          await printTicket(t, user, action === 'reprint', action === 'auto_claim');
         } catch (e) {
           await send('failed');
           throw e;
@@ -329,7 +327,7 @@ export function Preparation({
             ? 'Incoming orders'
             : mode === 'outgoing'
               ? 'Outgoing orders'
-              : 'Split orders'}
+              : 'Preparation queue'}
         </h2>
         {showSales && <SplitSales property={property} initialDay={day} />}
         <span className="split-tag">{day ? 'History · Read only' : 'Live queue'}</span>
@@ -364,9 +362,30 @@ export function Preparation({
           <ArrowLeft size={15} /> Back
         </button>
       </header>
+      <div className="queue-guide">
+        <strong>
+          {day
+            ? 'Viewing history'
+            : mode === 'outgoing'
+              ? 'Track orders sent to another outlet'
+              : mode === 'incoming'
+                ? 'Orders to prepare here'
+                : 'Preparation tickets'}
+        </strong>
+        <span>
+          {day
+            ? 'Clear the date to return to live orders.'
+            : mode === 'outgoing'
+              ? 'Check the receiving outlet and preparation status.'
+              : 'Check the items and notes. Use the next action on each ticket when available.'}
+        </span>
+        <button onClick={() => sortOldest(!oldest)}>
+          {oldest ? 'Oldest first' : 'Newest first'}
+        </button>
+      </div>
       <div className="split-controls">
         <label>
-          Receive alerts here
+          Alert outlet
           <select
             disabled={!!bound || !!fixed || sites.length < 2}
             value={configured ? target : ''}
@@ -387,7 +406,7 @@ export function Preparation({
           </select>
         </label>
         <label>
-          Show
+          Order route
           <select
             value={mode}
             onChange={(e) => {
@@ -415,7 +434,7 @@ export function Preparation({
           />
         </label>
         <label>
-          Order date
+          History date
           <input
             type="date"
             value={day}
@@ -449,9 +468,28 @@ export function Preparation({
             </p>
           )}
           <nav className="ticket-stages" aria-label="Filter by ticket status">
+            {(priority.length > 0 || stage === 'priority') && (
+              <button
+                className="ticket-priority"
+                aria-pressed={stage === 'priority'}
+                onClick={() => setStage(stage === 'priority' ? 'all' : 'priority')}
+              >
+                Attention required <strong>{priority.length}</strong>
+              </button>
+            )}
             {stages.map((key) => (
               <button key={key} aria-pressed={stage === key} onClick={() => setStage(key)}>
-                {key === 'issue' ? 'Issues' : key}{' '}
+                {
+                  {
+                    all: 'All orders',
+                    waiting: 'New',
+                    accepted: 'Accepted',
+                    preparing: 'In progress',
+                    ready: 'Ready',
+                    issue: 'Issues',
+                    cancelled: 'Cancelled',
+                  }[key]
+                }{' '}
                 <strong>
                   {key === 'all' ? matches.length : matches.filter((t) => t.stage === key).length}
                 </strong>
@@ -490,11 +528,13 @@ export function Preparation({
           )}
           <div className="split-tickets" data-layout={layout}>
             {shown.map((t) => (
-              <article key={t.id} data-stage={t.stage}>
+              <article key={t.id} data-stage={t.stage} data-urgent={escalated(t)}>
                 <div className="ticket-summary">
                   <div className="ticket-heading">
                     <strong>{t.location}</strong>
-                    <span className="split-tag">{t.archived_at ? 'Archived' : t.stage}</span>
+                    <span className="split-tag">
+                      {t.archived_at ? 'Archived' : t.stage === 'waiting' ? 'New order' : t.stage}
+                    </span>
                   </div>
                   <div className="ticket-route">
                     {t.section === 'food' ? (
@@ -509,29 +549,18 @@ export function Preparation({
                   <div className="ticket-identifiers">
                     <span>
                       #{t.number}
-                      {showSales && !t.archived_at && t.order_id && (
-                        <SplitSales property={property} order={t.order_id} label="Order actions" />
-                      )}
                       {t.dailyNumber && (
                         <b>
                           <span className="record-label">Record ID:</span> {t.dailyNumber}
                         </b>
                       )}
                     </span>
-                    <time dateTime={t.placedAt}>
-                      {new Date(t.placedAt).toLocaleString('en-GB', {
-                        timeZone: 'Africa/Lagos',
-                        day: 'numeric',
-                        month: 'short',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </time>
+                    <OrderTimes order={t} zone="Africa/Lagos" />
                   </div>
                   {t.issue && <p className="ticket-alert">{t.issue}</p>}
                   {!day && t.late && (
                     <p className="ticket-alert" role="alert">
-                      {levelText[t.level]} · waiting {Math.floor(t.seconds / 60)} minutes
+                      Waiting {elapsed(t.seconds)} · {levelText[t.level]}
                     </p>
                   )}
                   {!!t.delta?.length && (
@@ -561,12 +590,22 @@ export function Preparation({
                   ))}
                 </ul>
                 <div className="ticket-actions">
+                  {showSales && !t.archived_at && t.order_id && (
+                    <SplitSales
+                      property={property}
+                      order={t.order_id}
+                      label="View bill & actions"
+                    />
+                  )}
                   <div className="ticket-meta">
                     <span>
                       {t.section === 'food' ? 'Kitchen' : 'Bar'} · {t.change} · v{t.revision}
                     </span>
                     <span>Print · {t.print_state}</span>
                   </div>
+                  {!day && !t.work && (
+                    <small>Tracking only · {t.receiving} handles preparation</small>
+                  )}
                   {!day && t.work && (
                     <fieldset disabled={busy || board.isError}>
                       {next[t.stage] && (
@@ -597,7 +636,7 @@ export function Preparation({
                         t.stage === 'issue' ||
                         (pos && t.print_state !== 'pending')) && (
                         <ReasonField
-                          category="order"
+                          category="preparation"
                           maxLength={200}
                           aria-label="Reason"
                           placeholder="Reason for issue, resolution or reprint"

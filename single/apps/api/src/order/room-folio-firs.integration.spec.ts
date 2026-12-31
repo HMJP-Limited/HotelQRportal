@@ -210,6 +210,128 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
         },
       ],
     };
+    const proxy = {
+      ...owner,
+      id: randomUUID(),
+      name: 'Admin QA',
+      email: randomUUID() + '@example.invalid',
+    };
+    await prisma.user.create({
+      data: {
+        id: proxy.id,
+        propertyId,
+        name: proxy.name,
+        email: proxy.email,
+        roleAssignments: { create: { role: 'group_admin', propertyId, scope: 'hotel' } },
+      },
+    });
+    const requestId = randomUUID();
+    await controller.change(propertyId, operator(), {
+      action: 'request',
+      id: requestId,
+      beneficiary: owner.id,
+      purpose: 'Personal meal',
+      occasion: '',
+      guests: 1,
+      expected: 1075000,
+      draft,
+    });
+    const inbox = await controller.list(propertyId, proxy, undefined, undefined, 'inbox');
+    expect(inbox.entries.find((r) => r.id === requestId)?.actions).toEqual(['confirm', 'reassign']);
+    const confirm = {
+      action: 'decide' as const,
+      decision: 'confirm' as const,
+      id: requestId,
+      revision: 1,
+    };
+    for (const actor of [
+      manager,
+      operator(),
+      { ...proxy, roles: [{ propertyId, role: 'group_admin', outletId }] },
+    ])
+      await expect(controller.change(propertyId, actor, confirm)).rejects.toMatchObject({
+        status: 403,
+      });
+    await expect(
+      controller.change(propertyId, proxy, {
+        ...confirm,
+        decision: 'personal',
+        method: 'cash_on_delivery',
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    await controller.change(propertyId, proxy, confirm);
+    await expect(controller.change(propertyId, proxy, confirm)).rejects.toMatchObject({
+      status: 409,
+    });
+    const placed = await prisma.order.findMany({
+      where: { idempotencyKey: 'director:' + requestId },
+    });
+    expect(placed).toMatchObject([{ totalMinor: 1075000, paymentMethod: 'owner_internal' }]);
+    const [row] = await prisma.$queryRaw<
+      { beneficiary: string; state: string; history: unknown[] }[]
+    >`select beneficiary,state,history from owner_orders where id=${requestId}`;
+    expect(row).toMatchObject({
+      beneficiary: owner.id,
+      state: 'approved',
+      history: [
+        { action: 'request', actor: operator().id },
+        { action: 'confirm', actor: proxy.id, onBehalfOf: owner.id, authority: 'group_admin' },
+      ],
+    });
+    const second = randomUUID();
+    await controller.change(propertyId, operator(), {
+      action: 'request',
+      id: second,
+      beneficiary: owner.id,
+      purpose: 'Personal meal',
+      occasion: '',
+      guests: 1,
+      expected: 1075000,
+      draft,
+    });
+    const batch = {
+      action: 'bulkReassign' as const,
+      source: owner.id,
+      beneficiary: proxy.id,
+      reason: 'Correct account',
+      orders: [
+        { id: requestId, revision: 2 },
+        { id: second, revision: 1 },
+      ],
+    };
+    await expect(controller.change(propertyId, operator(), batch)).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(
+      controller.change(propertyId, proxy, { ...batch, source: randomUUID() }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      controller.change(propertyId, proxy, {
+        ...batch,
+        orders: [batch.orders[0]!, { id: second, revision: 2 }],
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    const moved = await controller.change(propertyId, proxy, batch);
+    expect(moved).toMatchObject({ count: 2 });
+    const logs = await prisma.auditLog.findMany({
+      where: { targetId: { in: [requestId, second] }, action: 'owner_order.reassign' },
+    });
+    expect(logs).toHaveLength(2);
+    for (const log of logs)
+      expect(log.after).toMatchObject({
+        from: owner.id,
+        to: proxy.id,
+        batchId: (moved as { id: string }).id,
+      });
+    const refreshed = await controller.list(propertyId, proxy, undefined, undefined, 'inbox');
+    expect(refreshed.entries.find((r) => r.id === second)).toMatchObject({
+      beneficiaryId: proxy.id,
+      state: 'requested',
+      revision: 2,
+    });
+    await expect(controller.change(propertyId, proxy, batch)).rejects.toMatchObject({
+      status: 409,
+    });
     for (const decision of ['confirm', 'personal'] as const) {
       const id = randomUUID();
       await controller.change(propertyId, operator(), {
@@ -314,7 +436,7 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       }),
     ).rejects.toMatchObject({ response: { error: { code: 'TOTAL_CHANGED' } } });
     const placement = { ...draft, requestId: randomUUID(), expectedTotalMinor: 2_250_000 };
-    const result = await orders.assistedOrder(operator(), placement);
+    const result = await confirmedPlacement(placement);
     expect(result).toMatchObject({ totalMinor: 2_250_000, paymentMethod: 'cash_on_delivery' });
     expect(await orders.assistedOrder(operator(), placement)).toEqual(result);
     expect(await prisma.order.findMany({ where: { outletId, roomId } })).toMatchObject([
@@ -322,6 +444,26 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
     ]);
   });
 
+  async function confirmedPlacement(body: import('@hotelqr/contracts').AssistedPlacement) {
+    const actor = operator();
+    try {
+      return await orders.assistedOrder(actor, body);
+    } catch (error) {
+      if (!(error instanceof ConflictException)) throw error;
+      const issue = (error.getResponse() as { error: { code: string; details: { token: string } } })
+        .error;
+      expect(issue.code).toBe('CHECK_REPEAT');
+      const reviewed = { ...body, repeatCheck: issue.details.token };
+      const result = await orders.assistedOrder(actor, reviewed);
+      expect(await orders.assistedOrder(actor, body)).toEqual(result);
+      expect(
+        await prisma.auditLog.count({
+          where: { targetId: result.id, action: 'order.repeat_confirmed' },
+        }),
+      ).toBe(1);
+      return result;
+    }
+  }
   it('adds the same product repeatedly on one unpaid order and on another order', async () => {
     const item = {
       outletMenuItemId,
@@ -332,7 +474,7 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
     };
     const lineIds = new Set<string>();
     for (const count of [2, 1]) {
-      const placed = await orders.assistedOrder(operator(), {
+      const placed = await confirmedPlacement({
         outletId,
         destination: { kind: 'pickup' },
         items: [item],
@@ -395,7 +537,7 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       orders.assistedOrder(operator(), { ...draft, items: [{ ...base, scanSku: 'WRONG' }] }),
     ).rejects.toThrow(/assignment changed/);
     const placement = { ...draft, requestId: randomUUID(), expectedTotalMinor: 2150000 };
-    const placed = await orders.assistedOrder(operator(), placement);
+    const placed = await confirmedPlacement(placement);
     await prisma.$executeRaw`update sku_links set state='retired' where id=${link}`;
     await expect(orders.assistedOrder(operator(), placement)).resolves.toEqual(placed);
     await expect(
@@ -678,6 +820,44 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
   });
 
   it('invalidates room-charge verification immediately after checkout', async () => {
+    await expect(roomCharges.checkout(roomId, staff())).rejects.toMatchObject({ status: 409 });
+    for (const status of ['accepted', 'preparing', 'ready', 'out_for_delivery', 'delivered'])
+      await orders.transitionStatus(blockedOrderId, status, 'staff', staff().id);
+    await expect(roomCharges.checkout(roomId, staff())).rejects.toThrow(/late orders/);
+    await prisma.order.updateMany({
+      where: { roomId, paymentMethod: 'cash_on_delivery', status: 'placed' },
+      data: { status: 'cancelled' },
+    });
+    const meal = await prisma.order.findFirstOrThrow({
+      where: { roomId, paymentMethod: 'cash_on_delivery', status: 'completed' },
+    });
+    await prisma.payment.create({
+      data: {
+        id: randomUUID(),
+        orderId: meal.id,
+        method: 'pos',
+        provider: 'test',
+        amountMinor: meal.totalMinor,
+        status: 'captured',
+        idempotencyKey: randomUUID(),
+      },
+    });
+    await expect(roomCharges.checkout(roomId, staff())).rejects.toThrow(/full stay balance/);
+    const charges = await prisma.pmsPosting.aggregate({
+      where: { order: { roomStayId: stayId }, status: 'posted' },
+      _sum: { amountMinor: true },
+    });
+    await new FolioController(prisma).saveStatement(
+      stayId,
+      { ...staff(), roles: [{ role: 'front_desk', propertyId }] },
+      {
+        accommodation: 5000000,
+        other: 0,
+        paid: 5000000 + (charges._sum.amountMinor ?? 0),
+        revision: 1,
+        currency: 'NGN',
+      },
+    );
     await expect(roomCharges.checkout(roomId, staff())).resolves.toEqual({ checkedOut: true });
     const cart = await createCartItem();
 
@@ -733,7 +913,7 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       total: '3425000',
       serviceCharge: '200000',
     });
-    await orders.assistedOrder(operator(), {
+    await confirmedPlacement({
       ...two,
       requestId: randomUUID(),
       expectedTotalMinor: 3425000,
@@ -851,7 +1031,7 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       payment: { method: 'cash_on_delivery' as const },
     };
     const placement = { ...draft, requestId: randomUUID(), expectedTotalMinor: 1275000 };
-    const sale = await orders.assistedOrder(operator(), placement);
+    const sale = await confirmedPlacement(placement);
     expect(await orders.assistedOrder(operator(), placement)).toEqual(sale);
     const view = async () => (await prepBoard(prisma, propertyId, staff())).tickets;
     expect(await view()).toHaveLength(2);
@@ -907,6 +1087,7 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       await prisma.cart.deleteMany({ where: { outletId } });
       await prisma.consentRecord.deleteMany({ where: { guestSessionId } });
       await prisma.guestSession.deleteMany({ where: { outletId } });
+      await prisma.$executeRaw`delete from hotel_room_work where room=${roomId}`;
       await prisma.roomStay.deleteMany({ where: { roomId } });
       await prisma.outletMenuItem.deleteMany({ where: { outlet: { propertyId } } });
       await prisma.$executeRaw`delete from sku_links where property_id=${propertyId}`;
@@ -915,7 +1096,9 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       await prisma.outlet.deleteMany({ where: { propertyId } });
       await prisma.roleAssignment.deleteMany({ where: { propertyId } });
       await prisma.user.deleteMany({ where: { propertyId } });
-      await prisma.property.deleteMany({ where: { id: propertyId } });
+      // Immutable posting dates retain their test property in the disposable database.
+      await prisma.$executeRaw`delete from properties where id=${propertyId}
+        and not exists (select 1 from lodging_event_dates where property_id=${propertyId})`;
     }
     await prisma.$disconnect();
   });

@@ -26,7 +26,7 @@ export const terminalPolicy = z
   .strict();
 
 type Assignment = { role?: string; propertyId: string; outletId?: string | null };
-// The authenticated hotel owner may manage an approved device without rewriting
+// The authenticated Super Admin may manage an approved device without rewriting
 // their assignment. The terminal policy (station, routes and cash settings) still applies.
 function ownsDevice(roles: Assignment[], p: string) {
   return roles.some((r) => r.propertyId === p && r.role === 'group_admin' && !r.outletId);

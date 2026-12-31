@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { it, expect, afterAll, vi } from 'vitest';
-import { dutyRead, dutyWrite } from './duty-stock.js';
+import { stockOverview, dutyRead, dutyWrite } from './duty-stock.js';
 import { credentials } from '../admin/credentials.js';
 
 const db = new PrismaClient();
@@ -46,6 +46,8 @@ it('limits count and adjustment rights by outlet, duty and shift and preserves d
     },
   });
   const config = { action: 'configure' as const, enabled: true, revision: 0 };
+  expect(await stockOverview(db, p, cashier)).toMatchObject([{ id: o, items: [] }]);
+  await expect(stockOverview(db, p, bar)).rejects.toMatchObject({ status: 403 });
   expect((await dutyRead(db, p, cashier)).outlets).toEqual([]);
   await expect(dutyWrite(db, p, o, supervisor, config)).rejects.toMatchObject({ status: 403 });
   await dutyWrite(db, p, o, manager, config);
@@ -104,7 +106,7 @@ it('limits count and adjustment rights by outlet, duty and shift and preserves d
   );
   expect(await dutyRead(db, p, manager, o)).toMatchObject({ items: [{ onHand: 8 }] });
 });
-it('restricts the vault to active hotel owners, filters secrets and checks revisions', async () => {
+it('restricts the vault to active Super Admins, filters secrets and checks revisions', async () => {
   const { actor, p } = await setup();
   const user = await actor('group_admin');
   await expect(credentials(db, p, await actor('property_admin'))).rejects.toMatchObject({
@@ -175,6 +177,14 @@ it('counts drinks only at the supplying bar and records a single waste movement 
       revision: 0,
       menuScope: 'drinks',
     });
+  const scoped = { ...staff, roles: [{ role: 'cashier', propertyId: p, outletId: o }] };
+  expect(await stockOverview(db, p, scoped)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: o, assigned: true, suppliers: [bar] }),
+      expect.objectContaining({ id: bar, assigned: false }),
+    ]),
+  );
+  await expect(dutyRead(db, p, scoped, bar)).rejects.toMatchObject({ status: 403 });
   expect(await dutyRead(db, p, staff, o)).toMatchObject({
     items: [],
     site: { routes: { drinks: { name: 'Inner Bar', enabled: true } } },
@@ -194,6 +204,10 @@ it('counts drinks only at the supplying bar and records a single waste movement 
     dutyWrite(db, p, bar, manager, { ...add, line: { ...add.line, id: food!.id } }),
   ).rejects.toMatchObject({ status: 409 });
   await dutyWrite(db, p, bar, manager, add);
+  expect((await stockOverview(db, p, scoped)).find((s) => s.id === bar)?.items).toMatchObject([
+    { sku: 'TDH-RED-WATER', onHand: 7, reserved: 0 },
+  ]);
+  await expect(dutyWrite(db, p, bar, scoped, add)).rejects.toMatchObject({ status: 403 });
   const shift = await db.staffShift.create({
     data: {
       propertyId: p,

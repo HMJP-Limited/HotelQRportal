@@ -1,0 +1,57 @@
+.paid-review {
+  margin: auto;
+  padding: 0 22px 22px;
+  border: none;
+  border-radius: 16px;
+  width: min(550px, 95vw);
+  max-height: 85dvh;
+  color: #152b32;
+  background: white;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.paid-review::backdrop {
+  background: #0a253766;
+}
+.paid-review header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: white;
+  padding: 14px 0;
+  position: sticky;
+  top: 0;
+  border-bottom: 1px solid #ccd9df;
+  font-size: 18px;
+}
+.paid-review article,
+.paid-review form {
+  display: grid;
+  gap: 12px;
+  padding-top: 14px;
+  margin-top: 14px;
+  border-top: 1px solid #ccd9df;
+}
+.paid-review :is(input:not([type='checkbox']), textarea, select) {
+  display: block;
+  width: 100%;
+  font: inherit;
+  padding: 10px;
+  border: 1px solid #879eaa;
+  background: white;
+  color: inherit;
+  border-radius: 8px;
+}
+.paid-review [role='alert'] {
+  background: #fff2ee;
+  color: #8f2516;
+  padding: 12px;
+  position: sticky;
+  top: 70px;
+}
+.paid-review button[type='submit'],
+.paid-review form > button {
+  background: #116453;
+  color: white;
+}

@@ -1,5 +1,6 @@
+import { OrderTimes } from '../order-times';
 import { printMerged, type MergedDocument } from './merged-document.js';
-import { Banknote } from 'lucide-react';
+import { Banknote, Merge } from 'lucide-react';
 import { SplitLabel } from './split-label.js';
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -11,6 +12,7 @@ import './bulk-payments.css';
 import '../assisted-orders/bulk-order-actions.css';
 
 type Bill = {
+  placedAt?: string;
   outletId?: string;
   split?: boolean;
   breakfast?: boolean;
@@ -114,6 +116,7 @@ export function BulkPayments({
     totalMinor: total,
     method: shiftId ? 'cash_on_delivery' : chosen[0]?.method || '',
     lines: chosen.map((b) => ({
+      placedAt: b.placedAt,
       number: b.number,
       amountMinor: b.dueMinor,
       outlet: outletName(b),
@@ -233,7 +236,14 @@ export function BulkPayments({
         return;
       }
       setReceipt(result.receipt);
-      setPrinted(!!result.repeated);
+      if (!result.repeated) {
+        const status = await printMerged(result.receipt, false, true).catch(
+          () => 'Payment saved. Check the printer before reprinting. Do not collect again.',
+        );
+        if (status) notes.add(status);
+        if (status?.startsWith('Submitted')) setPrinted(true);
+      }
+      if (result.repeated) setPrinted(true);
       if (result.repeated)
         notes.add('This payment was previously recorded. No further payment was taken.');
     } else
@@ -263,11 +273,11 @@ export function BulkPayments({
       {!breakfast && (
         <button
           type="button"
-          className="ops-button bulk-order-action"
+          className="ops-button bulk-order-action bulk-order-merge"
           disabled={disabled}
           onClick={() => open(true)}
         >
-          Merge &amp; pay
+          <Merge size={16} aria-hidden /> Merge &amp; pay
         </button>
       )}
       {createPortal(
@@ -479,6 +489,7 @@ export function BulkPayments({
                             <strong>
                               {merge && outlets && outletName(b) + ' · '}#{b.number}{' '}
                               <SplitLabel bill={b} />
+                              {b.placedAt && <OrderTimes order={b} />}
                               {b.dailyNumber && (
                                 <>
                                   <br />

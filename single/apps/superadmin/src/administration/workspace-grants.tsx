@@ -98,6 +98,17 @@ function GrantEditor({
   refresh: () => void;
 }) {
   const choices = tasksForPath(path).filter((k) => !a.outletId || !propertyTask(k));
+  const pilot = choices.filter((k) =>
+    [
+      'ops.coordinate',
+      'ops.rooms',
+      'ops.breakfast',
+      'ops.service',
+      'duty.bills',
+      'duty.counts',
+      'handover.manage',
+    ].includes(k),
+  );
   const [tasks, setTasks] = useState(a.tasks);
   const [reason, setReason] = useState('');
   const [mode, setMode] = useState('keep');
@@ -139,6 +150,19 @@ function GrantEditor({
       <legend>
         {a.role.replaceAll('_', ' ')} · {a.outlet || 'Entire property'}
       </legend>
+      {a.role === 'supervisor' && !a.outletId && pilot.length > 0 && (
+        <aside>
+          <strong>Duty lead pilot · {pilot.length} permissions on this page</strong>
+          <p>
+            Review Hotel operations and Shift handover separately. These seven duties apply across
+            the hotel. Set an expiry and record the reason before saving. Review after one duty
+            cycle.
+          </p>
+          <button type="button" onClick={() => setTasks([...new Set([...tasks, ...pilot])])}>
+            Select pilot duties for this page
+          </button>
+        </aside>
+      )}
       {!choices.length && <p>These tasks require a hotel-wide assignment.</p>}
       {choices.map((task) => (
         <label

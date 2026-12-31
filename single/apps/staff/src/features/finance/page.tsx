@@ -94,7 +94,9 @@ export function FinanceOperations({
     [edit, setEdit] = useState<Edit | null>(null),
     [notice, setNotice] = useState(''),
     [noticeTone, setNoticeTone] = useState('success');
-  const roles = currentUser()?.roles ?? [];
+  const roles = (currentUser()?.roles ?? []).map((r) =>
+    r.role === 'director' && !r.outletId ? { ...r, role: 'property_admin' } : r,
+  );
   const workspace = useQuery({
     queryKey: ['finance-workspace', currentUser()?.id],
     queryFn: () => api<{ properties: Property[]; outlets: Outlet[] }>(root + '/workspace'),
@@ -360,10 +362,10 @@ export function FinanceOperations({
         <>
           <button
             className="ops-button"
-            disabled={!online || expenses.isError || item.createdBy === currentUser()?.id}
+            disabled={!online || expenses.isError}
             title={
               item.createdBy === currentUser()?.id
-                ? 'Another administrator must approve your expense'
+                ? 'Same-person approval requires an active authorization'
                 : undefined
             }
             onClick={() => open({ kind: 'decision', item, decision: 'approve' })}
@@ -377,7 +379,7 @@ export function FinanceOperations({
           >
             Reject
           </button>
-          {item.createdBy === currentUser()?.id && <small>Independent approval required</small>}
+          {item.createdBy === currentUser()?.id && <small>Approval policy applies</small>}
         </>
       )}
       {isAdmin && item.status === 'approved' && (

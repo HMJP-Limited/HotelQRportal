@@ -1,0 +1,118 @@
+.origin-panel,
+.ov-kpis,
+.summary-group {
+  min-width: 0;
+  border: 1px solid var(--staff-line, #ccd7e6);
+  border-radius: 14px;
+  background: var(--staff-paper, #fff);
+  overflow: hidden;
+  color: var(--staff-ink, #142744);
+}
+.origin-panel {
+  container-type: inline-size;
+}
+.origin-title,
+.ov-kpis > h3,
+.summary-group > h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 15px;
+  font-weight: 700;
+  padding: 14px 16px;
+  margin: 0;
+}
+.origin-title svg {
+  color: var(--staff-brand, #2757b0);
+}
+.origin-title span {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 650;
+  background: var(--staff-soft, #eef4fa);
+  border-radius: 20px;
+  padding: 4px 10px;
+}
+section.origin-panel table[aria-label] {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  background: transparent;
+}
+section.origin-panel table[aria-label] :is(th, td) {
+  padding: 12px 10px;
+  background: transparent;
+  color: inherit;
+  text-align: right;
+  border: 0;
+  border-top: 1px solid var(--staff-line, #dde4ee);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+section.origin-panel table[aria-label] th:first-child {
+  text-align: left;
+  padding-left: 16px;
+  font-weight: 600;
+}
+section.origin-panel table[aria-label] :is(td, th):last-child {
+  padding-right: 16px;
+}
+section.origin-panel table[aria-label] thead th {
+  font-size: 12px;
+  background: var(--staff-soft, #f4f7fb);
+  font-weight: 650;
+  position: static;
+}
+section.origin-panel table[aria-label] tbody tr:last-child > * {
+  background: color-mix(in srgb, var(--staff-brand, #2358aa) 9%, transparent);
+  font-weight: 750;
+}
+section.origin-panel table[aria-label] td.origin-due {
+  color: #a34800;
+  font-weight: 700;
+}
+[data-pos-mode='dark'] section.origin-panel table[aria-label] td.origin-due {
+  color: #ffc078;
+}
+.origin-panel > small {
+  display: block;
+  padding: 12px;
+}
+@container (max-width:620px) {
+  .origin-panel :is(table, tbody) {
+    display: block;
+  }
+  .origin-panel thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .origin-panel tbody tr {
+    display: grid;
+    grid-template-columns: 1fr 1.5fr;
+    border-top: 1px solid var(--staff-line, #ddd);
+  }
+  section.origin-panel table[aria-label] tbody tr > * {
+    padding: 6px 14px;
+    border: 0;
+  }
+  section.origin-panel table[aria-label] tbody th {
+    grid-column: 1/-1;
+    padding-top: 10px;
+  }
+  section.origin-panel table[aria-label] tbody td:nth-child(even) {
+    text-align: left;
+  }
+  .origin-panel td::before {
+    content: attr(data-title);
+    display: block;
+    font-weight: 500;
+    font-size: 11px;
+    color: var(--staff-muted, #687485);
+  }
+}

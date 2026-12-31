@@ -1,0 +1,355 @@
+.ho {
+  max-width: 1540px;
+  margin: auto;
+  padding: clamp(12px, 2vw, 32px);
+  color: #163044;
+  font-size: 15px;
+  line-height: 1.5;
+  min-width: 0;
+}
+.ho :is(header, .ho-actions, .ho-tools, nav, .ho-links, h1, h2) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.ho header,
+.ho h2 {
+  justify-content: space-between;
+}
+.ho h1 {
+  font-size: clamp(23px, 2vw, 30px);
+  font-weight: 750;
+  margin: 5px 0;
+  letter-spacing: -0.7px;
+}
+.ho h2 {
+  font-size: 18px;
+  font-weight: 700;
+  margin: 0 0 12px;
+}
+.ho h3 {
+  font-weight: 700;
+  font-size: 16px;
+  margin: 16px 0 6px;
+}
+.ho small,
+.ho header span {
+  display: block;
+  color: #526779;
+  font-size: 13px;
+  font-weight: 500;
+}
+.ho header small,
+.ho th {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 11px;
+  font-weight: 750;
+}
+.ho :is(button, input, select, textarea, .ho-links a) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 13px;
+  min-height: 40px;
+  background: white;
+  color: #173c55;
+  border: 1px solid #cbd9e1;
+  font: inherit;
+  border-radius: 9px;
+  max-width: 100%;
+}
+.ho button,
+.ho summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.ho button:hover {
+  border-color: #16856d;
+}
+.ho button:is(.primary, [aria-pressed='true']) {
+  background: #125947;
+  color: white;
+  border-color: #125947;
+}
+.ho nav {
+  margin: 20px 0 12px;
+  background: #e7edf2;
+  padding: 5px;
+  border-radius: 12px;
+}
+.ho nav button {
+  border-color: transparent;
+  background: transparent;
+}
+.ho .ho-tools input {
+  flex: 1;
+  min-width: 170px;
+}
+.ho .ho-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+.ho .ho-cards button {
+  align-items: flex-start;
+  flex-direction: column;
+  padding: 17px;
+  color: #23495a;
+  font-size: 14px;
+}
+.ho .ho-cards button:first-child {
+  background: #143449;
+  color: #fff;
+}
+.ho .ho-cards strong {
+  font-size: clamp(19px, 1.6vw, 25px);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.ho section,
+.ho article,
+.ho form {
+  border-radius: 14px;
+  background: white;
+  border: 1px solid #d5e0e6;
+  margin: 16px 0;
+  padding: 18px;
+  overflow-wrap: anywhere;
+}
+.ho article {
+  border-left: 4px solid #1a7869;
+}
+.ho p,
+.ho details {
+  margin: 9px 0;
+}
+.ho .ho-scroll {
+  overflow: auto;
+  max-height: 58vh;
+  margin: 10px 0;
+  border-radius: 9px;
+}
+.ho table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 14px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.ho :is(td, th) {
+  padding: 11px;
+  border-bottom: 1px solid #dfe7eb;
+  vertical-align: top;
+  min-width: 90px;
+}
+.ho th {
+  position: sticky;
+  top: 0;
+  background: #eef5f5;
+}
+.ho .urgent,
+.ho [role='alert'] {
+  color: #a2341b;
+}
+.ho .ho-back {
+  display: grid;
+  place-items: center;
+  background: #061c30aa;
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  padding: 12px;
+}
+.ho form {
+  width: min(480px, 100%);
+  max-height: 88vh;
+  overflow: auto;
+  display: grid;
+  gap: 14px;
+}
+.ho form label {
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+@media print {
+  body:has(.ho) *:not(:has(.ho), .ho, .ho *) {
+    display: none !important;
+  }
+  body:has(.ho),
+  body:has(.ho) *:has(.ho),
+  .ho,
+  .ho .ho-scroll {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .ho :is(nav, button, .ho-tools, .ho-actions, .ho-links, .ho-back) {
+    display: none !important;
+  }
+  .ho .ho-cards button {
+    display: flex !important;
+    padding: 5px;
+  }
+  .ho .ho-cards {
+    grid-template-columns: repeat(5, 1fr);
+  }
+  .ho .ho-cards strong {
+    font-size: 14px;
+  }
+  .ho section {
+    padding: 6px;
+  }
+  .ho tr,
+  .ho article {
+    break-inside: avoid;
+  }
+  .ho :is(td, th) {
+    padding: 4px;
+    min-width: 0;
+    font-size: 11px;
+  }
+  .ho .ho-scroll th {
+    position: static;
+  }
+}
+.ho-print-brief {
+  display: none;
+}
+@media print {
+  .ho .ho-signals {
+    display: none;
+  }
+  .ho .ho-print-brief {
+    display: block;
+    border-top: 1px solid;
+    margin-top: 10px;
+  }
+  .ho section:has(.ho-print-brief) {
+    line-height: 1.25;
+    font-size: 12px;
+  }
+  .ho section:has(.ho-print-brief) p {
+    margin: 8px 0;
+  }
+}
+
+.duty .duty-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 24px;
+  border-radius: 14px;
+  background: #142947;
+  color: white;
+}
+.duty .duty-top :is(h2, small, span) {
+  color: white;
+  margin: 3px 0;
+}
+.duty .duty-top a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid #ffffff55;
+  color: white;
+  padding: 9px;
+  border-radius: 8px;
+}
+.duty-score {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+.duty-score > div,
+.duty-grid {
+  border: 1px solid #d4dfef;
+  background: white;
+  border-radius: 12px;
+  padding: 15px;
+}
+.duty strong,
+.duty small {
+  display: block;
+}
+.duty-score strong {
+  font-size: 22px;
+}
+.duty-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 14px 0;
+}
+.duty-filter select {
+  max-width: 100%;
+  margin-left: auto;
+}
+.duty-filter button b {
+  opacity: 0.85;
+  margin-left: 4px;
+}
+.duty-grid {
+  overflow: auto;
+  padding: 0;
+  max-height: 65vh;
+}
+.duty-grid table {
+  width: 100%;
+  min-width: 755px;
+  text-align: left;
+}
+.duty-grid th {
+  position: sticky;
+  top: 0;
+  background: #edf3fb;
+  z-index: 1;
+}
+.duty-grid td {
+  vertical-align: middle;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 360px;
+}
+.duty-grid td span {
+  display: inline-block;
+  background: #e3f6ee;
+  color: #115d47;
+  border-radius: 6px;
+  padding: 5px 9px;
+  font-weight: 600;
+}
+.duty-grid td span.due {
+  background: #fff0d8;
+  color: #893900;
+}
+.duty-grid button {
+  margin: 4px;
+}
+.duty p {
+  padding: 12px;
+  font-size: 13px;
+}
+@media print {
+  .duty-grid {
+    overflow: visible;
+    max-height: none;
+  }
+  .duty-filter,
+  .duty-top a {
+    display: none;
+  }
+}

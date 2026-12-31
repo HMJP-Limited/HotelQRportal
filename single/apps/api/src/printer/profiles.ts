@@ -1,3 +1,4 @@
+import { OutletRulesSchema } from '@hotelqr/contracts';
 import sharp from 'sharp';
 import {
   PrintStyleSchema,
@@ -19,7 +20,11 @@ export function profile(rows: Awaited<ReturnType<typeof profiles>>, kind: PrintK
   const row = rows.find((r) => r.kind === kind);
   return row ? PrintStyleSchema.parse(row.settings) : standardStyle(kind);
 }
-export async function summaryBranding(db: PrismaClient, propertyId: string) {
+export async function summaryBranding(
+  db: Pick<PrismaClient, '$queryRaw' | 'brandAsset'>,
+  propertyId: string,
+  kind: 'summary' | 'count' = 'summary',
+) {
   // Keep artwork out of immutable accounting snapshots and MCP totals.
   const asset = await db.brandAsset.findFirst({
     where: { propertyId: propertyId, kind: 'logo', sizeBytes: { lte: 2_000_000 } },
@@ -38,7 +43,7 @@ export async function summaryBranding(db: PrismaClient, propertyId: string) {
       // Still issue a named statement when an uploaded logo cannot be decoded.
     }
   }
-  const style = profile(await profiles(db, propertyId), 'summary');
+  const style = profile(await profiles(db, propertyId), kind);
   return {
     style,
     ...(style.paper ? { paper: style.paper } : {}),
@@ -77,4 +82,10 @@ export async function recordDocument(
         after: { reprint },
       },
     });
+}
+
+export function outletRules(rows: Awaited<ReturnType<typeof profiles>>, outletId: string) {
+  return OutletRulesSchema.parse(
+    rows.find((row) => row.kind === 'rules:' + outletId)?.settings ?? [],
+  );
 }

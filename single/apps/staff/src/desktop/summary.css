@@ -240,7 +240,7 @@ html[data-pos] .staff-shell .assisted-cashier-workspace .cashier-manual ul {
 }
 .daily-summary .ops-button.is-primary {
   background: var(--staff-brand);
-  color: var(--staff-on-brand);
+  color: var(--staff-on-brand, #fff);
 }
 .daily-summary .summary-preview {
   display: flex;
@@ -315,7 +315,7 @@ html[data-pos] .staff-shell .assisted-cashier-workspace .cashier-manual ul {
   padding: 6px 12px;
 }
 .daily-summary .report-view button[aria-pressed='true'] {
-  color: var(--staff-on-brand);
+  color: var(--staff-on-brand, #fff);
   background: var(--staff-brand);
 }
 .daily-summary .report-view label {
@@ -376,7 +376,7 @@ html[data-pos] .staff-shell .assisted-cashier-workspace .cashier-manual ul {
 }
 .daily-summary footer {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr)) repeat(2, minmax(60px, 0.67fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr)) repeat(2, minmax(60px, 0.67fr));
   gap: 7px;
   padding: 10px 14px;
 }
@@ -418,6 +418,9 @@ html[data-pos] .staff-shell .assisted-cashier-workspace .cashier-manual ul {
 .daily-summary [data-action='items'] {
   --action: #825122;
 }
+.daily-summary [data-action='unsold'] {
+  --action: #17625d;
+}
 .daily-summary [data-action='pending'] {
   --action: #944505;
 }
@@ -441,4 +444,95 @@ html[data-pos] .staff-shell .assisted-cashier-workspace .cashier-manual ul {
   .daily-summary .report-view label {
     margin-left: 0;
   }
+}
+
+.summary-groups {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  align-items: start;
+}
+.daily-summary .summary-group h3 {
+  background: var(--staff-soft, #eff4f9);
+  padding: 12px 14px;
+  font-size: 14px;
+}
+.daily-summary .summary-group dl {
+  display: block;
+  margin: 0;
+}
+.daily-summary .summary-group dl div:nth-child(n) {
+  display: flex;
+  gap: 6px 12px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  border: 0;
+  border-top: 1px solid var(--staff-line, #dee5ed);
+  border-radius: 0;
+  background: transparent;
+  padding: 9px 14px;
+}
+.daily-summary .summary-group dl div[data-total='true'] {
+  font-weight: 750;
+  color: var(--staff-brand);
+}
+.daily-summary .summary-group dl dt,
+.daily-summary .summary-group dl dd {
+  font-size: 14px;
+  margin: 0;
+}
+.daily-summary .summary-group dl dd {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+.daily-summary .summary-group dl div.summary-box-total {
+  border: 2px solid var(--staff-brand, #174936);
+  background: var(--staff-soft, #eef4fa);
+  color: var(--staff-ink, #142744);
+  padding: 11px 12px;
+}
+.daily-summary .summary-group dl .summary-box-total :is(dt,dd) {
+  font-size: 16px;
+  font-weight: 800;
+}
+.staff-route-content[data-workspace] main.daily-summary.summary-page {
+  border: none;
+  border-radius: 0;
+  padding: clamp(5px, 1vw, 14px);
+  box-shadow: none;
+}
+.daily-summary.summary-page
+  :is(.origin-panel, .summary-group, .ops-button, input, select, .report-view button) {
+  border-radius: 6px;
+}
+.daily-summary.summary-page :is(fieldset, footer) {
+  border: 1px solid var(--staff-line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--staff-paper) 78%, var(--staff-soft));
+  padding: 10px;
+  min-width: 0;
+}
+.daily-summary.summary-page footer {
+  box-shadow: 0 -4px 14px #14274408;
+}
+.daily-summary.summary-page .report-view {
+  background: var(--staff-paper);
+  padding-inline: 8px;
+  gap: 6px;
+}
+.daily-summary.summary-page .daily-scroll {
+  padding-inline: 10px;
+}
+.daily-summary .pending-total {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: #fff2da;
+  color: #824100;
 }

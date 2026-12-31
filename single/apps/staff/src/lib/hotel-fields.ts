@@ -14,6 +14,8 @@ type Row = {
   other: string;
 };
 type State = {
+  caseOwners?: { id: string; name: string }[];
+  reporting?: { view: boolean; download: boolean; register: boolean; notice: boolean };
   expenses: {
     id: string;
     status: string;
@@ -55,7 +57,7 @@ type State = {
   outlets: { id: string; nameI18n: Data }[];
   devices?: { id: string; name: string; version: string | null; action: string }[];
   rooms: { id: string; number: string; occupied: boolean }[];
-  work: { room: string; worker: string; state: string; version: number }[];
+  work: import('./turnover.js').Job[];
   folios?: {
     id: string;
     number: string;
@@ -72,6 +74,27 @@ type State = {
     pos: number;
     advances: number;
     receivable: number;
+    audit?: {
+      issues: string[];
+      missing: string[];
+      tax: number;
+      company: number;
+      balance: number;
+      applied: number;
+      charges: number;
+      pending: {
+        id: string;
+        reference: string;
+        method: string;
+        total: string;
+        eligible: boolean;
+        carried: boolean;
+        due: string | null;
+        overdue: boolean;
+      }[];
+    };
+    signature?: { ticket: string; at: string; digest: string };
+    adjustments?: { source: string; day: string; amount: number }[];
     key: string;
     open: { reference: string }[];
     signed: boolean;
@@ -85,6 +108,15 @@ type State = {
     departure: string;
     state: string;
     nightly: number;
+    price?: NightPrice;
+    total?: number;
+    revision?: number;
+    source?: string;
+    partySize?: number | null;
+    termsRef?: string | null;
+    contactRef?: string | null;
+    responsible?: string | null;
+    financePending?: boolean;
     expires: string;
     deposit: string;
   }[];
@@ -105,7 +137,28 @@ type State = {
     overdue: boolean;
     last: string;
   } | null;
+
   finance: null | {
+    management?: {
+      prepayments?: Data[];
+      payroll?: Data[];
+      comparison?: Data[];
+      movements?: Data[];
+      dispatch?: Data[];
+      cashflow?: Data[];
+      aging?: Data[];
+      counterparties?: Data[];
+      controls?: Data[];
+      activity?: Data[];
+      fiscal?: Data[];
+      bills: Data[];
+      rollForward?: Data[];
+      closingChecks?: Data[];
+      priorComparison?: Data[];
+      recipeCoverage?: Data[];
+      profit: Data[];
+      plan: Data[];
+    };
     checks: { missing: number; unposted: number; currency: number };
     ready: boolean;
     days: { day: string; clear: boolean; signed: boolean; outlets: Row[] }[];
@@ -151,6 +204,10 @@ const labels: Data = {
   arrival: 'Clock in',
   departure: 'Clock out',
   reference: 'Reference',
+  contactRef: 'Private contact record ID',
+  termsRef: 'Booking terms version',
+  consentRef: 'Guest agreement record ID',
+  agreedTotal: 'Agreed accommodation total',
   evidence: 'Evidence reference',
   digest: 'Restored fingerprint',
   ledger: 'Ledger account',
@@ -166,6 +223,10 @@ function options(d: State) {
   const users: List = d.staff.map((s) => [s.id, s.name]);
   const opts: Record<string, List> = {
     ...Object.fromEntries(Object.entries(d.choices).map(([k, v]) => [k, v.map((x) => [x, x])])),
+    caseOwner: (d.caseOwners ?? []).map((s) => [s.id, s.name + ' · ' + s.id.slice(-6)]),
+    caseCode: d.controls
+      .filter((r) => r.kind === 'CloseIssue' && r.data.state === 'Open')
+      .map((r) => [r.code, r.data.reference + ' · ' + r.data.owner]),
     employee: users,
     supervisor: users,
     officer: users,
@@ -215,9 +276,78 @@ function options(d: State) {
         x.event,
         x.reference + ' · ' + x.debit + ' → ' + x.credit + ' · ' + Number(x.amount) / 100,
       ]),
+    invoice: d.controls
+      .filter((x) => x.kind === 'TradeBill')
+      .map((x) => [x.code, x.code + ' · ' + x.data.party]),
     ledger: (d.finance?.names || []).map((x) => [x.account, x.account]),
   };
   return Object.fromEntries(Object.entries(opts).map(([k, v]) => [k, new Map(v)]));
 }
 
 export { type Data, type State, options, label, words, tender };
+
+// Carry the revision that was selected, even if background refresh changes the list.
+export function bookingOptions(d: Pick<State, 'bookings' | 'today' | 'rooms'>, op: string) {
+  const states: Record<string, string[]> = {
+    PrepareRoom: ['Confirmed'],
+    Arrival: ['Confirmed'],
+    Departure: ['In house'],
+    Deposit: ['In house', 'Confirmed'],
+    Confirm: ['Held'],
+    Cancel: ['Enquiry', 'Held', 'Confirmed'],
+    Convert: ['Enquiry'],
+    Amend: ['Enquiry', 'Held', 'Confirmed'],
+    NoShow: ['Confirmed'],
+  };
+  return d.bookings
+    .filter(
+      (b) =>
+        states[op]?.includes(b.state) &&
+        (op !== 'NoShow' || b.arrival < d.today) &&
+        (op !== 'Arrival' || b.arrival === d.today),
+    )
+    .map((b) => ({
+      id: b.revision && !['Deposit', 'Departure'].includes(op) ? b.id + '@' + b.revision : b.id,
+      name: [
+        b.reference,
+        d.rooms.find((r) => r.id === b.room)?.number,
+        b.arrival,
+        b.state,
+        b.financePending ? 'Finance review' : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    }));
+}
+export function bookingFields(data: Data): Data {
+  if (data.room?.includes('@') && Object.hasOwn(data, 'version')) {
+    const [room = '', version = ''] = data.room.split('@');
+    return { ...data, room, version };
+  }
+  if (!data.booking?.includes('@')) return data;
+  const separator = data.booking.lastIndexOf('@');
+  const booking = data.booking.slice(0, separator),
+    bookingRevision = data.booking.slice(separator + 1);
+  return { ...data, booking, bookingRevision };
+}
+
+export type NightPrice = {
+  revision: number;
+  total: number;
+  inclusive: boolean;
+  taxBps: number;
+  requiresApproval: boolean;
+  approval?: string;
+  lines: {
+    date: string;
+    terms: string;
+    category: string;
+    name: string;
+    base: number;
+    supplement: number;
+    discount: number;
+    tax: number;
+    fee: number;
+    total: number;
+  }[];
+};

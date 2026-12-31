@@ -1,3 +1,5 @@
+import { authority, configured } from '../auth/business-policy.js';
+import { supplyRows } from '../foundation/registration-gate.js';
 import { planStock, type Demand } from './stock-planning.js';
 import { builtins } from '../foundation/accounts.js';
 import { periodGuard } from '../foundation/finance.js';
@@ -178,6 +180,7 @@ const actions: Record<string, string[]> = {
   Resolve: ['note'],
   Deliver: ['qty', 'lot', 'expires', 'cost', 'note'],
   Invoice: ['invoice', 'total', 'due', 'expense'],
+  PostAdjustment: ['note'],
   Post: ['note'],
   Counted: ['count'],
   Recount: ['count'],
@@ -209,6 +212,7 @@ const commandNames: Record<string, string> = {
   RefundDeposit: 'Return containers',
   Issue: 'Department or minibar issue',
   Deposit: 'Returnable packaging',
+  PostAdjustment: 'Post approved stock correction',
   Post: 'Send to Finance',
   Deliver: 'Receive goods',
   ReturnCredit: 'Record credit',
@@ -582,9 +586,31 @@ async function context(tx: Tx, p: string, user: StaffUserData, grant: boolean) {
       Choice[]
     >`select s.id,concat('Room ',r.number,' · ',s."folioRef") name from room_stays s join rooms r on r.id=s."roomId" where r."propertyId"=${p} and s."folioGroupId" is null and s.source='local_ledger' order by s."checkedInAt" desc`;
   }
+  const correction = (key: 'request' | 'review' | 'post', loc?: string | null) =>
+    !blindOnly &&
+    stock &&
+    (admin ||
+      !!user.grants?.some(
+        (g) =>
+          g.propertyId === p &&
+          (!loc || !g.outletId || g.outletId === loc) &&
+          g.tasks.some((t) => t === 'correction.' + key),
+      ));
+  const roomRight = (key: string, loc?: string | null) =>
+    !blindOnly &&
+    stock &&
+    (admin ||
+      !!user.grants?.some(
+        (g) =>
+          g.propertyId === p &&
+          (!loc || !g.outletId || g.outletId === loc) &&
+          g.tasks.some((t) => t === 'roomstock.' + key),
+      ));
   const forms = Object.keys(requestForms).filter(
     (k) =>
       admin ||
+      (supplyActions.includes(k) && roomRight(k === 'VoidMinibar' ? 'void' : 'issue')) ||
+      (k === 'Adjustment' && correction('request')) ||
       (stock &&
         ['Count', 'Transfer', 'Shipment', 'Loss', 'Pour', 'Incident', 'Handover'].includes(k)) ||
       (accounts &&
@@ -619,6 +645,16 @@ async function context(tx: Tx, p: string, user: StaffUserData, grant: boolean) {
       (procurement && k === 'Order'),
   );
   return {
+    roomRight,
+    correction,
+    configured: await configured(tx, p, ['Stores', 'Purchasing']),
+    delegatedApproval: !!authority(user, p),
+    executive:
+      !user.lockedStation &&
+      !user.mcpGrantId &&
+      !!user.familyId &&
+      !!user.mfaAt &&
+      (global('group_admin') || (global('director') && global('property_admin'))),
     staffId: user.id,
     admin,
     duties,
@@ -681,6 +717,10 @@ const controls: Record<string, string[]> = {
   Asset: ['source', 'name', 'tag', 'room', 'due', 'note'],
   ServiceAsset: ['source', 'asset', 'room', 'due', 'note'],
   Par: ['item', 'source', 'room', 'target', 'note'],
+  RoomIssue: ['source', 'item', 'qty', 'room', 'note'],
+  RoomReturn: ['source', 'originalStock', 'qty', 'note'],
+  RoomDamage: ['source', 'originalStock', 'qty', 'note'],
+  VoidMinibar: ['source', 'originalStock', 'note'],
   GuestCharge: ['source', 'stay', 'lines', 'total', 'credit', 'note'],
   Minibar: ['source', 'room', 'lines', 'note'],
   Limit: ['source', 'limit', 'note'],
@@ -688,6 +728,7 @@ const controls: Record<string, string[]> = {
 };
 Object.assign(fields, {
   zone: 'Zone or aisle',
+  originalStock: 'Original ST number (for example ST-123)',
   sequence: 'Pick order',
   cadence: 'Repeat',
   task: 'Work type',
@@ -732,6 +773,10 @@ Object.assign(commandNames, {
   Asset: 'Register equipment',
   ServiceAsset: 'Record service and custody',
   Par: 'Set room amenity standard',
+  RoomIssue: 'Issue non-sale supplies to a room',
+  RoomReturn: 'Return unused room supplies',
+  RoomDamage: 'Record damage to issued room supplies',
+  VoidMinibar: 'Void an uncollected minibar charge and restock',
   GuestCharge: 'Post minibar stock and charge room',
   Minibar: 'Record minibar consumption',
   Limit: 'Set location PO limit',
@@ -780,6 +825,8 @@ function controlAccess(c: Context, d: Doc, who: string): string[] | undefined {
   if (d.kind === 'Order' && d.state === 'Part received' && c.admin && !owner)
     return [...(permissions(c, d, who) || []), 'ShortClose'];
   if (!Object.hasOwn(controls, d.kind)) return;
+  if (supplyActions.includes(d.kind) && d.state === 'Requested')
+    return owner ? ['Cancel'] : c.roomRight('review', d.source) ? ['Approve', 'Reject'] : [];
   if (d.kind === 'Roster') {
     if (d.state === 'On shift') return owner ? ['EndRoster'] : c.admin ? ['Cancel'] : [];
     if (d.state === 'Review roster')
@@ -830,11 +877,198 @@ async function stockSnapshot(tx: Tx, p: string, loc: string) {
   check(lines.length, 'No opening balances here');
   return lines;
 }
+const supplyActions = ['RoomIssue', 'RoomReturn', 'RoomDamage', 'VoidMinibar'];
+async function mappings(tx: Tx, p: string) {
+  const [row] = await tx.$queryRaw<
+    { text: string }[]
+  >`select (data->>'json')::jsonb->>'mappings' as text from hotel_controls where property_id=${p} and kind='GuestPolicy' and code='supplies'`;
+  return supplyRows(row?.text || '');
+}
+async function minibarMapping(tx: Tx, p: string, d: Doc) {
+  const rows = await mappings(tx, p);
+  if (!rows.length) {
+    check(!d.data.centre, 'Review changed minibar mappings');
+    return;
+  }
+  const centres = lineList(d)
+    .map((l) => {
+      const match = rows.find((x) => x[0] === l.sku && x[1] === d.source && x[2] === 'Minibar');
+      check(match, 'Choose approved minibar stock only');
+      return match[3];
+    })
+    .join(', ');
+  check(!d.data.centre || d.data.centre === centres, 'Review changed minibar mappings');
+  d.data.centre = centres;
+}
+// Restore the original journal price and the exact batches consumed by this movement.
+async function restoreIssue(
+  tx: Tx,
+  p: string,
+  user: string,
+  loc: string,
+  item: string,
+  key: string,
+  qty: number,
+  prior: number,
+  d: Doc,
+) {
+  const [m] = await tx.$queryRaw<
+    { id: string; price: string }[]
+  >`select m.id,j.unit::text price from stock_movements m join store_journal j on j.movement=m.id where m."propertyId"=${p} and m."eventKey"=${key} and m.kind='department_issue' and j.location=${loc} and j.item=${item} and -m.quantity>=${qty + prior}`;
+  check(m, 'Missing original stock issue');
+  await tx.$queryRaw`select set_config('hotelqr.unit_price',${m.price},true)`;
+  await movement(
+    tx,
+    p,
+    user,
+    item,
+    loc,
+    qty,
+    'department_issue',
+    'restore/' + d.id + '/' + m.id,
+    d.ref + ' · ' + d.data.originalStock,
+  );
+  await tx.$queryRaw`select set_config('hotelqr.unit_price','',true)`;
+  const lots = await tx.$queryRaw<
+    { id: string; n: number }[]
+  >`select l.id,a.quantity n from sku_lot_moves a join sku_lots l on l.id=a.batch where a.movement=${m.id} order by l.expires nulls last,l.created,l.id for update of l`;
+  for (const lot of lots) {
+    const n = Math.min(qty, Math.max(0, lot.n - prior));
+    prior = Math.max(0, prior - lot.n);
+    if (n) await tx.$executeRaw`update sku_lots set remaining=remaining+${n} where id=${lot.id}`;
+    qty -= n;
+  }
+}
+async function supply(tx: Tx, p: string, c: Context, d: Doc, user?: string) {
+  const v = d.data,
+    loc = d.source!,
+    k = d.kind;
+  if (k === 'RoomIssue') {
+    const i = c.products.find((x) => x.id === d.item);
+    const match = (await mappings(tx, p)).find(
+      (x) => x[0] === i?.sku && x[1] === loc && x[2] !== 'Minibar',
+    );
+    check(
+      i?.stockTracked &&
+        match &&
+        (await tx.room.findFirst({ where: { propertyId: p, number: v.room } })),
+      'Choose a hotel room and mapped non-sale stock',
+    );
+    check(
+      !user || (v.centre === match[3] && v.category === match[2] && v.unit === i.stockUnit),
+      'Review changed supply mapping',
+    );
+    v.category = match[2];
+    v.centre = match[3];
+    v.unit = i.stockUnit;
+    if (!user) return;
+    await movement(
+      tx,
+      p,
+      user,
+      i.id,
+      loc,
+      -units(v.qty),
+      'department_issue',
+      'room/' + d.id,
+      d.ref + ' · ' + v.room + ' · ' + v.centre,
+    );
+    const [entry] = await tx.$queryRaw<
+      { price: string }[]
+    >`select j.unit::text price from store_journal j join stock_movements m on m.id=j.movement where m."eventKey"=${'room/' + d.id}`;
+    check(+entry?.price > 0, 'Confirm stock cost before issue');
+    v.unitMinor = entry.price;
+  } else {
+    const voiding = k === 'VoidMinibar';
+    const [orig] = await tx.$queryRaw<
+      Doc[]
+    >`select * from store_documents where property_id=${p} and source=${loc} and kind=${voiding ? 'GuestCharge' : 'RoomIssue'} and state='Closed' and 'ST-'||number=upper(${v.originalStock}) for update`;
+    check(orig, 'Check original approved ST reference and location');
+    const o = orig.data;
+    v.originalStock = v.originalStock.toUpperCase();
+    v.originalId = orig.id;
+    v.room = o.room;
+    v.centre = o.centre || 'Minibar';
+    const [past] = await tx.$queryRaw<
+      { n: number }[]
+    >`select coalesce(sum(coalesce((data->>'qty')::int,1)),0)::int n from store_documents where property_id=${p} and state='Closed' and data->>'originalId'=${orig.id} and kind in ('VoidMinibar','RoomReturn','RoomDamage')`;
+    if (voiding) {
+      check(!past.n && o.stockKey, 'Already reversed or no linked stock movement');
+      await tx.$queryRaw`select id from room_stays where id in (${o.stay},${o.folio}) order by id for update`;
+      const stay = await tx.roomStay.findFirst({
+        where: {
+          id: o.stay,
+          checkedOutAt: null,
+          canCharge: true,
+          source: 'local_ledger',
+          room: { propertyId: p, number: o.room },
+        },
+      });
+      check(stay && (stay.folioGroupId || stay.id) === o.folio, 'Stay changed');
+      const root = await tx.roomStay.findFirstOrThrow({
+        where: { id: o.folio, room: { propertyId: p } },
+      });
+      const old = stayStatement.parse(root.stayCharges),
+        amount = money(o.total);
+      check(
+        old.revision === +o.statementRevision + 1 &&
+          old.other >= amount &&
+          old.currency === c.property.baseCurrency &&
+          old.paid <= old.accommodation + old.other - amount,
+        'Review changed or settled room bill',
+      );
+      v.total = o.total;
+      v.receipt = o.receipt;
+      v.lines = o.lines;
+      if (!user) return;
+      for (const l of lineList(orig))
+        await restoreIssue(tx, p, user, loc, l.item, o.stockKey + l.item, l.qty, 0, d);
+      const after = stayStatement.parse({
+        ...old,
+        other: old.other - amount,
+        revision: old.revision + 1,
+      });
+      await tx.roomStay.update({ where: { id: o.folio }, data: { stayCharges: after } });
+      await tx.auditLog.create({
+        data: {
+          propertyId: p,
+          actorId: user,
+          actorType: 'staff',
+          targetType: 'room_stay',
+          targetId: o.folio,
+          action: 'store.minibar.void',
+          after: { document: d.id, original: orig.id, amount, revision: after.revision },
+        },
+      });
+      return;
+    }
+    check(units(v.qty) + past.n <= +o.qty, 'Exceeds outstanding issued quantity');
+    d.item = orig.item;
+    v.category = o.category;
+    v.unitMinor = o.unitMinor;
+    if (!user) return;
+    // Damage is already out of stock. Only unused returns go back on the shelf.
+    if (k === 'RoomReturn')
+      await restoreIssue(tx, p, user, loc, orig.item!, 'room/' + orig.id, +v.qty, past.n, d);
+  }
+  v.costImpact =
+    c.property.baseCurrency +
+    ' ' +
+    (
+      ((k === 'RoomDamage' ? 0 : k === 'RoomReturn' ? -1 : 1) * +v.qty * +v.unitMinor) /
+      100
+    ).toFixed(2);
+}
+
 async function requestControl(tx: Tx, p: string, c: Context, d: Doc) {
   const v = d.data,
     loc = d.source!,
     k = d.kind;
   d.state = 'Requested';
+  if (supplyActions.includes(k)) {
+    if (!c.roomRight(k === 'VoidMinibar' ? 'void' : 'issue', loc)) throw new ForbiddenException();
+    await supply(tx, p, c, d);
+  }
   if (Object.hasOwn(workflows27, k)) await controls27(tx, p, c, d);
   if (Object.hasOwn(workflows26, k)) await request26(tx, p, c, d);
   if (Object.hasOwn(workflows25, k)) await prepare25(tx, p, c, d);
@@ -974,9 +1208,9 @@ async function requestControl(tx: Tx, p: string, c: Context, d: Doc) {
     }
     v.lineItems = JSON.stringify(lines);
     v.lines = readable(lines, c);
+    if (k === 'Minibar' || k === 'GuestCharge') await minibarMapping(tx, p, d);
   }
 }
-
 async function postControl(tx: Tx, p: string, c: Context, d: Doc, user: string, b: Command) {
   const v = d.data,
     k = d.kind,
@@ -992,6 +1226,11 @@ async function postControl(tx: Tx, p: string, c: Context, d: Doc, user: string, 
   }
   d.state = 'Closed';
   v.approver = user;
+  if (supplyActions.includes(k)) return supply(tx, p, c, d, user);
+  if ((k === 'Minibar' || k === 'GuestCharge') && a === 'Approve') {
+    await minibarMapping(tx, p, d);
+    v.stockKey = 'stock-doc:' + b.request;
+  }
   if (Object.hasOwn(workflows27, k)) await controls27(tx, p, c, d, b);
   if (a === 'RequestRecount') {
     const bal = await shiftBalance(tx, p, d);
@@ -4197,7 +4436,45 @@ function highValue(c: Context, loc: string, item: string, delta: number) {
   const cost = c.products.find((i) => i.id === item)?.costPriceMinor;
   return limit > 0 && delta !== 0 && (cost == null || Math.abs(delta) * cost >= limit * 100);
 }
-function allowed(c: Context, d: Doc, who: string) {
+function allowed(c: Context, d: Doc, who: string, write = false) {
+  if ((c.executive || c.delegatedApproval || (!write && c.configured)) && c.admin) {
+    if (d.kind === 'Adjustment' && d.state === 'Approved') return ['PostAdjustment'];
+    if (d.kind === 'Stocktake' && d.state === 'Review') return ['Complete', 'Reopen', 'Cancel'];
+    if (
+      [
+        'Count',
+        'Loss',
+        'Transfer',
+        'Purchase',
+        'Adjustment',
+        'Order',
+        'Shipment',
+        'Issue',
+        'Receipt',
+      ].includes(d.kind) &&
+      d.state === 'Requested'
+    )
+      return ['Approve', 'Reject', ...(d.author === who ? ['Cancel'] : [])];
+    if (['Count', 'Loss', 'Transfer'].includes(d.kind) && d.state === 'Review')
+      return ['Approve', 'Reject'];
+    if (['Order', 'Purchase'].includes(d.kind) && d.state === 'Matched') return ['Post'];
+  }
+  if (d.kind === 'Adjustment') {
+    if (d.state === 'Requested')
+      return d.author === who
+        ? ['Cancel']
+        : c.correction('review', d.source)
+          ? ['Approve', 'Reject']
+          : [];
+    if (
+      d.state === 'Approved' &&
+      who !== d.author &&
+      who !== d.data.approver &&
+      c.correction('post', d.source)
+    )
+      return ['PostAdjustment'];
+    return [];
+  }
   if (!c.stock && !c.accounts) return [];
   return (
     access27(c, d, who) ??
@@ -4240,6 +4517,12 @@ function visible(c: Context, d: Doc) {
   return (
     c.admin ||
     c.accounts ||
+    (supplyActions.includes(d.kind) &&
+      !!d.source &&
+      (!c.scope || c.scope.has(d.source)) &&
+      (c.roomRight('review', d.source) ||
+        (d.author === c.staffId &&
+          c.roomRight(d.kind === 'VoidMinibar' ? 'void' : 'issue', d.source)))) ||
     (c.stock &&
       ['CountZone', 'CaseFile'].includes(d.kind) &&
       d.data.member === c.staffId &&
@@ -4267,7 +4550,7 @@ function visible(c: Context, d: Doc) {
     (d.kind === 'Order' &&
       canAt(c, d.source, 'Custodian', 'Procurement', 'Store manager') &&
       lineList(d).every((l) => c.products.some((i) => i.id === l.item))) ||
-    (['Transfer', 'Count', 'Loss'].includes(d.kind) &&
+    (['Transfer', 'Count', 'Loss', 'Adjustment'].includes(d.kind) &&
       (!c.scope ||
         (!!d.source && c.scope.has(d.source)) ||
         (!!d.destination && c.scope.has(d.destination))) &&
@@ -4337,7 +4620,7 @@ async function balance(tx: Tx, p: string, item: string, location: string) {
     update: {},
   });
 }
-async function movement(
+export async function movement(
   tx: Tx,
   p: string,
   actor: string,
@@ -4583,7 +4866,11 @@ async function openDoc(tx: Tx, p: string, c: Context, d: Doc) {
       check(money(v.cost) * units(v.qty) <= 2147483647, 'Deposit exceeds limit.');
     if (kind === 'Purchase') await budgetCheck(tx, p, c, v, source!, '');
     if (kind === 'Transfer') check(source !== d.destination, 'Choose another destination.');
-    if (kind === 'Count') {
+    if (kind === 'Adjustment') {
+      if (!c.correction('request', source)) throw new ForbiddenException();
+      check(v.note.trim().length >= 8, 'Include a reason and recount reference.');
+    }
+    if (kind === 'Count' || kind === 'Adjustment') {
       const b = await balance(tx, p, item!, source!);
       v.startRevision = String(b.revision);
     }
@@ -4622,7 +4909,22 @@ async function progress(tx: Tx, p: string, c: Context, d: Doc, user: string, b: 
   }
   if (b.action === 'Approve' && (kind === 'Order' || kind === 'Purchase'))
     await authorizeCost(tx, p, loc, kind === 'Order' ? +v.amount : money(v.cost) * +v.qty);
-  if (b.action === 'Convert25') {
+  if (kind === 'Adjustment' && ['Approve', 'PostAdjustment'].includes(b.action)) {
+    const bal = await balance(tx, p, item, loc);
+    if (v.startRevision === undefined && b.action === 'Approve')
+      v.startRevision = String(bal.revision);
+    if (bal.revision !== Number(v.startRevision)) stale();
+    if (b.action === 'Approve') {
+      v.approver = user;
+      d.state = 'Approved';
+    } else {
+      check(x.note.trim().length >= 8, 'Record the independent check.');
+      await move((v.direction === 'Increase' ? 1 : -1) * units(v.qty), 'adjustment');
+      v.poster = user;
+      v.postNote = x.note;
+      d.state = 'Closed';
+    }
+  } else if (b.action === 'Convert25') {
     const original = v.lines,
       award = v.chosen;
     await request24(tx, p, c, d);
@@ -4768,7 +5070,7 @@ async function progress(tx: Tx, p: string, c: Context, d: Doc, user: string, b: 
     if (kind === 'Issue') {
       await move(-units(v.qty), 'department_issue');
     }
-    if (kind === 'Loss' || kind === 'Return' || kind === 'Adjustment') {
+    if (kind === 'Loss' || kind === 'Return') {
       await move(
         (v.direction === 'Increase' ? 1 : -1) * +v.qty,
         kind === 'Loss' ? 'waste' : kind.toLowerCase(),
@@ -5030,7 +5332,15 @@ export async function storeWrite(
             await tx.$executeRaw`insert into store_alerts27(property_id,staff,document,revision) values(${p},${user.id},${target.id},${target.revision}) on conflict(property_id,staff,document) do update set revision=excluded.revision,acknowledged=now()`;
             return { id: target.id, state: target.state };
           }
-          if (!allowed(c, target, user.id).includes(b.action)) throw new ForbiddenException();
+          if (!allowed(c, target, user.id, true).includes(b.action)) throw new ForbiddenException();
+          if (
+            target.kind === 'Adjustment' &&
+            ['Approve', 'Reject', 'PostAdjustment'].includes(b.action) &&
+            (!user.mfaAt || user.mfaAt > Date.now() + 30000 || Date.now() - user.mfaAt > 300000)
+          )
+            throw new ForbiddenException(
+              'Sign in with MFA within five minutes to review or post a correction.',
+            );
           d = target;
           validateFields(actions[b.action], b.values, c);
           await progress(tx, p, c, d, user.id, b);
@@ -5044,7 +5354,7 @@ export async function storeWrite(
             targetType: 'store_document',
             targetId: d.id,
             action: 'store.' + b.action.toLowerCase(),
-            after: { request: b.request, kind: d.kind, state: d.state },
+            after: { executive: c.executive, request: b.request, kind: d.kind, state: d.state },
           },
         });
         if (b.evidence)
@@ -5245,6 +5555,9 @@ export async function storeRead(
               'mailActor',
               'mailTarget',
               'statementRevision',
+              'stockKey',
+              'originalId',
+              ...(!costing ? ['unitMinor', 'costImpact'] : []),
               'folio',
               'parts',
               'components',
@@ -7324,7 +7637,7 @@ export async function storeRead(
     }
     const uses = await db.$queryRaw<
       { source: string; item: string; kind: string; ref: string; data: Values; day: string }[]
-    >`select source,item,kind,'ST-'||number ref,data,(updated at time zone ${c.property.timeZone})::date::text as day from store_documents where property_id=${p} and state='Closed' and kind in ('Loss','PurposeIssue','Issue','Urgent','GuestCharge','Refill') and updated>now()-interval '90 days' order by updated desc limit 2000`;
+    >`select source,item,kind,'ST-'||number ref,data,(updated at time zone ${c.property.timeZone})::date::text as day from store_documents where property_id=${p} and state='Closed' and kind in ('Loss','PurposeIssue','Issue','Urgent','GuestCharge','Refill','RoomIssue','RoomReturn','RoomDamage','VoidMinibar') and updated>now()-interval '90 days' order by updated desc limit 2000`;
     for (const h of uses) {
       row(
         h.kind === 'Loss'
@@ -7342,6 +7655,11 @@ export async function storeRead(
           h.data.qty,
           h.data.room,
           h.data.tag,
+          h.data.originalStock,
+          h.data.centre,
+          h.data.costImpact,
+          h.data.receipt,
+
           h.data.note || h.data.reason,
         ]
           .filter(Boolean)
@@ -7778,6 +8096,7 @@ export async function runDigests(db: PrismaClient) {
   await alertDevices(db);
   await runStorePlans(db);
   await sendPurchaseOrders(db);
+  await dispatchStocktakeMail(db);
   await dispatch25(db);
 }
 // Read directly from the action log so older documents remain available for audit.
@@ -9144,4 +9463,44 @@ export async function storeReviews(
           ]
         : [];
     });
+}
+
+async function dispatchStocktakeMail(db: PrismaClient) {
+  const mail = new ReportMail(
+    db,
+    new ReportCrypto(
+      new ConfigService({
+        privacy: { encryptionKey: process.env.PII_ENCRYPTION_KEY },
+        nodeEnv: process.env.NODE_ENV,
+      }),
+    ),
+  );
+  for (let i = 0; i < 10; i++) {
+    const [job] = await db.$queryRaw<
+      { property_id: string; recipient: string; document: string; version: number }[]
+    >`update hotel_count_mail set state='Sending' where (property_id,document,version,recipient)=(select property_id,document,version,recipient from hotel_count_mail where state='Queued' order by created limit 1 for update skip locked) returning *`;
+    if (!job) return;
+    const { property_id: p, document, version, recipient } = job;
+    let state = 'Skipped';
+    try {
+      const channel = await db.reportEmailChannel.findUnique({ where: { propertyId: p } });
+      const [target] = await db.$queryRaw<
+        { email: string; status: string }[]
+      >`select u.email,h.body->>'state' as status from users u join hotel_count_history h on h.property_id=${p} and h.document=${document} and h.version=${version} where u.id=${recipient} and u.status='active' and not exists(select 1 from hotel_count_history where property_id=h.property_id and document=h.document and version>h.version) and exists(select 1 from role_assignments r where r."userId"=u.id and r."propertyId"=h.property_id and r."outletId" is null and coalesce(r.scope,'')<>'unassigned' and r.role in ('accountant','hotel_manager','stock_keeper','director','group_admin','property_admin'))`;
+      if (target && channel?.enabled && channel.testedRevision === channel.revision) {
+        await mail.send(
+          channel,
+          target.email,
+          'HotelQR stocktaking · ' + target.status,
+          'Sign in to HotelQR and open Stocktaking & approvals. Record ' +
+            document +
+            ' is ready. No reply is required.',
+        );
+        state = 'Sent';
+      }
+    } catch {
+      state = 'Check delivery';
+    }
+    await db.$executeRaw`update hotel_count_mail set state=${state} where property_id=${p} and document=${document} and version=${version} and recipient=${recipient}`;
+  }
 }

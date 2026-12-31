@@ -84,3 +84,72 @@ export function billDestination(order: Prisma.OrderGetPayload<{ select: typeof b
       ? 'Table ' + order.table.label
       : 'Pickup';
 }
+
+// Keep clock data opt-in. Most balance checks need only amounts.
+export const timedBill = {
+  ...billPayments,
+  payments: {
+    ...billPayments.payments,
+    select: {
+      ...billPayments.payments.select,
+      paidAt: true,
+      capturedAt: true,
+      provider: true,
+      createdAt: true,
+      currency: true,
+    },
+  },
+  cashCollections: { select: { amountMinor: true, collectedAt: true } },
+  pmsPostings: { ...billPayments.pmsPostings, select: { amountMinor: true, updatedAt: true } },
+} satisfies Prisma.OrderInclude;
+
+type ClockBill = Prisma.OrderGetPayload<{
+  select: typeof timedBill & {
+    currency: true;
+    totalMinor: true;
+    status: true;
+    paymentMethod: true;
+  };
+}>;
+export function orderClock(o: ClockBill) {
+  const latest = (dates: (Date | null | undefined)[]): Date | null =>
+    dates.filter((v): v is Date => !!v).sort((a, b) => +b - +a)[0] ?? null;
+  const paidAt = latest([
+    ...o.cashCollections.filter((c) => c.amountMinor > 0).map((c) => c.collectedAt),
+    ...o.payments
+      .filter((p) => p.currency === o.currency && p.amountMinor > 0)
+      .map(
+        (p) =>
+          p.paidAt ??
+          p.capturedAt ??
+          (['hotel_manual', 'internal_loyalty'].includes(p.provider) ? p.createdAt : null),
+      ),
+  ]);
+  const postedAt = latest(o.pmsPostings.filter((p) => p.amountMinor > 0).map((p) => p.updatedAt));
+  const state = billPaymentState({
+    ...o,
+    payments: o.payments.filter((p) => p.currency === o.currency),
+  });
+  return {
+    paidAt,
+    postedAt,
+    clockState:
+      state === 'partial'
+        ? 'Partial'
+        : state === 'owner'
+          ? 'Executive'
+          : state === 'no_charge'
+            ? 'No charge'
+            : state === 'paid'
+              ? 'Paid'
+              : state === 'pending'
+                ? 'Not paid'
+                : o.status,
+  };
+}
+
+/** Never expose the underlying payment rows on operational tickets. */
+export function ticketClock<T extends ClockBill>(row: T) {
+  const { payments, cashCollections, pmsPostings, cashPayouts, managerActions, ...ticket } = row;
+  return { ...ticket, ...(payments ? orderClock(row) : {}) };
+}

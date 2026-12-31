@@ -1,3 +1,5 @@
+import { timedBill, orderClock } from '../finance/bill-balance.js';
+import { creditWindow } from '../order/shift-credit.js';
 import { mergedPayment, mergedReceipt } from './merged-payment.js';
 import { financials, displayAmounts } from './order-financials.js';
 import { cashierAccess } from '@hotelqr/contracts';
@@ -139,7 +141,7 @@ export class ManualPaymentsController {
     >`select o.id from active_orders o join payments p on p."orderId"=o.id and p.status='captured' where o."outletId"=${outletId} and exists(select from split_receipts r where r.order_id=o.id) group by o.id,o."totalMinor" having sum(p."amountMinor"-coalesce(p."refundedAmountMinor",0))<o."totalMinor"`;
     const property =
       settings?.propertyId ??
-      (period === 'shift'
+      (period === 'shift' || period === 'last_shift'
         ? (
             await this.db.outlet.findFirst({
               where: { ...assistedOutletScope(actor, true), id: outletId },
@@ -150,7 +152,11 @@ export class ManualPaymentsController {
     const window = property && (await tillOrderWindow(this.db, actor, property, outletId, period));
     const where: Prisma.OrderWhereInput = {
       outletId,
-      ...(window && { placedAt: { gte: window.start, lt: window.end } }),
+      ...(period === 'last_shift'
+        ? window && property
+          ? { AND: await creditWindow(this.db, property, window.start, window.end, window.shiftId) }
+          : { id: { in: [] } }
+        : window && { placedAt: { gte: window.start, lt: window.end } }),
       outlet: assistedOutletScope(actor, true),
       isSynthetic: false,
       OR: [
@@ -166,14 +172,14 @@ export class ManualPaymentsController {
       status: { notIn: ['cancelled', 'voided', 'expired', 'refunded'] },
     };
     if (typeof number === 'string' && number.trim())
-      where.AND = await orderSearch(this.db, number, [outletId], where);
+      where.AND = [where.AND ?? {}, await orderSearch(this.db, number, [outletId], where)].flat();
     const rows = await this.db.order.findMany({
       where,
       orderBy: [{ placedAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
       ...(cursor?.success ? { cursor: { id: cursor.data }, skip: 1 } : {}),
       include: {
-        ...billPayments,
+        ...timedBill,
         managerActions: discountLabelCredits,
         ...billLocation,
         items: { select: { menuItemSnapshot: true, status: true } },
@@ -204,7 +210,8 @@ export class ManualPaymentsController {
         method: order.paymentMethod,
         revision: order.financialRevision,
         ...(order.paymentMethod === 'cash_on_delivery' ? { alternatives } : {}),
-        ...(mobile ? { placedAt: order.placedAt } : {}),
+        placedAt: order.placedAt,
+        ...orderClock(order),
         currency: order.currency,
         ...chargeSummary(order),
         ...displayAmounts(figures.get(order.id)),
@@ -279,7 +286,7 @@ export class ManualPaymentsController {
         paymentMethod: { in: counterMethod.options },
       },
       include: {
-        ...billPayments,
+        ...timedBill,
         managerActions: discountLabelCredits,
         ...billLocation,
         items: {
@@ -334,6 +341,7 @@ export class ManualPaymentsController {
       revision: order.financialRevision,
       details: {
         placedAt: order.placedAt,
+        ...orderClock(order),
         zone: order.property.timeZone,
         by: by?.name ?? (placed ? 'Former staff' : 'Guest / system'),
         total: amounts?.netTotalMinor ?? order.totalMinor - labels.discountMinor,

@@ -2,6 +2,10 @@ import { sheet, type Head, type SheetRow } from './sheet.js';
 import { receiptMoney, stamp } from '../order/receipt-pdf.js';
 import type { PrintStyle } from '@hotelqr/contracts';
 type Round = {
+  placedAt?: Date;
+  paidAt?: Date | null;
+  postedAt?: Date | null;
+  clockState?: string;
   number: string;
   dailyNumber?: string | null;
   currency: string;
@@ -42,6 +46,19 @@ export function combined(
     if (r.currency !== currency) throw Error('Multiple bill currencies');
     rows.push([r.number, money(r.totalMinor), 'heading']);
     if (r.dailyNumber) rows.push(['Record ID: ' + r.dailyNumber]);
+    rows.push(
+      ['Order time', stamp(r.placedAt, head.zone ?? 'UTC') ?? 'Unavailable'],
+      [
+        'Paid time',
+        r.paidAt
+          ? (r.clockState === 'Partial' ? 'Partial · ' : '') + stamp(r.paidAt, head.zone ?? 'UTC')
+          : r.postedAt
+            ? 'Room posting'
+            : r.clockState === 'Paid'
+              ? 'Unavailable'
+              : (r.clockState ?? 'Unavailable'),
+      ],
+    );
     let items = 0;
     for (const l of r.lines) {
       rows.push([l.quantity + ' × ' + l.name, money(l.amountMinor)]);

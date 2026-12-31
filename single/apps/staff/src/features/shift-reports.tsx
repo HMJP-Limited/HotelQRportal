@@ -1,3 +1,15 @@
+import { requireSync } from './terminal-health.js';
+import { StaffShifts } from './staff-shifts.js';
+import { canSee } from '../lib/portal-policy.js';
+import { pos } from '../desktop/bridge.js';
+import {
+  rollPaper,
+  documentPdf,
+  summaryPrintReference,
+  stamp,
+  type Report,
+} from '../desktop/summary-document.js';
+import { browserDocument } from './assisted-orders/order-document.js';
 import { DailyLink } from '../workspaces/daily-review.js';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -39,7 +51,12 @@ type History = {
     extensions: { status: string }[];
   }[];
 };
-type Detail = {
+type Detail = Pick<Report, 'totals' | 'items' | 'zone' | 'outlet' | 'paper' | 'outletId'> & {
+  ended: boolean;
+  canPrint?: boolean;
+  canVerify: boolean;
+  version: string;
+  verified: { at: string; name: string } | null;
   completion?: { completed: number; remaining: number; checked: string } | null;
   operator: string;
   property: string;
@@ -50,9 +67,12 @@ type Detail = {
   starts: string;
   ends: string;
   currency: string;
-  totals: Record<string, number>;
+  totals: Report['totals'] & Record<string, number>;
   parties?: { number: string; sellers: string[]; collectors: string[] }[];
   bills: {
+    paidAt?: string | null;
+    postedAt?: string | null;
+    clockState?: string;
     number: string;
     at: string;
     status: string;
@@ -63,7 +83,7 @@ type Detail = {
     destination?: string;
     outlet: string;
   }[];
-  items: { name: string; qty: number; amount: number; executive: boolean }[];
+
   receipts: { number: string; at: string; amount: number; method: string }[];
   losses?: {
     at: string;
@@ -117,6 +137,141 @@ const breakdowns = [
   },
 ];
 
+function ShiftPrint({
+  d,
+  id,
+  path,
+  refresh,
+}: {
+  d: Detail;
+  id: string;
+  path: string;
+  refresh: () => Promise<unknown>;
+}) {
+  const [busy, setBusy] = useState(false),
+    [message, tell] = useState('');
+  const user = currentUser()!.id;
+  async function issue(action: 'verify' | 'full' | 'main' | 'pos' | 'pdf') {
+    if (busy) return;
+    if (
+      action === 'verify' &&
+      !window.confirm(
+        'I independently checked the shift orders, collections and outstanding balances against the supporting records. Record my verification?',
+      )
+    )
+      return;
+    setBusy(true);
+    tell('');
+    try {
+      const url = path + '/' + encodeURIComponent(id);
+      if (action === 'verify') {
+        await requireSync(user);
+        await api(url + '/verify', {
+          method: 'POST',
+          body: JSON.stringify({ confirmed: true, version: d.version }),
+        });
+        await refresh();
+        tell('Verification recorded.');
+        return;
+      }
+      const current = await api<Detail>(url + '?live=1');
+      if (current.canPrint === false) throw new Error('Team print permission required.');
+      if (!current.version || current.version !== d.version || current.ended !== d.ended) {
+        await refresh();
+        throw new Error('Shift changed. Review the refreshed figures before printing.');
+      }
+      const variant = action === 'main' || action === 'pos' ? 'main' : 'full';
+      const paper = action === 'pos' ? rollPaper(current.paper) : 'a4';
+      const doc: Report = {
+        ...current,
+        kind: 'X',
+        id,
+        scope: 'staff_shift',
+        timed: true,
+        from: current.starts,
+        to: current.ends,
+        title:
+          (current.ended ? 'Closing' : 'Live') +
+          ' shift ' +
+          (variant === 'full' ? 'report' : 'summary'),
+        verification: current.verified
+          ? current.verified.name + ' · ' + stamp(current.verified.at, current.zone)
+          : current.ended
+            ? 'Awaiting independent verification'
+            : 'Shift in progress',
+      };
+      const bytes = await documentPdf(doc, variant, paper, action !== 'pdf');
+      const file = 'Shift-' + id + '-' + variant;
+      if (!pos)
+        tell(
+          browserDocument(
+            new Blob([bytes], { type: 'application/pdf' }),
+            file + '.pdf',
+            action !== 'pdf',
+          ),
+        );
+      else if (action === 'pdf') tell(await pos.saveSummary(bytes, 'pdf', user, file));
+      else if (!doc.outletId) throw new Error('No active outlet printer. Save the A4 PDF instead.');
+      else
+        tell(
+          (await pos.print(
+            bytes,
+            await summaryPrintReference(
+              'Shift-' + id + '-' + current.version.slice(0, 16),
+              doc.from,
+              variant,
+            ),
+            doc.outletId,
+            user,
+            undefined,
+            doc.zone,
+            { kind: 'summary', a4: paper === 'a4' },
+          )) ?? 'Check the printer.',
+        );
+    } catch (e) {
+      tell(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section aria-label="Print shift report">
+      <p>
+        {d.verified
+          ? 'Verified by ' + d.verified.name + ' · ' + stamp(d.verified.at, d.zone)
+          : d.ended
+            ? 'Closing shift · Awaiting independent verification'
+            : 'Live shift · Verification opens after shift end'}
+      </p>
+      <div className="ov-row">
+        {d.canVerify && !d.verified && (
+          <button disabled={busy} onClick={() => void issue('verify')}>
+            Verify closing shift
+          </button>
+        )}
+        {d.canPrint === false ? (
+          <small>Team print permission required</small>
+        ) : (
+          <>
+            <button disabled={busy} onClick={() => void issue('full')}>
+              Full report · A4
+            </button>
+            <button disabled={busy} onClick={() => void issue('main')}>
+              Summary · A4
+            </button>
+            <button disabled={busy} onClick={() => void issue('pos')}>
+              Summary · POS
+            </button>
+            <button disabled={busy} onClick={() => void issue('pdf')}>
+              Save full PDF
+            </button>
+          </>
+        )}
+      </div>
+      <div role="status">{message}</div>
+    </section>
+  );
+}
 function SettlementSummary({ d, money }: { d: Detail; money: (v: number) => string }) {
   const amounts = new Map<string, { covered: number; receipts: number }>();
   function row(number: string) {
@@ -294,7 +449,7 @@ function ReportTable({
 }) {
   const orders = tab === 'Orders' || tab === 'Not Paid';
   const columns = orders
-    ? ['Order', 'Outlet', 'Placed', 'Status', 'Amount', 'Due']
+    ? ['Order', 'Outlet', 'Order time', 'Paid time', 'Status', 'Amount', 'Due']
     : tab === 'Items'
       ? ['Item', 'Type', 'Qty', 'Value']
       : ['Order', 'Time', 'Method', 'Amount'];
@@ -312,6 +467,13 @@ function ReportTable({
             b.number + (b.dailyNumber ? ' · ' + b.dailyNumber : ''),
             b.outlet,
             Date.parse(b.at),
+            b.paidAt
+              ? (b.clockState === 'Partial' ? 'Partial · ' : '') + format(b.paidAt)
+              : b.postedAt
+                ? 'Room posting · ' + format(b.postedAt)
+                : b.clockState === 'Paid'
+                  ? 'Unavailable'
+                  : (b.clockState ?? 'Unavailable'),
             b.status +
               (b.due > 0
                 ? b.amount > b.due
@@ -399,7 +561,7 @@ function ReportTable({
           r.cells.map((v, i) =>
             typeof v === 'string' || columns[i] === 'Qty' ? (
               v
-            ) : ['Time', 'Placed'].includes(columns[i]!) ? (
+            ) : ['Time', 'Order time'].includes(columns[i]!) ? (
               format(new Date(v).toISOString())
             ) : columns[i] === 'Due' && v > 0 ? (
               <strong>{money(Math.round(v * 100))}</strong>
@@ -423,7 +585,7 @@ function Grid({
   rows: ReactNode[][];
   sort?: { column: number; desc: boolean };
   toggle?: (i: number) => void;
-  empty?: string | undefined;
+  empty?: ReactNode;
 }) {
   return rows.length ? (
     <div className="shift-scroll">
@@ -488,6 +650,7 @@ export function ShiftReports({
   initialFrom?: string;
   initialTo?: string;
 }) {
+  const [manage, setManage] = useState(false);
   const path = '/api/v1/staff/oversight/' + property + '/shift-reports',
     staff = currentUser()!.id;
   const [id, pick] = useState(initialId),
@@ -560,12 +723,23 @@ export function ShiftReports({
       lock(false);
     }
   }
+  const allowed = canSee(currentUser()!, '/staff-shifts', property);
+  if (manage && allowed)
+    return (
+      <>
+        <button className="ops-button" onClick={() => setManage(false)}>
+          ← Shift reports
+        </button>
+        <StaffShifts property={property} />
+      </>
+    );
   return (
     <main className="ov shift-reports">
       <header>
         <h1 ref={heading} tabIndex={-1}>
           <Clock3 size={24} /> Shift reports
         </h1>
+        {allowed && <button onClick={() => setManage(true)}>Manage shifts</button>}
         {id && (
           <button onClick={() => pick('')}>
             <ChevronLeft /> Shift history
@@ -685,6 +859,13 @@ export function ShiftReports({
         ) : (
           <div className="shift-list">
             <Grid
+              empty={
+                <span className="shift-empty">
+                  <CalendarDays size={28} aria-hidden="true" />
+                  <strong>No shifts match these filters</strong>
+                  <span>Try a wider date range or reset the employee filter.</span>
+                </span>
+              }
               columns={[
                 'Employee',
                 'Outlet',
@@ -794,6 +975,7 @@ export function ShiftReports({
                   <p>Report ID {id}</p>
                 </div>
               </div>
+              <ShiftPrint key={id} d={d} id={id} path={path} refresh={() => report.refetch()} />
               <nav aria-label="Shift report sections" className="ov-row">
                 {['Summary', 'Orders', 'Not Paid', 'Items', 'Collections'].map((t) => (
                   <button key={t} aria-pressed={tab === t} onClick={() => show(t)}>

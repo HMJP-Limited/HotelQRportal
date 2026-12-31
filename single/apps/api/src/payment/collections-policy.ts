@@ -150,6 +150,29 @@ export function lookupCode(id: string) {
   return 'HQ' + id.replaceAll('-', '').slice(0, 16).toUpperCase();
 }
 
+// Code 128 C packs two digits per module group, so the same 64-bit
+// reference fits narrow thermal rolls without truncating the identifier.
+export function slipBarcode(id: string) {
+  return BigInt('0x' + lookupCode(id).slice(2))
+    .toString()
+    .padStart(20, '0');
+}
+
+export function slipOrderFilter(input: unknown) {
+  if (typeof input !== 'string') return;
+  const code = input.trim();
+  const legacy =
+    /^hotelqr:receipt:([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.exec(code);
+  if (legacy) return legacy[1]!.toLowerCase();
+  const hex = /^HQ[a-f0-9]{16}$/i.test(code)
+    ? code.slice(2).toLowerCase()
+    : /^\d{20}$/.test(code)
+      ? BigInt(code).toString(16).padStart(16, '0')
+      : '';
+  if (hex.length !== 16) return;
+  return { startsWith: hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-' + hex.slice(12) + '-' };
+}
+
 export function validityFor(
   cfg: Policy,
   o: {

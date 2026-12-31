@@ -574,6 +574,29 @@
   color: #52675c;
   margin: 0;
 }
+.staff-action-guide,
+.staff-role-hint {
+  background: var(--staff-subtle);
+  color: var(--staff-brand);
+  border: 1px solid var(--staff-line);
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.55;
+  padding: 12px 16px;
+}
+.staff-action-guide summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.staff-action-guide ol {
+  padding-left: 20px;
+}
+.staff-action-guide li + li {
+  margin-top: 6px;
+}
+.staff-action-guide p {
+  margin: 0;
+}
 .access-content .team-summary {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

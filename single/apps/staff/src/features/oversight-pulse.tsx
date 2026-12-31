@@ -17,7 +17,13 @@ type Pulse = {
   duty: { user: { name: string }; role: string; startsAt: string; endsAt: string }[];
   kitchen: { stage: string; count: number }[];
   breakfast: { day: string; rooms: number }[];
-  stock: { location: string; available: number; name: string }[];
+  stock: {
+    location: string;
+    available: number;
+    minimum?: number;
+    alerts?: boolean;
+    name: string;
+  }[];
   terminals: { name: string; version: string; status: string; seenAt?: string }[];
 };
 export function PulsePanel({
@@ -39,11 +45,14 @@ export function PulsePanel({
   const [note, say] = useState('');
   const [tab, set] = useState('Compare'),
     [minutes, wait] = useState(30),
-    [minimum, threshold] = useState(5);
+    [minimum, threshold] = useState('');
   const due = r.bills.filter(
     (b) => b.due && +new Date(x.cutoff) - +new Date(b.at) >= minutes * 60000,
   );
-  const low = x.stock.filter((s) => s.available <= minimum);
+  const low = x.stock.filter(
+    (s) =>
+      s.alerts !== false && s.available <= (minimum === '' ? (s.minimum ?? 5) : Number(minimum)),
+  );
   const disconnected = (v?: string) => !v || +new Date(r.issued) - +new Date(v) > 300000;
   const alerts = due.length + low.length + x.terminals.filter((t) => disconnected(t.seenAt)).length;
   const totals = new Map<string, number>();
@@ -170,14 +179,19 @@ export function PulsePanel({
             </label>
             <label>
               Stock at or below
-              <input type="number" value={minimum} onChange={(e) => threshold(+e.target.value)} />
+              <input
+                type="number"
+                placeholder="Item rules"
+                value={minimum}
+                onChange={(e) => threshold(e.target.value)}
+              />
             </label>
           </div>
           <Table
             columns={['Issue', 'Reference', 'Value']}
             rows={[
               ...due.map((b) => ['Outstanding', b.number, cash(b.due!)]),
-              ...low.map((s) => ['Low stock', s.name, s.available]),
+              ...low.map((s) => ['Low stock', s.location + ' · ' + s.name, s.available]),
               ...x.terminals
                 .filter((t) => disconnected(t.seenAt))
                 .map((t) => [
@@ -204,7 +218,13 @@ export function PulsePanel({
       {tab === 'Rooms & breakfast' && (
         <>
           <p>
-            Occupied in stay ledger · {x.occupied} of {x.rooms} currently registered rooms
+            {x.occupied == null
+              ? 'Occupancy unverified'
+              : 'Occupied in stay ledger · ' +
+                x.occupied +
+                ' of ' +
+                x.rooms +
+                ' currently registered rooms'}
           </p>
           <Table
             columns={['Service day', 'Breakfast room records']}

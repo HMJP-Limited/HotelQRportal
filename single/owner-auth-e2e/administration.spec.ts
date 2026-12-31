@@ -99,12 +99,12 @@ test('a direct invitation link opens an editable draft and sends once when submi
   await page.goto(
     '/access/staff?property=' +
       propertyId +
-      '#invite=Example+Manager&email=manager%40example.invalid&role=manager',
+      '#invite=Example+Manager&email=manager%40example.invalid&role=hotel_manager',
   );
   const dialog = page.getByRole('dialog', { name: 'Invite staff member' });
   await expect(dialog.getByLabel('Full name')).toHaveValue('Example Manager');
   await expect(dialog.getByLabel('Work email')).toHaveValue('manager@example.invalid');
-  await expect(dialog.getByLabel('Initial role')).toHaveValue('manager');
+  await expect(dialog.getByLabel('Initial role')).toHaveValue('hotel_manager');
   await expect(dialog.getByLabel('Outlet scope')).toHaveValue('');
   await expect(dialog.locator('select[name=propertyId]')).toHaveValue(propertyId);
   expect(fixture.writes).toHaveLength(0);

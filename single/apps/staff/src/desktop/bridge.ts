@@ -24,6 +24,7 @@ type TerminalBridge = {
     operator: string,
     eventId?: string,
     timeZone?: string,
+    source?: import('./print-rules.js').PrintSource,
   ) => Promise<string | null>;
   jobs: (
     operator: string,
@@ -52,7 +53,25 @@ declare global {
     hotelPOS?: TerminalBridge;
   }
 }
-export const pos = typeof window !== 'undefined' ? window.hotelPOS : undefined;
+const device = typeof window !== 'undefined' ? window.hotelPOS : undefined;
+export const pos: TerminalBridge | undefined = device && {
+  ...device,
+  async print(bytes, ref, outlet, operator, eventId, zone, source) {
+    const plan =
+      source && !device.practice
+        ? await (await import('./print-rules.js')).route(outlet, eventId, source)
+        : undefined;
+    return (device.print as (...args: unknown[]) => Promise<string | null>)(
+      bytes,
+      ref,
+      outlet,
+      operator,
+      eventId,
+      zone,
+      plan,
+    );
+  },
+};
 export const vault = {
   getItem(key: string) {
     return pos ? pos.read(key) : sessionStorage.getItem(key);

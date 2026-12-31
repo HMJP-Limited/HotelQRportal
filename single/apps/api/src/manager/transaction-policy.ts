@@ -127,15 +127,59 @@ export async function scopedRoles(tx: Tx, user: StaffUserData, p: string, o: str
   if (!direct.length) throw new ForbiddenException();
   return direct.map((r) => r.role);
 }
-export async function rights(tx: Tx, user: StaffUserData, p: string, o: string, explain = false) {
+export async function paidOperators(tx: Tx, id: string, propertyId: string) {
+  const assignments = await tx.roleAssignment.findMany({
+    where: {
+      userId: id,
+      propertyId,
+      user: { status: 'active' },
+      role: {
+        in: ['accountant', 'manager', 'hotel_manager', 'director', 'property_admin', 'group_admin'],
+      },
+    },
+    select: { scope: true, role: true, outletId: true, user: { select: { jobTitle: true } } },
+  });
+  return assignments.filter(
+    (r) =>
+      r.scope !== 'unassigned' &&
+      !(
+        ['manager', 'hotel_manager'].includes(r.role) &&
+        /\bsupervisor\b/i.test(r.user.jobTitle ?? '')
+      ),
+  );
+}
+export async function rights(
+  tx: Tx,
+  user: StaffUserData,
+  p: string,
+  o: string,
+  explain = false,
+  paidOnly = false,
+) {
   const roles = await scopedRoles(tx, user, p, o);
   // Only the full owner assignment can override local policy. Never promote a
   // delegated grant, a single-outlet assignment or a support session.
   const anchors = user.roles.filter((r) => r.role === 'group_admin' && !r.outletId);
-  const owner =
+  const director =
     !!user.mfaAt &&
-    anchors.length > 0 &&
-    (await resolveStaffTenantScope(tx, anchors)).propertyIds.has(p);
+    !user.mcpGrantId &&
+    roles.includes('director') &&
+    roles.includes('property_admin') &&
+    (await tx.roleAssignment.count({
+      where: {
+        userId: user.id,
+        propertyId: p,
+        role: 'director',
+        scope: 'property',
+        outletId: null,
+        user: { status: 'active' },
+      },
+    })) > 0;
+  const owner =
+    director ||
+    (!!user.mfaAt &&
+      anchors.length > 0 &&
+      (await resolveStaffTenantScope(tx, anchors)).propertyIds.has(p));
   const { settings } = await read(tx, p);
   const assigned = Object.values(settings).some((r) => r.exceptions.length)
     ? await tx.roleAssignment.findMany({
@@ -148,13 +192,17 @@ export async function rights(tx: Tx, user: StaffUserData, p: string, o: string, 
         select: { id: true },
       })
     : [];
+  const paidOperator =
+    paidOnly && (await paidOperators(tx, user.id, p)).some((r) => !r.outletId || r.outletId === o);
   return actions.map((action) => {
     const rule = settings[action];
     const match = rule?.exceptions.filter((x) => assigned.some((a) => a.id === x.assignment)) ?? [];
     const allowed =
       rule?.enabled !== false &&
       !match.some((x) => !x.allow) &&
-      (match.length > 0 || roles.some((r) => defaults[action].includes(r)));
+      ((paidOperator && (action === 'void' || action === 'refund')) ||
+        match.length > 0 ||
+        roles.some((r) => defaults[action].includes(r)));
     const cap = Math.min(rule?.limit ?? Infinity, ...match.map((x) => x.limit ?? Infinity));
     return {
       action,
@@ -181,8 +229,9 @@ export async function authorize(
   action: Action,
   amount: number,
   delivery = false,
+  paidOnly = false,
 ) {
-  const r = (await rights(tx, user, order.propertyId, order.outletId)).find(
+  const r = (await rights(tx, user, order.propertyId, order.outletId, false, paidOnly)).find(
     (r) => r.action === action,
   );
   if (!r || (!r.allowed && !(delivery && r.delivery)))

@@ -1,11 +1,22 @@
 import { assistance, endAssistance } from './assistance.js';
 import { rememberReportLink } from '@hotelqr/report-ui/report-link';
-import { accessToken, clearSession, hasSessionHint, updateAccessToken } from './auth.js';
+import {
+  currentUser,
+  accessToken,
+  clearSession,
+  hasSessionHint,
+  updateAccessToken,
+} from './auth.js';
 
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly repeat?: {
+      token: string;
+      count: number;
+      matches: import('./repeat-check.js').Match[];
+    },
   ) {
     super(message);
   }
@@ -127,6 +138,12 @@ async function apiResponse(path: string, init: RequestInit = {}): Promise<Respon
         clearSession();
         window.location.assign('/login');
       }
+      if (!verified.ok) {
+        throw new ApiError(
+          403,
+          'Verification did not complete. Retry with a fresh code or sign in again.',
+        );
+      }
       if (verified.ok) {
         const proof = (await verified.json()) as { stepUpToken: string };
         const headers = new Headers(init.headers);
@@ -138,13 +155,32 @@ async function apiResponse(path: string, init: RequestInit = {}): Promise<Respon
 
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as any;
+    if (
+      body?.error?.code === 'BUSINESS_REVIEW' &&
+      body.error.details?.id &&
+      typeof document !== 'undefined'
+    ) {
+      const actor = currentUser()?.id;
+      const { id, property } = body.error.details;
+      if (
+        (await approvalWait(property, id)) &&
+        actor &&
+        actor === currentUser()?.id &&
+        !init.signal?.aborted
+      )
+        return apiResponse(path, init);
+    }
     const message = body?.error?.message ?? body?.message ?? `Request failed (${response.status})`;
     if (response.status === 401) {
       rememberReportLink('staff');
       clearSession();
       window.location.assign('/login');
     }
-    throw new ApiError(response.status, message);
+    throw new ApiError(
+      response.status,
+      message,
+      body?.error?.code === 'CHECK_REPEAT' ? body.error.details : undefined,
+    );
   }
   return response;
 }
@@ -279,4 +315,60 @@ async function request(path: string, init: RequestInit, token: string | null) {
     }
   }
   return response;
+}
+
+function approvalWait(property: string, id: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'staff-step-up';
+    const title = document.createElement('h2'),
+      message = document.createElement('p'),
+      link = document.createElement('a'),
+      actions = document.createElement('div'),
+      close = document.createElement('button'),
+      retry = document.createElement('button');
+    title.textContent = 'Awaiting business approval';
+    message.textContent =
+      'Request ' +
+      id +
+      ' is pending. Leave this window open to complete the original action when approved.';
+    link.href = '/business-approvals?hotel=' + encodeURIComponent(property);
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.textContent = 'View approval inbox';
+    actions.className = 'staff-step-up__actions';
+    close.textContent = 'Close without posting';
+    retry.textContent = 'Check decision';
+    const done = (ok: boolean) => {
+      dialog.close();
+      dialog.remove();
+      resolve(ok);
+    };
+    close.onclick = () => done(false);
+    dialog.oncancel = () => done(false);
+    retry.onclick = async () => {
+      retry.disabled = true;
+      try {
+        const r = await api<{ tickets: { id: string; state: string }[] }>(
+          '/api/v1/staff/business-approvals/' + encodeURIComponent(property),
+        );
+        const state = r.tickets.find((t) => t.id === id)?.state;
+        if (state === 'Approved') {
+          message.textContent = 'Approved. Confirm the original action to run it once.';
+          retry.textContent = 'Complete action';
+          retry.onclick = () => done(true);
+        } else
+          message.textContent =
+            'Status · ' + (state ?? 'Unavailable') + '. No action has been posted.';
+      } catch (e) {
+        message.textContent = (e as Error).message;
+      } finally {
+        retry.disabled = false;
+      }
+    };
+    actions.append(close, retry);
+    dialog.append(title, message, link, actions);
+    document.body.append(dialog);
+    dialog.showModal();
+  });
 }

@@ -1,3 +1,4 @@
+import { CreditCard } from 'lucide-react';
 import { ChangeReason } from '../change-reason.js';
 import { useRef, useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
@@ -37,10 +38,11 @@ export function CorrectRecordedPayment(props: Selection & { buttonLabel?: string
       <button
         type="button"
         className="ops-button"
+        aria-label={props.buttonLabel ?? 'Correct method'}
         title={'Correct payment method for ' + props.number}
         onClick={() => setOpen(true)}
       >
-        {props.buttonLabel ?? 'Correct method'}
+        {props.buttonLabel ?? <CreditCard size={18} aria-hidden="true" />}
       </button>
       {open && (
         <Editor

@@ -1,8 +1,10 @@
+import { timedBill, orderClock } from '../finance/bill-balance.js';
 import { syncFullVoid } from '../support/completed-void.js';
 import { financials, activeLine } from '../finance/order-financials.js';
 import { modifiedOrders } from '../order/order-change-history.js';
 import { discountLabelCredits, orderDiscountLabels } from '../order/discount-labels.js';
-import { billPaymentState, billPayments } from '../finance/bill-balance.js';
+import { billPaymentState } from '../finance/bill-balance.js';
+import { netCollected } from '../finance/bill-balance.js';
 import { authorize, reloadActor, scopedRoles } from './transaction-policy.js';
 import { settleOrderStock } from '../catalog/catalog-inventory.js';
 import {
@@ -83,6 +85,7 @@ export class ManagerService {
     idempotencyKey: string,
     user: StaffUserData,
     stepUpVerified = false,
+    paidOnly = false,
   ) {
     const action = input.action;
     const reason = input.reason?.trim();
@@ -182,7 +185,7 @@ export class ManagerService {
     }
 
     const kind = action === 'void' && amountMinor < billAmount ? 'partial_void' : action;
-    await authorize(this.prisma, user, order, kind, amountMinor);
+    await authorize(this.prisma, user, order, kind, amountMinor, false, paidOnly);
     const prior = await this.prisma.managerActionRequest.findUnique({
       where: { idempotencyKey },
     });
@@ -212,9 +215,34 @@ export class ManagerService {
         fresh.isSynthetic
       )
         throw new ConflictException('Check the current order before continuing.');
-      const permission = await authorize(tx, user, fresh, kind, amountMinor);
+      if (paidOnly) {
+        const bill = await tx.order.findUniqueOrThrow({
+          where: { id: orderId },
+          include: timedBill,
+        });
+        if (
+          !stepUpVerified ||
+          action !== 'void' ||
+          input.correctionLineId ||
+          billPaymentState(bill) !== 'paid' ||
+          amountMinor !== netCollected(bill) ||
+          amountMinor !== billAmount ||
+          bill.payments.some((p) => p.provider === 'hotel_manual') ||
+          (
+            await tx.$queryRaw<
+              unknown[]
+            >`select 1 from split_sales where order_id=${orderId} limit 1`
+          ).length
+        )
+          throw new ConflictException(
+            'Check the full payment and use the appropriate reversal or split workflow.',
+          );
+      }
+      const permission = await authorize(tx, user, fresh, kind, amountMinor, false, paidOnly);
       let needsSecondApproval =
-        permission.review || (amountMinor >= this.approvalThresholdMinor && !permission.direct);
+        paidOnly ||
+        permission.review ||
+        (amountMinor >= this.approvalThresholdMinor && !permission.direct);
       const replay = await tx.managerActionRequest.findUnique({ where: { idempotencyKey } });
       if (replay) {
         if (
@@ -260,7 +288,7 @@ export class ManagerService {
         action !== 'refund' &&
         (collected || (await tx.payment.count({ where: { orderId, status: 'authorised' } })))
       ) {
-        const refund = await authorize(tx, user, fresh, 'refund', total);
+        const refund = await authorize(tx, user, fresh, 'refund', total, false, paidOnly);
         needsSecondApproval ||= refund.review;
       }
       return tx.managerActionRequest.create({
@@ -342,6 +370,18 @@ export class ManagerService {
     const discountAmount = discount._sum.amountMinor ?? 0;
     if (total > order.totalMinor || order.status === 'cancelled')
       throw new ConflictException('Order changed. Reject this request.');
+    const paidVoid =
+      action === 'void' &&
+      request.idempotencyKey.startsWith('paid-void/') &&
+      request.amountMinor === order.totalMinor - discountAmount;
+    if (paidVoid) {
+      const bill = await this.prisma.order.findUniqueOrThrow({
+        where: { id: order.id },
+        include: timedBill,
+      });
+      if (billPaymentState(bill) !== 'paid' || netCollected(bill) !== request.amountMinor)
+        throw new ConflictException('Recheck the payment before approval.');
+    }
     await authorize(
       this.prisma,
       actor,
@@ -350,6 +390,8 @@ export class ManagerService {
         ? 'partial_void'
         : action,
       total - discountAmount,
+      false,
+      paidVoid,
     );
     if (
       action !== 'refund' &&
@@ -359,7 +401,7 @@ export class ManagerService {
         (await this.prisma.cashCollection.count({ where: { orderId: order.id } })) ||
         (await this.prisma.pmsPosting.count({ where: { orderId: order.id, status: 'posted' } })))
     )
-      await authorize(this.prisma, actor, order, 'refund', total);
+      await authorize(this.prisma, actor, order, 'refund', total, false, paidVoid);
     const decided = await this.prisma.managerActionRequest.updateMany({
       where: { id: requestId, status: 'pending' },
       data: {
@@ -462,7 +504,7 @@ export class ManagerService {
         },
         include: {
           outlet: { select: { id: true, nameI18n: true, leadTimeMinutes: true } },
-          ...billPayments,
+          ...timedBill,
           managerActions: discountLabelCredits,
           room: { select: { number: true } },
           table: { select: { label: true } },
@@ -533,6 +575,14 @@ export class ManagerService {
               ...flagged.get(order.id),
               modified: modified.has(order.id),
               ...orderDiscountLabels({ ...order, managerActions }),
+              ...orderClock({
+                ...order,
+                cashPayouts,
+                cashCollections,
+                payments,
+                managerActions,
+                pmsPostings,
+              }),
               paymentState: billPaymentState({
                 ...order,
                 cashPayouts,
@@ -649,7 +699,18 @@ export class ManagerService {
         roleAssignments: {
           some: {
             propertyId,
-            role: { in: ['manager', 'kitchen', 'bar', 'waiter', 'runner', 'front_desk'] },
+            role: {
+              in: [
+                'supervisor',
+                'hotel_manager',
+                'security',
+                'kitchen',
+                'bar',
+                'waiter',
+                'runner',
+                'front_desk',
+              ],
+            },
           },
         },
       },
@@ -660,7 +721,18 @@ export class ManagerService {
         roleAssignments: {
           where: {
             propertyId,
-            role: { in: ['manager', 'kitchen', 'bar', 'waiter', 'runner', 'front_desk'] },
+            role: {
+              in: [
+                'supervisor',
+                'hotel_manager',
+                'security',
+                'kitchen',
+                'bar',
+                'waiter',
+                'runner',
+                'front_desk',
+              ],
+            },
           },
           select: { role: true, outletId: true },
         },

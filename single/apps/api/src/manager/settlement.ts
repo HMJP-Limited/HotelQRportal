@@ -1,3 +1,4 @@
+import { timedBill, orderClock } from '../finance/bill-balance.js';
 import { financials } from '../finance/order-financials.js';
 import { voidAllocations } from './void-lines.js';
 import { cashierAccess, takesOrders } from '@hotelqr/contracts';
@@ -34,6 +35,7 @@ type Sale = {
   line_ids: string[];
   service_rule: Workflow['service'];
   version: number;
+  orderedBy?: string | null;
   name: string | null;
   outlet: string;
 };
@@ -165,7 +167,8 @@ export async function balances(
   if (!ids.length) return [];
   const sales = await tx.$queryRaw<
     Sale[]
-  >`select s.*,u.name,d."nameI18n"->>'en' as outlet from split_sales s left join users u on u.id=s.staff_id join outlets d on d.id=s.destination where s.order_id=any(${ids}::text[]) order by s.order_id,case s.section when 'food' then 1 when 'drinks' then 2 else 3 end`;
+  >`select s.*,u.name,(select creator.name from order_events ev join users creator on creator.id=ev."actorId"
+      where ev."orderId"=s.order_id and ev.revision=1 and ev."actorType"='staff' and ev."fromStatus" is null) as "orderedBy",d."nameI18n"->>'en' as outlet from split_sales s left join users u on u.id=s.staff_id join outlets d on d.id=s.destination where s.order_id=any(${ids}::text[]) order by s.order_id,case s.section when 'food' then 1 when 'drinks' then 2 else 3 end`;
   if (!sales.length) return [];
   const allocated = await voidAllocations(
     tx,
@@ -177,13 +180,13 @@ export async function balances(
   const orders = await tx.order.findMany({
     where: { id: { in: [...new Set(sales.map((s) => s.order_id))] } },
     include: {
-      ...billPayments,
+      ...timedBill,
       ...billLocation,
       managerActions: {
         ...billPayments.managerActions,
         select: { id: true, action: true, amountMinor: true, idempotencyKey: true },
       },
-      payments: { ...billPayments.payments, select: { ...billPayments.payments.select, id: true } },
+      payments: { ...billPayments.payments, select: { ...timedBill.payments.select, id: true } },
       items: {
         select: {
           id: true,
@@ -323,6 +326,7 @@ export async function balances(
       sourceName: (o.outlet.nameI18n as { en?: string }).en,
       number: o.number,
       placedAt: o.placedAt,
+      ...orderClock(o),
       location: billDestination(o),
       currency: o.currency,
       method: o.paymentMethod,
@@ -356,6 +360,39 @@ export async function balances(
   });
 }
 export type Share = Awaited<ReturnType<typeof balances>>[number];
+// A participant can inspect the guest bill without receiving the other outlet's
+// staff IDs, tender references, credit, or authority to operate its portion.
+export function billContext(parts: Share[]) {
+  const groups = new Map<string, Share[]>();
+  for (const part of parts) {
+    const list = groups.get(part.order_id) ?? [];
+    list.push(part);
+    groups.set(part.order_id, list);
+  }
+  return (id: string) => {
+    const group = groups.get(id);
+    if (!group?.length) return;
+    const first = group[0]!;
+    return {
+      origin: first.sourceName,
+      remaining: first.remaining,
+      total: first.total,
+      portions: group.map(
+        ({ outlet, section, code, items, net, due, voided, service, itemCredit }) => ({
+          service,
+          itemCredit,
+          outlet,
+          section,
+          code,
+          items,
+          net,
+          due,
+          voided,
+        }),
+      ),
+    };
+  };
+}
 export function projection(parts: Share[]) {
   if (!parts.length) return;
   const total = (key: 'gross' | 'due' | 'service' | 'tax' | 'sub' | 'tip' | 'credit') =>
@@ -397,8 +434,8 @@ export async function saleScope(
   const windowFor = windows
     ? Prisma.sql`and exists (
     select from unnest(${windows.map((w) => w.outletId)}::text[],
-                       ${windows.map((w) => w.start.toISOString())}::timestamptz[],
-                       ${windows.map((w) => w.end.toISOString())}::timestamptz[])
+                       ${windows.map((w) => w.start.toISOString())}::text[]::timestamptz[],
+                       ${windows.map((w) => w.end.toISOString())}::text[]::timestamptz[])
       as w(outlet, starts, ends)
     where w.outlet=s.destination and o."placedAt">=w.starts and o."placedAt"<w.ends
   )`
@@ -409,25 +446,53 @@ export async function saleScope(
   const mine = new Set(rows.filter((r) => r.mine).map((r) => r.order_id));
   const portions = new Set(rows.filter((r) => r.mine).map((r) => r.order_id + ':' + r.destination));
   return {
+    splitIds: [...new Set(rows.map((r) => r.order_id))],
     includes: (id: string) => mine.has(id),
-    where: (original: Prisma.OrderWhereInput): Prisma.OrderWhereInput =>
+    where: (original: Prisma.OrderWhereInput, includeOrigin = false): Prisma.OrderWhereInput =>
       rows.length
         ? {
             OR: [
-              { ...original, id: { notIn: rows.map((r) => r.order_id) } },
+              includeOrigin
+                ? original
+                : { ...original, id: { notIn: rows.map((r) => r.order_id) } },
               { id: { in: [...mine] }, propertyId: p, isSynthetic: false },
             ],
           }
         : original,
-    load: async (ids: string[]) => {
-      const parts = (
-        await balances(
-          tx,
-          ids.filter((id) => mine.has(id)),
-        )
-      ).filter(
-        (s) => portions.has(s.order_id + ':' + s.destination) && (!staff || s.staff_id === staff),
+    history: async (ids: string[]) => {
+      // Only called with already-authorised My Orders page IDs.
+      const splitIds = new Set(rows.map((r) => r.order_id));
+      const all = await balances(
+        tx,
+        ids.filter((id) => splitIds.has(id)),
       );
+      const context = billContext(all);
+      return (id: string) => {
+        const parts = all.filter((s) => s.order_id === id);
+        const assigned = parts.filter(
+          (s) => portions.has(id + ':' + s.destination) && s.staff_id === staff,
+        );
+        const share = projection(assigned.length ? assigned : parts);
+        return share && { ...share, originOnly: !assigned.length, bill: context(id) };
+      };
+    },
+    load: async (
+      ids: string[],
+      flow?: { sent: Set<string>; record: (part: Share, incoming: boolean) => void },
+    ) => {
+      const selected = new Set(ids.filter((id) => mine.has(id)));
+      const all = await balances(tx, [...new Set([...selected, ...(flow?.sent ?? [])])]);
+      const parts = all.filter((s) => {
+        const included =
+          selected.has(s.order_id) &&
+          portions.has(s.order_id + ':' + s.destination) &&
+          (!staff || s.staff_id === staff);
+        if (flow && s.source !== s.destination && s.line_ids.length && !s.voided) {
+          if (included) flow.record(s, true);
+          if (flow.sent.has(s.order_id)) flow.record(s, false);
+        }
+        return included;
+      });
       return (id: string) => projection(parts.filter((s) => s.order_id === id));
     },
   };
@@ -592,6 +657,7 @@ export async function ledger(
    from audit_logs a join users u on u.id=a."actorId" where a."propertyId"=${p} and a."targetType"='order' and a."targetId"=any(${ids.map((x) => x.id)}::text[]) and a.action in ('split.payment.voided','split.portion.voided','order.full_void','order.items_voided','order.void_assigned') order by a."createdAt" desc`
       : [];
   const operators: Record<string, { id: string; name: string }[]> = {};
+  const context = billContext(parts);
   const rows = [];
   for (const s of parts) {
     if (!day && !id && (!s.active || (!s.remaining && s.staff_id))) continue;
@@ -630,6 +696,7 @@ export async function ledger(
       operators[s.destination] = await recipients(tx, p, [s.destination], []);
     rows.push({
       ...s,
+      bill: context(s.order_id),
       canCorrect,
       corrections: history.filter((h) => h.orderId === s.order_id),
       tenders: payments

@@ -164,6 +164,9 @@ export function TillOrderSearch({
                         detail={{
                           by: order.staffName ?? 'Guest / system',
                           placedAt: order.placedAt,
+                          paidAt: order.paidAt,
+                          postedAt: order.postedAt,
+                          clockState: order.clockState,
                           zone: data.timeZone,
                           total,
                           items: order.items.map((item) => ({

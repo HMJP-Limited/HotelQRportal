@@ -1,3 +1,4 @@
+import { ExecutiveLinks, useExecutiveMenu } from '../lib/executive-menu.js';
 import { OwnerOrders } from '@hotelqr/report-ui';
 import { saveOwnerStatement } from '../desktop/owner-statement.js';
 import { DesktopActions, LockTerminal, TerminalSettings } from '../desktop/toolbar.js';
@@ -43,7 +44,7 @@ import { DesktopMenuBar, type DesktopMenuGroup } from '../desktop/menu-bar.js';
 import { usePosHeaderLayout } from '../desktop/window-header.js';
 import { DeskStyle, useDeskPolicy } from '../lib/desk-style.js';
 import { pos } from '../desktop/bridge.js';
-import { groupPages, section, workspaceLabel, type Nav } from './navigation.js';
+import { menuOrder, groupPages, section, workspaceLabel, type Nav } from './navigation.js';
 import './role-frame.css';
 
 function read(key: string): string[] {
@@ -66,6 +67,8 @@ export function RoleFrame({
   children,
   finance,
   director = false,
+  portal,
+  sections,
   property,
   hotel,
   user,
@@ -81,6 +84,8 @@ export function RoleFrame({
   children: ReactNode;
   finance: boolean;
   director?: boolean;
+  portal?: { role: string; label: string };
+  sections?: Map<string, string>;
   property: string;
   hotel: string;
   user: StaffIdentity;
@@ -96,19 +101,23 @@ export function RoleFrame({
   const client = useQueryClient();
   const layout = usePosHeaderLayout();
   const settings = useDeskPolicy(user.id, property);
-  const label = workspaceLabel(user.roles, property, finance, director);
-  const group = director
-    ? 'director'
-    : settings.supervisor
-      ? 'supervisor'
-      : !finance
-        ? 'stock_keeper'
-        : label === 'Management'
-          ? 'manager'
-          : 'accountant';
+  const label = portal?.label ?? workspaceLabel(user.roles, property, finance, director);
+  const group =
+    portal?.role === 'hotel_manager'
+      ? 'manager'
+      : portal?.role === 'supervisor'
+        ? 'supervisor'
+        : director
+          ? 'director'
+          : settings.supervisor
+            ? 'supervisor'
+            : !finance
+              ? 'stock_keeper'
+              : label === 'Hotel Manager'
+                ? 'manager'
+                : 'accountant';
   const selected = settings.policy.groupThemes[group] ?? settings.policy.workspace;
-  const theme =
-    selected === 'accounts' || selected === 'stores' ? selected : finance ? 'accounts' : 'stores';
+  const theme = selected === 'accounts' || selected === 'stores' ? selected : 'accounts';
   useEffect(() => {
     const html = document.documentElement;
     html.dataset.workPalette = theme;
@@ -128,12 +137,17 @@ export function RoleFrame({
     drawer = useRef<HTMLDialogElement>(null),
     account = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const executiveMenu = useExecutiveMenu(property, user.id, online);
   const matches = nav.filter(([id, text]) =>
-    (text + ' ' + section(id, finance, director))
+    (text + ' ' + (sections?.get(id) ?? section(id, finance, director)))
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   );
-  const groups = groupPages(nav, finance, director);
+  const groups = groupPages(nav, finance, director, sections);
+  const orderedGroups = menuOrder(
+    [...groups.keys(), ...(executiveMenu.entries.length ? [executiveMenu.label] : [])],
+    label,
+  );
   const navigate = useNavigate();
   const jump = (id: string) => {
     drawer.current?.close();
@@ -225,7 +239,12 @@ export function RoleFrame({
         ],
       },
     ];
-    for (const [name, links] of groups) {
+    for (const name of orderedGroups) {
+      if (name === executiveMenu.label) {
+        menu.push(executiveMenu);
+        continue;
+      }
+      const links = groups.get(name)!;
       menu.push({
         label: name,
         icon: links[0]![2],
@@ -248,7 +267,7 @@ export function RoleFrame({
         guide={lookup}
         support={false}
         attention={0}
-        executive={false}
+        executive={executiveMenu}
       />
     );
   };
@@ -270,20 +289,12 @@ export function RoleFrame({
     ));
   const side = (mobile = false) => (
     <>
-      <div className="rf-brand">
-        <button onClick={() => jump('home')} aria-label={hotel + ' dashboard'}>
-          <HotelLogo
-            hotelName={hotel}
-            surface="dark"
-            variant={collapsed && !mobile ? 'icon' : 'logo'}
-          />
+      {mobile && (
+        <button onClick={() => drawer.current?.close()} aria-label="Close menu">
+          <X />
         </button>
-        {mobile && (
-          <button onClick={() => drawer.current?.close()} aria-label="Close menu">
-            <X />
-          </button>
-        )}
-      </div>
+      )}
+
       <button
         className="rf-find"
         title="Find a page (Ctrl K)"
@@ -301,12 +312,16 @@ export function RoleFrame({
             {rows(nav.filter(([id]) => pinned.includes(id)))}
           </section>
         )}
-        {[...groups].map(([name, links]) => (
-          <section key={name}>
-            <h3>{name}</h3>
-            {rows(links)}
-          </section>
-        ))}
+        {orderedGroups.map((name) =>
+          name === executiveMenu.label ? (
+            <ExecutiveLinks key={name} menu={executiveMenu} role />
+          ) : (
+            <section key={name}>
+              <h3>{name}</h3>
+              {rows(groups.get(name)!)}
+            </section>
+          ),
+        )}
       </nav>
       <div className="rf-foot">
         {other && (
@@ -336,46 +351,45 @@ export function RoleFrame({
     .toUpperCase();
   return (
     <div
-      className={'rf' + (!pos && collapsed ? ' rf-mini' : '')}
+      className={'rf' + (collapsed ? ' rf-mini' : '')}
       data-desk={director ? 'director' : finance ? 'accounts' : 'stores'}
       data-work-theme={theme}
       data-pos-header={pos ? layout : undefined}
     >
       <SessionClock request={api} token={accessToken} clear={clearSession} />
       {pos && layout !== 'compact' && desktopMenu()}
-      {!pos && (
-        <>
-          <aside className="rf-side">{side()}</aside>
-          <dialog ref={drawer} className="rf-drawer" aria-label={label + ' menu'}>
-            <div className="rf-side">{side(true)}</div>
-          </dialog>
-        </>
-      )}
+      <aside className="rf-side">{side()}</aside>
+      <dialog ref={drawer} className="rf-drawer" aria-label={label + ' menu'}>
+        <div className="rf-side">{side(true)}</div>
+      </dialog>
       <div className="rf-body">
         <header className="rf-header">
-          {pos && layout === 'compact' && desktopMenu()}
           {!pos && (
-            <>
-              <button
-                className="rf-collapse"
-                aria-expanded={!collapsed}
-                aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-                onClick={() => {
-                  fold(!collapsed);
-                  save(key, collapsed ? [] : ['collapsed']);
-                }}
-              >
-                {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+            <div className="rf-brand">
+              <button onClick={() => jump('home')} aria-label={hotel + ' dashboard'}>
+                <HotelLogo hotelName={hotel} surface="dark" variant="logo" />
               </button>
-              <button
-                className="rf-mobile"
-                aria-label="Open menu"
-                onClick={() => drawer.current?.showModal()}
-              >
-                <Menu />
-              </button>
-            </>
+            </div>
           )}
+          {pos && layout === 'compact' && desktopMenu()}
+          <button
+            className="rf-collapse"
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            onClick={() => {
+              fold(!collapsed);
+              save(key, collapsed ? [] : ['collapsed']);
+            }}
+          >
+            {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+          </button>
+          <button
+            className="rf-mobile"
+            aria-label="Open menu"
+            onClick={() => drawer.current?.showModal()}
+          >
+            <Menu />
+          </button>
           {pos && <TerminalInfo hotel={hotel} />}
           <div className="rf-context">
             <strong>

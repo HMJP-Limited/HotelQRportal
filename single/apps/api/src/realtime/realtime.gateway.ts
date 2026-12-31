@@ -1,3 +1,5 @@
+import { requireCashierDuty } from '../auth/cashier-duty.js';
+import { ForbiddenException } from '@nestjs/common';
 import { reminders } from '../order/change-tickets.js';
 import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
 import { assertMobileDevice, deviceCookie } from '../auth/mobile-device.js';
@@ -133,17 +135,43 @@ export class RealtimeGateway
         const tenantScope = await resolveStaffTenantScope(this.prisma, user.roleAssignments);
         client.data.tenantPropertyIds = [...tenantScope.propertyIds];
         await runWithTenantScope(tenantScope.propertyIds, async () => {
+          const actor = {
+            id: user.id,
+            email: user.email,
+            name: user.name,
+            propertyId: user.propertyId,
+            roles: user.roleAssignments.map((r) => ({ ...r, outletId: r.outletId ?? undefined })),
+          };
+          // Keep the personal room for approval signals, even while off duty.
+          try {
+            const expiry = await requireCashierDuty(this.prisma, actor, '/realtime');
+            if (expiry) {
+              client.data.shiftTimer = setTimeout(
+                () => {
+                  client.data.auth.roles = [];
+                  client.data.auth.rooms = [];
+                  for (const room of client.rooms)
+                    if (!room.startsWith('staff-auth:') && room !== client.id)
+                      void client.leave(room);
+                },
+                Math.max(0, expiry - Date.now()),
+              );
+              client.data.shiftTimer.unref?.();
+            }
+          } catch (e) {
+            if (!(e instanceof ForbiddenException)) throw e;
+            actor.roles = [];
+          }
           client.data.auth = {
             kind: 'staff',
             userId: user.id,
-            roles: user.roleAssignments,
+            roles: actor.roles,
             rooms: [] as string[],
           };
-          // Directors receive session revocation events only. Reports refresh via scoped HTTP reads.
           const authorizedRooms = new Set<string>();
-          const operationalRoles = user.roleAssignments.some((a) => a.role === 'director')
+          const operationalRoles = actor.roles.some((a) => a.role === 'director')
             ? []
-            : user.roleAssignments;
+            : actor.roles;
           for (const assignment of operationalRoles) {
             // A refresh hint only. The inbox checks current assignments on every request.
             if (
@@ -245,6 +273,7 @@ export class RealtimeGateway
   }
 
   handleDisconnect(client: Socket) {
+    if (client.data.shiftTimer) clearTimeout(client.data.shiftTimer);
     if (client.data.staffTokenExpiry) clearTimeout(client.data.staffTokenExpiry);
     return runWithCorrelation(this.socketCorrelation(client), () =>
       this.logger.log({
@@ -499,6 +528,13 @@ export class RealtimeGateway
   }
 
   // Invalidate authorised dashboards only. All financial details are fetched over scoped HTTP.
+  shiftChanged(property: string, users: string[]) {
+    if (users.length)
+      this.server
+        .to(users.map((id) => 'staff-auth:user:' + id))
+        .emit('shift.changed', { property });
+  }
+
   collectionsChanged(property: string, outlet?: string) {
     const rooms = ['manager:' + property];
     if (outlet) rooms.push('arrival-outlet:' + outlet, 'arrival-property:' + property);

@@ -94,6 +94,23 @@ test('staff profile drawer protects an unsaved draft and can remove a portrait',
   await expect(drawer).toHaveCount(0);
   expect(f.attempts.at(-1)?.body).toMatchObject({ department: 'Front office', photoDataUrl: null });
 });
+test('staff guidance explains role replacement and security without changing access', async ({
+  page,
+}) => {
+  const f = await accessFixture(page);
+  await page.goto('/access/staff');
+  const guide = page.locator('.staff-action-guide');
+  await guide.locator('summary').click();
+  await expect(guide).toContainText('Entire property');
+  await expect(guide).toContainText('Complete MFA');
+  await expect(guide).toContainText('Security');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await tab(page, 'Roles & scope');
+  await expect(page.locator('.staff-role-hint')).toContainText('Edit to replace');
+  expect(f.attempts).toHaveLength(0);
+});
 test('staff roles and credential operations preserve selected identity and explicit reasons', async ({
   page,
 }) => {

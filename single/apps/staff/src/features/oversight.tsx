@@ -1,3 +1,7 @@
+import { OrderTimes } from './order-times';
+import { OrderOrigins } from './order-origins.js';
+import { SplitTotals } from '../desktop/split-totals.js';
+import { PrintOrder } from './assisted-orders/print-order.js';
 import { godPeriods } from './god-periods.js';
 import { Link } from '@tanstack/react-router';
 import { transactionLabel } from '@hotelqr/contracts';
@@ -8,11 +12,24 @@ import { TaxPanel, taxRows, type Entry } from './oversight-tax.js';
 import { PulsePanel } from './oversight-pulse.js';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { ChartNoAxesCombined, RefreshCw, Printer, FileDown, FileSpreadsheet } from 'lucide-react';
+import {
+  ClipboardList,
+  Wallet,
+  Banknote,
+  Clock3,
+  BadgePercent,
+  ReceiptText,
+  ChartNoAxesCombined,
+  RefreshCw,
+  Printer,
+  FileDown,
+  FileSpreadsheet,
+} from 'lucide-react';
 import { api } from '../lib/api.js';
 import { currentUser } from '../lib/auth.js';
 import { pos } from '../desktop/bridge.js';
 import {
+  rollPaper,
   billState,
   summaryPrintReference,
   documentPdf,
@@ -27,6 +44,8 @@ type Area = 'transactions' | 'god' | 'tax';
 const names = { transactions: 'Transaction Centre', god: 'God View', tax: 'Tax & Compliance' };
 type Person = { id: string; name: string };
 export type Options = {
+  canPrint?: boolean;
+  lastShiftId?: string;
   readOnly?: boolean;
   zone: string;
   full: boolean;
@@ -41,8 +60,13 @@ export type Options = {
     endsAt: string;
   }[];
 };
+import { PaidReversals } from './paid-reversals';
 type Bill = Report['bills'][number] & {
   canViewChanges?: boolean;
+  financialRevision?: number;
+  currency?: string;
+  clockState?: string;
+  printOutletId?: string | null;
   parts?: { outlet: string; staff: string; code: string; net: number; due: number }[];
   ref?: string;
   staff?: string;
@@ -68,6 +92,14 @@ export type Data = Omit<Report, 'bills' | 'receipts'> & {
     businessDay: { outletId: string; status: string };
   }[];
 };
+const periodTitles: Record<string, string> = {
+  Today: 'Daily',
+  'This week': 'Weekly',
+  'This month': 'Monthly',
+  'This quarter': 'Quarterly',
+  'Half year': 'Semi-annual',
+  'This year': 'Yearly',
+};
 export const choices = [
   'Today',
   'Yesterday',
@@ -85,7 +117,11 @@ export function Oversight({
   property,
   area,
   initialPeriod,
+  initialOutlet,
+  initialStaff,
 }: {
+  initialOutlet?: string | undefined;
+  initialStaff?: string | undefined;
   property: string;
   area: Area;
   initialPeriod?: string;
@@ -102,13 +138,20 @@ export function Oversight({
     <main className={area === 'god' ? 'ov ov-god' : 'ov'}>
       <h1>
         {area === 'god' && <ChartNoAxesCombined size={24} />}
-        {names[area]}
+        {initialOutlet !== undefined ? 'Full reports & summaries' : names[area]}
         {initialPeriod && ' · ' + initialPeriod}
       </h1>
       {options.isError ? (
         <p role="alert">{options.error.message}</p>
       ) : options.data ? (
-        <Workspace {...{ property, base, user, area, initialPeriod }} o={options.data} />
+        initialStaff && !options.data.staff.some((s) => s.id === initialStaff) ? (
+          <p role="alert">This profile is unavailable for transaction reporting.</p>
+        ) : (
+          <Workspace
+            {...{ property, base, user, area, initialPeriod, initialStaff, initialOutlet }}
+            o={options.data}
+          />
+        )
       ) : (
         <p>Checking access…</p>
       )}
@@ -116,15 +159,19 @@ export function Oversight({
   );
 }
 function Workspace({
+  initialOutlet,
   property,
   base,
   user,
   area,
   o,
   initialPeriod,
+  initialStaff,
 }: {
+  initialStaff?: string | undefined;
   initialPeriod?: string;
   property: string;
+  initialOutlet?: string | undefined;
   base: string;
   user: string;
   area: Area;
@@ -140,10 +187,19 @@ function Workspace({
   const [period, choose] = useState(initialPeriod ?? 'Today'),
     [custom, range] = useState(interval(today, 'Today')),
     [fiscal, month] = useState(1),
-    [staff, person] = useState(''),
-    [outlet, location] = useState(''),
+    [staff, person] = useState(initialStaff ?? ''),
+    [outlet, location] = useState(initialOutlet || ''),
     [shift, duty] = useState('');
-  const dates = period === 'Custom' ? custom : interval(today, period, fiscal);
+  const [anchor, setAnchor] = useState(today);
+  const calendar = [
+    'Today',
+    'This week',
+    'This month',
+    'This quarter',
+    'Half year',
+    'This year',
+  ].includes(period);
+  const dates = period === 'Custom' ? custom : interval(calendar ? anchor : today, period, fiscal);
   const [history, setHistory] = useState(false);
   const allowHistory =
     area !== 'tax' &&
@@ -173,7 +229,7 @@ function Workspace({
     o.outlets.find((s) => s.id === outlet)?.name ?? (o.full ? 'All outlets' : 'My outlets');
   return (
     <>
-      {area === 'god' && (
+      {area === 'god' && initialOutlet === undefined && (
         <nav aria-label="God View periods" className="god-period-links">
           <Link
             to="/god-view"
@@ -210,9 +266,24 @@ function Workspace({
               }}
             >
               {choices.map((k) => (
-                <option key={k}>{k}</option>
+                <option key={k} value={k}>
+                  {periodTitles[k] ?? k}
+                </option>
               ))}
             </select>
+          </label>
+        )}
+        {calendar && !shift && (
+          <label>
+            Period containing
+            <input
+              type="date"
+              value={anchor}
+              max={today}
+              onChange={(e) => {
+                if (e.target.value && e.target.value <= today) setAnchor(e.target.value);
+              }}
+            />
           </label>
         )}
         {period === 'Financial year' && (
@@ -288,8 +359,11 @@ function Workspace({
                 }}
               >
                 <option value="">Use period</option>
+                <option disabled={!o.lastShiftId} value={o.lastShiftId ?? 'missing'}>
+                  My Last Shift{o.lastShiftId ? '' : ' (none recorded)'}
+                </option>
                 {o.shifts
-                  .filter((s) => !staff || staff === s.userId)
+                  .filter((s) => s.id !== o.lastShiftId && (!staff || staff === s.userId))
                   .map((s) => (
                     <option key={s.id} value={s.id}>
                       {+new Date(s.endsAt) > Date.now()
@@ -333,7 +407,12 @@ function Workspace({
           filter={q.toString()}
           key={path}
           {...{ base, user, area, o, property, stamp }}
-          r={{ ...r, outlet: title, scope: 'selected', title: names[area] }}
+          r={{
+            ...r,
+            outlet: title,
+            scope: 'selected',
+            title: shift ? 'Shift report' : (periodTitles[period] ?? period) + ' report',
+          }}
         />
       ) : (
         <p>Preparing report…</p>
@@ -404,7 +483,7 @@ function Results({
   const labels = (b: Bill) =>
     [
       billState(b),
-      b.split && 'Split',
+      b.split && 'Split from ' + (b.splitSource || 'unknown origin'),
       b.breakfast && 'Breakfast',
       b.credit && 'Discount / credit',
       b.lines?.some((i) => i.promotion) && 'Promo',
@@ -431,6 +510,8 @@ function Results({
         b.destination,
         b.status,
         labels(b),
+        b.orderedBy,
+        b.splitSource,
         staff(b.staff),
         b.parts?.map((p) => p.staff),
         b.lines?.map((i) => i.product),
@@ -439,7 +520,15 @@ function Results({
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
   );
-  async function output(format: 'print' | 'pdf' | 'xlsx') {
+  const [printing, setPrinting] = useState(false);
+  async function output(
+    format: 'print' | 'pdf' | 'xlsx',
+    variant: 'full' | 'main' = 'full',
+    thermal = false,
+  ) {
+    if (printing) return;
+    setPrinting(true);
+    const paper = thermal ? rollPaper(r.paper) : 'a4';
     try {
       const bytes =
         format === 'xlsx'
@@ -465,7 +554,18 @@ function Results({
                   ]
                 : [],
             )
-          : await documentPdf(r, 'full', format === 'pdf' ? 'a4' : r.paper);
+          : await documentPdf(
+              {
+                ...r,
+                title: r.title?.replace(
+                  / report$/,
+                  variant === 'main' ? ' summary' : ' full report',
+                ),
+              },
+              variant,
+              paper,
+              format === 'print',
+            );
       if (!pos)
         say(
           browserDocument(
@@ -500,39 +600,68 @@ function Results({
                     '-' +
                     area,
                   r.from,
-                  'full',
+                  variant,
                 ),
                 r.outletId,
                 user,
                 undefined,
                 r.zone,
+                { kind: 'summary', a4: !thermal, repeat: r.marked, embedded: r.style?.copies },
               )) ?? 'Check printer')
             : await pos.saveSummary(bytes, format, user),
         );
     } catch (e) {
       say(String(e));
+    } finally {
+      setPrinting(false);
     }
   }
   const t = r.totals;
+  const icons = [ClipboardList, Banknote, Wallet, Clock3, BadgePercent, ReceiptText];
   return (
     <>
       <div className="ov-row ov-summary">
-        <p>
-          {r.outlet} · {r.operator ?? 'All staff'} · {stamp(r.from)} – {stamp(r.to)} · {o.zone}
-          <br />
-          Updated {stamp(r.issued)} · Sales by order credit, collections by collector. Balances
-          reflect current settlements.
-        </p>
+        {area === 'god' ? (
+          <div className="god-context">
+            <strong>
+              {r.outlet} · {r.operator ?? 'All staff'}
+            </strong>
+            <span>
+              {stamp(r.from)} – {stamp(r.to)} · {o.zone}
+            </span>
+            <small>Updated {stamp(r.issued)}</small>
+          </div>
+        ) : (
+          <p>
+            {r.outlet} · {r.operator ?? 'All staff'} · {stamp(r.from)} – {stamp(r.to)} · {o.zone}
+            <br />
+            Updated {stamp(r.issued)} · Sales by order credit, collections by collector. Balances
+            reflect current settlements.
+          </p>
+        )}
+        {area === 'transactions' && <PaidReversals property={property} onSuccess={say} />}
+        {(o.canPrint || o.rights.includes('export')) && (
+          <>
+            <button disabled={printing} onClick={() => void output('print')}>
+              <Printer />
+              Full report · A4
+            </button>
+            <button disabled={printing} onClick={() => void output('print', 'main')}>
+              <Printer />
+              Summary · A4
+            </button>
+            <button disabled={printing} onClick={() => void output('print', 'main', true)}>
+              <Printer />
+              Summary · POS
+            </button>
+            <button disabled={printing} onClick={() => void output('pdf')}>
+              <FileDown />
+              Save full PDF
+            </button>
+          </>
+        )}
         {o.rights.includes('export') && (
           <>
-            <button onClick={() => void output('print')}>
-              <Printer />
-              Print summary
-            </button>
-            <button onClick={() => void output('pdf')}>
-              <FileDown />
-              PDF
-            </button>
             <button onClick={() => void output('xlsx')}>
               <FileSpreadsheet />
               Excel
@@ -541,21 +670,47 @@ function Results({
         )}
       </div>
       <div role="status">{note}</div>
-      <div className="ov-stats">
-        {[
-          ['Orders', t.orders, 'Orders'],
-          ['Sales', cash(t.sales), 'Summary'],
-          ['Net collected', cash(t.net), 'Payments'],
-          ['Outstanding', cash(t.outstanding), 'Outstanding'],
-          ['Credits', cash(t.credits), 'Discounts'],
-          ['VAT', cash(t.vat), 'Summary'],
-        ].map(([label, value, target]) => (
-          <button key={label} onClick={() => select(String(target))}>
-            {label}
-            <strong>{value}</strong>
-          </button>
-        ))}
+      <div className="ov-report-grid">
+        {area === 'god' ? (
+          <OrderOrigins bills={r.bills} money={cash} />
+        ) : (
+          <SplitTotals bills={r.bills} money={cash} />
+        )}
+        <div className="ov-kpis">
+          <h3>Combined sales</h3>
+          <div className="ov-stats">
+            {[
+              ['Orders', t.orders, 'Orders'],
+              ['Sales', cash(t.sales), 'Summary'],
+              ['Net collected', cash(t.net), 'Payments'],
+              ['Outstanding', cash(t.outstanding), 'Outstanding'],
+              ['Credits', cash(t.credits), 'Discounts'],
+              ['VAT', cash(t.vat), 'Summary'],
+            ].map(([label, value, target], i) => {
+              const Icon = icons[i]!;
+              return (
+                <button key={label} onClick={() => select(String(target))}>
+                  <span>
+                    <Icon size={16} aria-hidden="true" />
+                    {label}
+                  </span>
+                  <strong>{value}</strong>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
+      {area === 'god' && (
+        <>
+          {' '}
+          <SplitTotals bills={r.bills} money={cash} />
+          <p className="god-key">
+            Sales follow order credit. Collections follow the collector. Outstanding amounts reflect
+            current settlements.
+          </p>
+        </>
+      )}
       {!!r.collections?.length && (
         <section className="ov-card">
           <h3>Paystack collections · payment date</h3>
@@ -626,7 +781,7 @@ function Results({
             ])}
           />
         ) : tab === 'Items sold' ? (
-          <ItemCountTable items={r.items} money={cash} />
+          <ItemCountTable zone={r.zone} items={r.items} money={cash} />
         ) : tab === 'Summary' ? (
           <Table
             columns={['Measure', 'Value']}
@@ -677,7 +832,7 @@ function Results({
             <Table
               columns={[
                 'Order / record',
-                'Placed',
+                'Order and payment',
                 'Outlet',
                 'Destination',
                 'Staff',
@@ -694,10 +849,29 @@ function Results({
                 >
                   {b.number} · {b.dailyNumber}
                 </button>,
-                stamp(b.at),
+                <OrderTimes order={{ ...b, placedAt: b.at }} zone={o.zone} />,
                 b.outlet,
                 b.destination,
-                b.parts?.map((p) => p.staff ?? 'Unassigned').join(' / ') || staff(b.staff),
+                b.split ? (
+                  <div>
+                    <strong>
+                      Ordered by {b.orderedBy || 'Unknown'} · {b.splitSource}
+                    </strong>
+                    {b.parts?.length ? (
+                      b.parts.map((p) => (
+                        <div key={p.code}>
+                          {p.outlet} · {p.staff ? 'Credited to ' + p.staff : 'Awaiting assignment'}
+                        </div>
+                      ))
+                    ) : (
+                      <div>
+                        {b.outlet} · {staff(b.staff)}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  staff(b.staff)
+                ),
                 b.status + ' ' + labels(b),
                 cash(b.amount),
                 cash(b.due),
@@ -722,10 +896,22 @@ function Results({
             {detail.destination} · {detail.method} · {cash(detail.amount)} · VAT {cash(detail.vat)}{' '}
             · Credits {cash(detail.credit)}
           </p>
+          <OrderTimes order={{ ...detail, placedAt: detail.at }} zone={o.zone} />
+          {detail.split && (
+            <p>
+              Ordered by {detail.orderedBy || 'Unknown'} · {detail.splitSource}
+            </p>
+          )}
           {detail.parts && (
             <Table
               columns={['Outlet', 'Credited to', 'Record', 'Sale', 'Due']}
-              rows={detail.parts.map((p) => [p.outlet, p.staff, p.code, cash(p.net), cash(p.due)])}
+              rows={detail.parts.map((p) => [
+                p.outlet,
+                p.staff || 'Awaiting assignment',
+                p.code,
+                cash(p.net),
+                cash(p.due),
+              ])}
             />
           )}
           <Table
@@ -740,8 +926,40 @@ function Results({
           />
           {area === 'transactions' && detail.ref && (
             <>
+              {new URLSearchParams(filter).get('archived') !== 'yes' &&
+                !detail.split &&
+                detail.method &&
+                detail.printOutletId &&
+                detail.currency && (
+                  <PaidReversals
+                    key={detail.ref}
+                    property={property}
+                    onSuccess={say}
+                    order={{
+                      id: detail.ref,
+                      number: detail.number,
+                      status: detail.status,
+                      paymentState: detail.clockState === 'Paid' ? 'paid' : null,
+                      paymentMethod: detail.method,
+                      totalMinor: detail.amount,
+                      financialRevision: detail.financialRevision,
+                      currency: detail.currency,
+                      outletId: detail.printOutletId,
+                    }}
+                  />
+                )}
               {new URLSearchParams(filter).get('archived') !== 'yes' && !o.readOnly && (
-                <button onClick={() => act(true)}>Manage order</button>
+                <>
+                  {pos && detail.printOutletId && (
+                    <PrintOrder
+                      key={detail.ref}
+                      outletId={detail.printOutletId}
+                      reference={detail.ref}
+                      label="Print transaction"
+                    />
+                  )}
+                  <button onClick={() => act(true)}>Manage order</button>
+                </>
               )}
             </>
           )}

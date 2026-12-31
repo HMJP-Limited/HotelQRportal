@@ -1,3 +1,5 @@
+import type { ExecutionContext } from '@nestjs/common';
+import { runWithTenantScope } from '../prisma/tenant-context.js';
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { PrismaClient } from '@prisma/client';
@@ -215,6 +217,68 @@ describe('NFR-SEC-005/006 privileged staff MFA and step-up', () => {
     },
   );
 
+  it('checks every Super Admin action with an MFA proof limited to one request in the same session', async () => {
+    const id = randomUUID(),
+      email = id + '@example.invalid';
+    await prisma.user.create({
+      data: {
+        id,
+        email,
+        name: 'Admin verification',
+        propertyId,
+        passwordHash: await hashPassword(password),
+        roleAssignments: { create: { propertyId, role: 'group_admin' } },
+      },
+    });
+    try {
+      await expect(auth.login(email, password)).rejects.toMatchObject({ status: 403 });
+      const setup = await auth.startMfaEnrollment(email, password);
+      const session = await auth.confirmMfaEnrollment(email, password, currentTotp(setup.secret));
+      const login = await auth.login(email, password, session.recoveryCodes[0]);
+      const claims = jwtGuard.verifyJwt(session.accessToken);
+      const req = (method: string, path: string, proof?: string, token = session.accessToken) =>
+        runWithTenantScope([propertyId], () =>
+          jwtGuard.canActivate({
+            getClass: () => class Admin {},
+            getHandler: () => function page() {},
+            switchToHttp: () => ({
+              getRequest: () => ({
+                headers: { authorization: 'Bearer ' + token, 'x-step-up-token': proof },
+                method,
+                url: path,
+                routeOptions: { url: path },
+              }),
+            }),
+          } as unknown as ExecutionContext),
+        );
+      const route = '/api/v1/admin/properties/:propertyId/access-groups';
+      expect(await req('GET', route)).toBe(true);
+      expect(await req('POST', '/api/v1/auth/mfa/step-up')).toBe(true);
+      const denied = { response: { error: { code: 'STEP_UP_REQUIRED' } } };
+      for (const method of ['POST', 'PUT', 'PATCH', 'DELETE'])
+        await expect(req(method, route)).rejects.toMatchObject(denied);
+      await expect(req('GET', '/api/v1/greetings/:property/export')).rejects.toMatchObject(denied);
+      await expect(auth.stepUp(id, undefined, claims.mfaAt, claims.fid)).rejects.toMatchObject({
+        status: 401,
+      });
+      const { stepUpToken } = await auth.stepUp(
+        id,
+        session.recoveryCodes[1],
+        claims.mfaAt,
+        claims.fid,
+      );
+      await expect(req('PUT', route, stepUpToken, login.accessToken)).rejects.toMatchObject(denied);
+      const both = await Promise.allSettled([
+        req('PUT', route, stepUpToken),
+        req('PUT', route, stepUpToken),
+      ]);
+      expect(both.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      await expect(req('DELETE', route, stepUpToken)).rejects.toMatchObject(denied);
+    } finally {
+      await prisma.roleAssignment.deleteMany({ where: { userId: id } });
+      await prisma.user.delete({ where: { id } });
+    }
+  });
   it('withholds a Director session after a passkey and consumes app challenges only once', async () => {
     const id = randomUUID();
     const keyId = randomUUID();

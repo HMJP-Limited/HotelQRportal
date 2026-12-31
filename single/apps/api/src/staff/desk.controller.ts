@@ -1,3 +1,4 @@
+import { limitedManager, gmStaffRoles } from '../auth/team-scope.js';
 import { storeReviews } from '../catalog/stores.js';
 import {
   BadRequestException,
@@ -52,6 +53,7 @@ export const deskCommand = z.discriminatedUnion('action', [
   z.strictObject({
     ...base,
     action: z.literal('handover'),
+    complaint: z.boolean().optional(),
     title: z.string().trim().min(2).max(100),
     urgent: z.boolean(),
     assignee: uuid.optional(),
@@ -100,6 +102,7 @@ export const deskCommand = z.discriminatedUnion('action', [
 ]);
 type Command = z.infer<typeof deskCommand>;
 type Item = {
+  guest_complaint: boolean;
   id: string;
   outlet_id: string;
   kind: string;
@@ -431,13 +434,18 @@ export class DeskController {
             people: (await people(this.db, p, sh.outletId!, sh.role)).filter((x) => x.id !== a.id),
           });
       }
+      const limited = !hand && limitedManager(a, p);
       const items = await this.db.$queryRaw<
         (Item & { creator: string; target?: string })[]
-      >`select d.*, u.name creator,v.name target from staff_desk_items d join users u on u.id=d.author left join users v on v.id=d.assignee where d.property_id=${p} and outlet_id=any(${ids}::text[]) and (kind='handover')=${hand} and (${hand} or author=${a.id} or assignee=${a.id} or outlet_id=any(${ids.filter(s.review)}::text[])) order by (d.status in ('open','pending','offered','acknowledged')) desc,d.updated desc limit 500`;
+      >`select d.*, u.name creator,v.name target from staff_desk_items d join users u on u.id=d.author left join users v on v.id=d.assignee where d.property_id=${p} and outlet_id=any(${ids}::text[]) and (kind='handover')=${hand}
+      and (not ${limited} or author=${a.id} or assignee=${a.id} or not exists (
+        select 1 from role_assignments ra where ra."propertyId"=${p} and ra."userId" in (d.author,d.assignee)
+        and ra.role <> all(${gmStaffRoles}::text[])))
+      and (not guest_complaint or author=${a.id} or assignee=${a.id} or outlet_id=any(${ids.filter(s.manage)}::text[])) and (${hand} or author=${a.id} or assignee=${a.id} or outlet_id=any(${ids.filter(s.review)}::text[])) order by (d.status in ('open','pending','offered','acknowledged')) desc,d.updated desc limit 500`;
       for (const d of items)
         rows.push({
           id: d.id,
-          kind: d.kind,
+          kind: d.guest_complaint ? 'guest_complaint' : d.kind,
           title: d.title,
           who: d.creator + (d.target ? ' → ' + d.target : ''),
           detail: d.note,
@@ -721,7 +729,21 @@ export class DeskController {
           let start: Date | null = null,
             end: Date | null = null,
             shift: string | null = null;
-          if (b.action === 'swap') {
+          if (hand) {
+            const duty = await tx.staffShift.findFirst({
+              where: {
+                propertyId: p,
+                userId: a.id,
+                status: { not: 'cancelled' },
+                startsAt: { lte: new Date() },
+                endsAt: { gt: new Date() },
+                OR: [{ outletId: oid }, { outletId: null }],
+              },
+              orderBy: { startsAt: 'desc' },
+              select: { id: true },
+            });
+            shift = duty?.id ?? null;
+          } else if (b.action === 'swap') {
             const sh = await shiftCheck(tx, p, oid, b.shift, a.id, b.assignee);
             start = sh.startsAt;
             end = sh.endsAt;
@@ -747,16 +769,42 @@ export class DeskController {
               : stamp(start!, data.zone) + ' – ' + stamp(end!, data.zone);
           const status = hand ? 'open' : shift ? 'offered' : 'pending';
           check(
-            await tx.$executeRaw`insert into staff_desk_items(id,property_id,outlet_id,kind,author,assignee,title,note,urgent,status,starts,ends,shift_id)values(${b.request},${p},${oid},${b.action},${a.id},${assignee},${title},${b.note},${b.action === 'handover' && b.urgent},${status},${start},${end},${shift}) on conflict do nothing`,
+            await tx.$executeRaw`insert into staff_desk_items(id,property_id,outlet_id,kind,author,assignee,title,note,urgent,status,starts,ends,shift_id,guest_complaint)values(${b.request},${p},${oid},${b.action},${a.id},${assignee},${title},${b.note},${b.action === 'handover' && b.urgent},${status},${start},${end},${shift},${b.action === 'handover' && !!b.complaint}) on conflict do nothing`,
             'Already submitted. Check the open requests.',
           );
-          await audit(tx, p, a, b.request, b.action);
+          await audit(
+            tx,
+            p,
+            a,
+            b.request,
+            b.action === 'handover' && b.complaint ? 'complaint.created' : b.action,
+          );
           return { id: b.request };
         }
         const [item] = await tx.$queryRaw<
           Item[]
         >`select * from staff_desk_items where id=${b.id} and property_id=${p} and outlet_id=${oid} for update`;
         allow(item && (item.kind === 'handover') === (page === 'shift-handover'));
+        allow(
+          !item.guest_complaint || item.author === a.id || item.assignee === a.id || s.manage(oid),
+        );
+        if (
+          limitedManager(a, p) &&
+          (b.action === 'approve' || (b.action === 'decline' && item.status === 'pending'))
+        ) {
+          const participants = [item.author, ...(item.assignee ? [item.assignee] : [])];
+          const eligibleCount = await tx.user.count({
+            where: {
+              id: { in: participants },
+              status: 'active',
+              roleAssignments: {
+                some: { propertyId: p, role: { in: gmStaffRoles } },
+                none: { propertyId: p, role: { notIn: gmStaffRoles } },
+              },
+            },
+          });
+          allow(eligibleCount === participants.length);
+        }
         check(item.revision === b.revision);
         allow(commands(item, s, a.id).includes(b.action));
         if (['comment', 'resolve', 'reopen', 'decline'].includes(b.action))
@@ -787,7 +835,7 @@ export class DeskController {
           at: new Date().toISOString(),
         };
         await tx.$executeRaw`update staff_desk_items set status=${status},updated=now(),revision=revision+1,history=history||${JSON.stringify([event])}::jsonb where id=${b.id}`;
-        await audit(tx, p, a, b.id, b.action);
+        await audit(tx, p, a, b.id, item.guest_complaint ? 'complaint.' + b.action : b.action);
         return { id: b.id };
       },
       { isolationLevel: 'Serializable' },

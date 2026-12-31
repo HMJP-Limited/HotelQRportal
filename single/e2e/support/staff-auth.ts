@@ -51,7 +51,10 @@ export async function signInStaff(page: Page) {
   const recoveryConfirmation = page.getByRole('button', {
     name: 'I have stored these safely',
   });
-  const welcome = page.getByRole('heading', { name: /Welcome|Operations overview/ });
+  const welcome = page.getByRole('heading', {
+    level: 1,
+    name: /^(Hotel Operations Dashboard|Operations overview)$/,
+  });
   // MFA enrollment renders recovery codes asynchronously after the confirm
   // response. Wait for either valid post-authentication state before deciding
   // whether the one-time acknowledgement is required.
@@ -116,4 +119,44 @@ function totp(secret: string): string {
   const hash = createHmac('sha1', key).update(counter).digest();
   const offset = hash[hash.length - 1]! & 15;
   return ((hash.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).toString().padStart(6, '0');
+}
+
+// Keep the two ten-design journeys below the ten-approvals-per-minute limit.
+let lastDesignApproval = 0;
+const approvalWindow = 60_000;
+const designInterval = approvalWindow / 10 + 500;
+
+// Staff approval sends a challenge and a response. Reserve eight requests for
+// the kitchen and schedule tests, which share the hotel owner's test account.
+export async function waitForStaffApprovalWindow() {
+  const delay = lastDesignApproval + approvalWindow + 1500 - Date.now();
+  if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+}
+
+export async function fixtureActionCode(page: Page, pace = true) {
+  const database = process.env.E2E_DATABASE_URL ?? process.env.DATABASE_URL;
+  const email = process.env.BOOTSTRAP_ADMIN_EMAIL;
+  if (
+    !database ||
+    !email ||
+    !/^hotelqr(?:portal|-ci|-docs)-(?:staff|owner)$/.test(new URL(page.url()).hostname)
+  )
+    throw new Error('Action approval requires the local test environment');
+  if (pace) {
+    const delay = lastDesignApproval + designInterval - Date.now();
+    if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+    lastDesignApproval = Date.now();
+  }
+  return fixtureStaffMfaCode(database, email);
+}
+
+/** Complete a real in-session approval only on a named, disposable test UI. */
+export async function approveFixtureAction(page: Page) {
+  const prompt = page.getByRole('dialog', { name: /^(Security check|Confirm your identity)$/ });
+  await expect(prompt).toBeVisible({ timeout: 10000 });
+  await prompt
+    .getByRole('textbox', { name: 'Authenticator or recovery code' })
+    .fill(await fixtureActionCode(page, new URL(page.url()).hostname.endsWith('-owner')));
+  await prompt.getByRole('button', { name: 'Verify and continue' }).click();
+  await expect(prompt).toBeHidden();
 }

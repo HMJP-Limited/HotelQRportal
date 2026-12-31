@@ -1,3 +1,4 @@
+import { creditWindow } from '../order/shift-credit.js';
 import { mergedPayment } from './merged-payment.js';
 import { financials, displayAmounts } from './order-financials.js';
 import { assertCollectionWindow } from './shift-balances.js';
@@ -233,7 +234,19 @@ export class TillController {
     const window = await tillOrderWindow(this.db, actor, outlet.propertyId, id, period);
     const where: import('@prisma/client').Prisma.OrderWhereInput = {
       outletId: id,
-      ...(window && { placedAt: { gte: window.start, lt: window.end } }),
+      ...(period === 'last_shift'
+        ? window && outlet.propertyId
+          ? {
+              AND: await creditWindow(
+                this.db,
+                outlet.propertyId,
+                window.start,
+                window.end,
+                window.shiftId,
+              ),
+            }
+          : { id: { in: [] } }
+        : window && { placedAt: { gte: window.start, lt: window.end } }),
       trackCashCollection: true,
       isSynthetic: false,
       paymentMethod: 'cash_on_delivery',
@@ -242,7 +255,8 @@ export class TillController {
         ? { OR: [{ deliveredAt: null }, { deliveredAt: { gt: legacy.closedAt } }] }
         : {}),
     };
-    if (searchNumber) where.AND = await orderSearch(this.db, searchNumber, [id], where);
+    if (searchNumber)
+      where.AND = [where.AND ?? {}, await orderSearch(this.db, searchNumber, [id], where)].flat();
     const orders = await this.db.order.findMany({
       where,
       orderBy: [{ placedAt: 'desc' }, { id: 'desc' }],

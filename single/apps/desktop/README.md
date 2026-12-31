@@ -1,5 +1,19 @@
 # HotelQR POS for Windows x64
 
+RC48.366 shows each stock movement with the responsible staff member and time. Items Sold reports show net receipts after corrections, physical count and variance. Shift summaries include breakfast sales for the local date the shift began.
+
+RC48.127 adds Supervisor and Stock Keeper dashboards with scoped duty queues and independent correction controls.
+
+RC48.126 updates staff workspace tables, adds the My shift menu and groups notifications by conversation, outlet, type or day.
+
+RC48.125 adds the Hotel Operations Dashboard, scoped follow-ups, staff support tickets and updated stock, split sales and preparation queues. Existing terminal assignments are preserved.
+
+RC48.124 unifies the five management workspaces, consolidates legacy Manager identities under Hotel Manager and updates split bills, outlet stock and sales reporting.
+
+RC48.123 opens food and drink menus on personal favourites and redesigns God View, Daily Summary and split order printouts.
+
+RC48.122 includes stock movements and reconciled closing balances in Items Sold, Daily Summary sales and outstanding balances by split order origin, and optional hotel-local times for order and sales date ranges.
+
 See the [RC47 breakfast, reporting and category guide](RC47.md).
 
 See the [POS release roadmap](ROADMAP.md) for open and deferred releases, and the [RC46 barcode sales guide](RC46.md). The [RC45 pilot guide](RC45.md) covers reports, orders and SKU setup.
@@ -75,6 +89,31 @@ The print window validates the receipt in its sandbox. Thermal pages keep their 
 
 For a timestamped package set HQR_TIMESTAMP_URL to the approved HTTPS RFC 3161 service before running build.sh with signing enabled. Record the installer digest and verify the full certificate chain and timestamp on the target Windows image before stable release.
 
+### Stock Taking Worksheet II in RC48.115
+
+Open **My Orders → Print stock worksheet**, select the bar and choose **II — Opening count and stock added**. Use **Opening** for the units on hand when yesterday began. Record only additional units received that day in **Added**. Enter zero when none were received. Worksheet I remains the default for sales and physical counts. Both worksheets use the Stock Count template and the selected outlet’s worksheet print rules. Printing or saving a PDF leaves inventory unchanged.
+
+### Compact worksheets in RC48.114
+
+The worksheet follows the summary heading with an Internal badge, outlet, sales date and print time. The Stock Count template controls paper, logo, contact, staff name, text size, spacing, footer and default copies. Outlet print rules can override the printer and copies. The A4 download has one copy. Product codes sit alongside the name when space allows on sheets and directly below it on rolls.
+
+### Stock taking and shift activity in RC48.113
+
+Open **My Orders → Print stock worksheet** and select the supplying bar. The worksheet uses yesterday’s calendar date in the hotel’s time zone. Enter units sold in **Sold** and the physical balance in **Count**. Record zero explicitly and leave unresolved entries blank for review. Inactive products remain listed so leftover stock can be counted. Printing a worksheet never posts a stock adjustment.
+
+**Summary → Items sold** shows each recorded product’s opening and closing quantities for the report window. Balances include everyone’s movements at the outlet, even when the sales filter covers just one person. An open period shows the balance so far. A dash or N/A means that a balance is unavailable. Previously sealed reports retain their original data.
+
+**Operations overview** opens on **My shift** using the same outlet windows as My Orders. An overnight shift includes activity after midnight. Use Daily, Weekly, Monthly or Yearly for calendar periods.
+
+### Outlet print rules in RC48.112
+
+In QR Admin, a Super Admin can open **Print & Document Management → Outlet Print Rules**. Choose the outlet, document and event. Select **Do not print**, one to three copies or **Use hotel default** to remove an override. Save and complete identity verification. Changes are audited. Reload before editing if another administrator saved first.
+
+- Configure manual prints, supported automatic events and reprints separately. Automatic preparation still requires an eligible station route. Automatic merged payment receipts require an explicit rule. A printing failure never calls for collecting payment again.
+- On Windows, enter the exact queue name installed on the affected terminals or leave the field empty for the terminal default. A missing named printer stops the job. Kitchen and bar gateways use their own configured printer IDs. Browser and mobile print dialogs select their own printers.
+- Merged checks and receipts use the combined bill template. The daily breakfast report uses the summary template and the configured rooms outlet. Each copy includes both sections in order. Long lists continue onto additional pages.
+- Verify routing with the intended outlet, terminal and paper size. Offline printing uses the last synced templates and rules. Let terminals reconnect after settings change.
+
 ### Check for updates
 
 Open POS terminal → Check for updates. QR Admin assigns releases. Leave POS open while the Windows service stages both signed packages. Finish print reviews, sync work and close tills. During the approved window, choose Close POS and install and confirm. Close all other POS sessions, then reopen after installation and check the version. An interactive RC24 or RC25 installation upgrades the service for immediate checks. Older service versions stage on their existing polling interval.
@@ -84,3 +123,33 @@ RC25 keeps the update dialog polling while other POS widgets refresh. Leave the 
 ### Windows updater repair
 
 From RC35, open **POS terminal → Repair updater** or choose **HotelQR Updater Repair** from Windows Start. Both paths use the signed copy installed on this PC. Follow the [repair and diagnostics instructions](updates/README.md) before changing the Windows service.
+
+## RC48.116
+
+Cashiers start a shift before trading and can request an extension when it ends. Scan a guest check or sales receipt in Till to review the order before taking payment. QR Admin controls barcode and QR printing. Food and drink favourites rank separately. Items Sold and breakfast worksheets use the compact layouts.
+
+## RC48.121
+
+My Last Shift uses recorded shift boundaries for summaries, printouts and exports, including overnight shifts.
+
+## RC48.120
+
+My Orders includes My Last Shift for the latest completed shift. Food and drinks each show up to 24 automatic favourites ranked by units sold, followed by other manually saved favourites.
+
+Staff Shifts supports End Shift Now with a verified review and a closing summary. All Orders supports separately granted reversal requests and decisions for manual POS and transfer recording errors. An independent reviewer must verify the evidence and any duplicate link. No bank refund is issued.
+
+## RC48.119
+
+In All Orders, select one or more orders and choose Move to Shift. Select the staff member and shift, enter the correction reason and review before confirming. Super Admin can grant orders.move_shift per outlet. Sales and tracked stock follow the selected shift. Receipts and payment collectors retain their original timestamps and identity.
+
+## RC48.118
+
+Approved Windows tills can verify the device before shift check-in. Cashiers see shift times, extension decisions and the next available action. Orders and payments still require an active shift.
+
+For transaction printing, select the staff profile, choose **Master PIN · Print transactions**, select your own saved Super Admin profile and complete PIN and authenticator verification. This opens a full administrator session filtered to the selected staff member. Sign out after printing. Use **My PIN & profile** after full sign-in to enrol on each approved PC.
+
+Staff with breakfast reporting access can print the selected service date through the Rooms print rules, including past dates outside breakfast hours.
+
+## RC48.117
+
+Items Sold shows ADDED alongside ST-B4. ST-A is expected stock after regular and executive sales. Earlier sealed reports retain their original balances.

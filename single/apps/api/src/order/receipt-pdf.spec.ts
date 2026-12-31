@@ -107,6 +107,8 @@ describe('receipt printing', () => {
       const calls = words.mock.calls.map(([text]) => text);
       expect(calls).not.toContain('Duplicate Name');
       expect(calls).toContain('SALES RECEIPT');
+      expect(calls).toContain('Order time');
+      expect(calls.indexOf('Order time')).toBeLessThan(calls.indexOf('Payment time'));
       expect(calls).toContain(sample.order.number);
       expect(calls.slice(calls.indexOf('Staff'), calls.indexOf('Payment time') + 1)).toEqual([
         'Staff',
@@ -131,7 +133,7 @@ describe('receipt printing', () => {
       const draw = vi.spyOn(PDFPage.prototype, 'drawText');
       const rectangle = vi.spyOn(PDFPage.prototype, 'drawRectangle');
       try {
-        const settings = { ...context, paper, kind: 'check' as const };
+        const settings = { ...context, paper, kind: 'check' as const, lookup: 'off' as const };
         const ordinary = await buildReceiptPdf(sample, 'Hotel', settings);
         expect(draw.mock.calls.map(([text]) => text)).not.toContain('Responsible person signature');
         const ordinaryBoxes = rectangle.mock.calls.length;
@@ -676,6 +678,60 @@ it.each(['barcode', 'qr'] as const)(
       expect(text()).not.toContain('9988776655');
     } finally {
       spy.mockRestore();
+    }
+  },
+);
+
+it.each(['check', 'sales'] as const)(
+  'prints exactly the selected lookup format on %s',
+  async (kind) => {
+    const text = vi.spyOn(PDFPage.prototype, 'drawText');
+    const images = vi.spyOn(PDFPage.prototype, 'drawImage');
+    const bars = vi.spyOn(PDFPage.prototype, 'drawRectangle');
+    try {
+      for (const lookup of [undefined, 'barcode', 'qr', 'off'] as const) {
+        text.mockClear();
+        images.mockClear();
+        bars.mockClear();
+        await buildReceiptPdf(sample, 'Test Hotel', { ...context, kind, lookup, paper: '58mm' });
+        const labels = text.mock.calls
+          .map(([label]) => label)
+          .filter((label) => label.includes('STAFF LOOKUP'));
+        expect(labels).toHaveLength(lookup === 'off' ? 0 : 1);
+        expect(images.mock.calls).toHaveLength(lookup === 'qr' ? 1 : 0);
+        const barcode = !lookup || lookup === 'barcode';
+        expect(bars.mock.calls.some(([rect]) => rect?.height === 36 && (rect.width ?? 0) < 2)).toBe(
+          barcode,
+        );
+        if (barcode) expect(labels[0]).toMatch(/\d{20}$/);
+        if (lookup === 'qr') expect(labels[0]).toContain('HQA5199E3C5A6E4F58');
+      }
+    } finally {
+      text.mockRestore();
+      images.mockRestore();
+      bars.mockRestore();
+    }
+  },
+);
+
+it.each(['check', 'sales', 'kot', 'bot', 'digital', 'vat'] as const)(
+  'prints both local times on %s and ignores newer failed payments',
+  async (kind) => {
+    const words = vi.spyOn(PDFPage.prototype, 'drawText');
+    try {
+      const p = context.payments![0]!;
+      await buildReceiptPdf(sample, 'Hotel', {
+        ...context,
+        kind,
+        payments: [p, { ...p, status: 'failed', paidAt: new Date('2026-12-01T10:50:00Z') }],
+      });
+      const text = words.mock.calls.map(([str]) => str).join(' ');
+      expect(text).toMatch(/Order time.*11:15/i);
+      expect(text).toMatch(/Payment time.*11:16/i);
+      expect(text.includes('I certify')).toBe(kind === 'kot');
+      if (kind === 'kot') expect(text).toContain('Signature:');
+    } finally {
+      words.mockRestore();
     }
   },
 );

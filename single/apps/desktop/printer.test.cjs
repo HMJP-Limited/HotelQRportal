@@ -49,3 +49,21 @@ test('new print jobs never evict unconfirmed output', () => {
   assert.equal(result.length, 50);
   assert.equal(result.at(-1), review);
 });
+
+test('outlet jobs enforce copies, exact destination, suppression and separate reprints',()=>{
+ const { printPlan }=require('./printer.cjs');
+ const plan={original:{printer:'Front desk',copies:2},embedded:3,repeat:{printer:null,copies:0}};
+ assert.deepEqual(printPlan(plan,false),{printer:'Front desk',copies:2,embedded:3});
+ assert.throws(()=>printPlan(plan,true),/disabled/);
+ assert.deepEqual(printPlan(undefined,false),{});
+ for(const printer of ['Microsoft Print to PDF','\\\\host\\share','Fax',''])assert.throws(()=>printPlan({...plan,original:{printer,copies:1}},false));
+ for(const embedded of [0,4,1.5])assert.throws(()=>printPlan({...plan,embedded},false));
+});
+
+test('manual A4 reports open printer selection and never silently target the receipt queue', () => {
+  const a4 = receiptOptions('Xprinter XP-80', true, { width: 210000, height: 297000 }, true);
+  assert.equal(a4.silent, false);
+  assert.equal(a4.pageSize, 'A4');
+  assert.equal(a4.deviceName, undefined);
+  assert.throws(() => receiptOptions('', false, { width: 80000, height: 200000 }, true));
+});

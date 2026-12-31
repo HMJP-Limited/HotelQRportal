@@ -20,12 +20,12 @@ test('compares page and action access, opens group details, and downloads the fu
   await expect(table.getByRole('row')).toHaveCount(1 + STAFF_ACCESS_GROUPS.length);
   const owner = table
     .getByRole('row')
-    .filter({ has: page.getByRole('button', { name: 'View Hotel owner access details' }) });
+    .filter({ has: page.getByRole('button', { name: 'View Super Admin access details' }) });
   const front = table
     .getByRole('row')
     .filter({ has: page.getByRole('button', { name: 'View Front desk access details' }) });
   // The hotel-wide owner has an explicit order-entry exception.
-  expect(await owner.locator('td').allTextContents()).toEqual(Array(13).fill('Allowed'));
+  expect(await owner.locator('td').allTextContents()).toEqual(Array(15).fill('Allowed'));
   expect(await front.locator('td').allTextContents()).toEqual([
     'Allowed',
     'Allowed',
@@ -34,9 +34,8 @@ test('compares page and action access, opens group details, and downloads the fu
     'Restricted',
     'Restricted',
     'Restricted',
-    'Restricted',
-    'Restricted',
-    ...Array(3).fill('Restricted'),
+    'Allowed',
+    ...Array(6).fill('Restricted'),
     'Allowed',
   ]);
   await page.getByRole('button', { name: 'Management & admin', exact: true }).click();
@@ -71,13 +70,16 @@ test('compares page and action access, opens group details, and downloads the fu
   const csv = await readFile((await download.path())!, 'utf8');
   expect(csv).toContain('Approve / reject expenses');
   expect(csv).toContain('Front desk');
-  const rowsPerGroup = STAFF_PORTAL_PAGES.length + STAFF_ACTION_ACCESS.length + 4 + 1; // Reporting defaults and QR Admin
-  expect(csv.split('\r\n').filter((row) => row.includes('\"Reporting defaults\"'))).toHaveLength(
+  expect(csv).toContain('"hotel_manager","Operations","Manage operational staff","Allowed"');
+  expect(csv).toContain('"hotel_manager","Reporting defaults","God View","Allowed"');
+  expect(csv).toContain('"hotel_manager","Reporting defaults","Tax & Compliance","Restricted"');
+  const rowsPerGroup = STAFF_PORTAL_PAGES.length + STAFF_ACTION_ACCESS.length + 17 + 4 + 6 + 1; // Greetings, reports, operating duties and QR Admin
+  expect(csv.split('\r\n').filter((row) => row.includes('"Reporting defaults"'))).toHaveLength(
     STAFF_ACCESS_GROUPS.length * 4,
   );
   expect(csv.split('\r\n')).toHaveLength(1 + STAFF_ACCESS_GROUPS.length * rowsPerGroup);
   expect(csv).toContain('"group_admin","Staff page","Place an order","Allowed"');
-  expect(csv).toContain('"manager","Staff page","Place an order","Restricted"');
+  expect(csv).toContain('"supervisor","Staff page","Place an order","Restricted"');
   expect(csv).toContain('"front_desk","Staff page","Place an order","Allowed"');
   expect(csv).toContain('"runner","Staff page","Place an order","Restricted"');
   expect(fixture.writes).toEqual([]);
@@ -97,13 +99,13 @@ test('table, group panel and navigation remain usable across screen sizes', asyn
     );
     const scroller = page.getByRole('region', { name: 'Staff access comparison table' });
     await page
-      .getByRole('button', { name: 'View Hotel owner access details' })
+      .getByRole('button', { name: 'View Super Admin access details' })
       .scrollIntoViewIfNeeded();
     await scroller.evaluate((el) => {
       el.scrollLeft = el.scrollWidth;
     });
     await expect(
-      page.getByRole('button', { name: 'View Hotel owner access details' }),
+      page.getByRole('button', { name: 'View Super Admin access details' }),
     ).toBeInViewport();
     await page.getByRole('button', { name: 'View Front desk access details' }).click();
     const drawer = page.getByRole('dialog', { name: 'Front desk access', exact: true });
@@ -151,4 +153,44 @@ test('the admin menu and access navigation link to the reference page', async ({
   await expect(
     page.getByRole('heading', { name: 'Staff Access Groups', exact: true }),
   ).toBeVisible();
+});
+test('groups can be inspected and duplicated without copying membership', async ({ page }) => {
+  await adminFixture(page);
+  await page.route('**/api/v1/admin/properties/*/access-groups', (r) =>
+    r.fulfill({
+      json: {
+        groups: [
+          {
+            id: 'one',
+            name: 'Birthday team',
+            category: 'Management Team',
+            primaryRoles: ['accountant'],
+            members: ['first'],
+            permissions: ['greetings.staff'],
+            blocked: ['greetings.test'],
+            enabled: true,
+            parent: null,
+            revision: 1,
+          },
+        ],
+        members: [{ id: 'first', role: 'accountant', name: 'Member' }],
+      },
+    }),
+  );
+  await page.goto('/access/groups');
+  await page.getByText('View access · Birthday team').click();
+  await expect(page.locator('.cg-details')).toContainText('Blocked by Birthday team');
+  await page.getByRole('button', { name: 'Duplicate', exact: true }).click();
+  await expect(page.getByLabel('Group name')).toHaveValue('Birthday team copy');
+  await expect(page.getByText('Staff assignments · 0')).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Category', exact: true })).toHaveValue(
+    'Management Team',
+  );
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByLabel('Duplicate built-in role').selectOption('supervisor');
+  await expect(page.getByLabel('Group name')).toHaveValue('Shift Supervisor copy');
+  await expect(page.getByRole('combobox', { name: 'Category', exact: true })).toHaveValue(
+    'Supervising Staff',
+  );
+  await expect(page.getByLabel('Shift Supervisor', { exact: true })).toBeChecked();
 });

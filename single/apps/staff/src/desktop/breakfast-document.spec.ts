@@ -55,15 +55,26 @@ it.each(Object.keys(RECEIPT_PAPERS) as ReceiptPaper[])(
       const printed = draw.mock.calls.map(([text]) => text).join(' ');
       expect(printed).toContain('BREAKFAST DAILY SUMMARY');
       expect(printed).toContain('Report ID');
+      expect(printed).toContain('I certify that I independently checked the rooms, meals served');
+      expect(printed).toContain('Supervisor name Supervisor signature Date and time');
       expect(printed).toContain('BF-20240201-ABCDEF98');
       expect(printed).toContain('CONFIRMED ROOMS 003, 105, 211, 314');
       expect(printed).toContain('ROOMS DELIVERED TO 314');
       expect(printed).toContain('UNCONFIRMED ROOMS (NO SHOW)');
       expect(printed).toContain('UNCONFIRMED ROOMS (NO SHOW) 078, 105');
       expect(printed).not.toMatch(/Unconfirmed:|No show:/);
-      expect(printed).not.toMatch(/ROOM REGISTER|PRIVATE|115|DAILY PAYMENTS REPORT|Example Hotel/);
+      expect(printed).not.toMatch(/ROOM REGISTER|PRIVATE|115|DAILY PAYMENTS REPORT/);
+      expect(printed).toContain('Example Hotel');
+      expect((await PDFDocument.load(daily)).getPageCount()).toBe(2);
+      const pageOf = (name: string) =>
+        draw.mock.contexts[draw.mock.calls.findIndex(([s]) => s === name)];
+      expect(pageOf('BREAKFAST DAILY SUMMARY II')).toBeTruthy();
+      expect(pageOf('SUPERVISOR CERTIFICATION')).toBe(pageOf('Supervisor signature'));
+      expect(pageOf('Supervisor signature')).toBe(pageOf('BREAKFAST DAILY SUMMARY II'));
+      expect(pageOf('CONFIRMED ROOMS')).toBe(pageOf('BREAKFAST DAILY SUMMARY II'));
+      expect(pageOf('CONFIRMED ROOMS')).not.toBe(pageOf('BREAKFAST DAILY SUMMARY'));
       draw.mockClear();
-      const rooms = Array.from({ length: 48 }, (_, i) => ({
+      const rooms = Array.from({ length: 96 }, (_, i) => ({
         number: String(i + 1).padStart(3, '0'),
         people: [{ mode: 'delivery', status: 'served', orderId: String(i) }],
       }));
@@ -95,23 +106,23 @@ it.each(Object.keys(RECEIPT_PAPERS) as ReceiptPaper[])(
         'Staff',
       );
       const content = draw.mock.calls.map(([str]) => str);
-      expect(content.filter((s) => s === 'PAID')).toHaveLength(24);
-      expect(content.filter((s) => s === 'NOT PAID')).toHaveLength(24);
+      expect(content.filter((s) => s === 'PAID')).toHaveLength(48);
+      expect(content.filter((s) => s === 'NOT PAID')).toHaveLength(48);
       expect(content).toEqual(
         expect.arrayContaining([
           'Billed',
-          '48,000.00',
+          '96,000.00',
           'Balance due',
-          '6,000.00',
+          '12,000.00',
           'POS',
-          '24,000.00',
+          '48,000.00',
           'Cash',
-          '18,000.00',
-          '3E57-20261220-0048',
+          '36,000.00',
+          '3E57-20261220-0096',
         ]),
       );
       expect(content.join(' ')).not.toMatch(/Record ID:|Charge units|Deliveries/);
-      if (!RECEIPT_PAPERS[paper].thermal) expect(content).toContain(':: 000048');
+      if (!RECEIPT_PAPERS[paper].thermal) expect(content).toContain(':: 000096');
       expect(content.filter((s) => s === 'ORDER ID').length).toBeGreaterThan(1);
       expect((await PDFDocument.load(served)).getPageCount()).toBeGreaterThan(1);
       const days = Array.from({ length: 29 }, (_, idx) => ({

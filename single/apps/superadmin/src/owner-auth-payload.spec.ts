@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildOwnerLoginPayload } from './owner-auth-payload.js';
 
-describe('hotel owner login payload', () => {
+describe('Super Admin login payload', () => {
   it('normalizes the identity and omits an empty MFA value', () => {
     expect(buildOwnerLoginPayload(' Owner@Example.COM ', 'Mixed123@', '')).toEqual({
       email: 'owner@example.com',

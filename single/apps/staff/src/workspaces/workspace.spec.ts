@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { Bell } from 'lucide-react';
 import { paymentBand } from './desk-ledger.js';
-import { groupPages, workspaceLabel } from './navigation.js';
+import { groupPages, menuOrder, workspaceLabel } from './navigation.js';
 
 it('groups only the pages supplied for the role', () => {
   const groups = groupPages(
@@ -53,11 +53,78 @@ it('keeps dashboard labels scoped to this hotel, workspace and role', () => {
     { propertyId: 'a', role: 'manager' },
     { propertyId: 'b', role: 'accountant' },
   ];
-  expect(workspaceLabel(roles, 'a', true)).toBe('Management');
+  expect(workspaceLabel(roles, 'a', true)).toBe('Hotel Manager');
   expect(workspaceLabel(roles, 'a', false)).toBe('Storekeeping');
   expect(workspaceLabel(roles, 'b', true)).toBe('Accounting');
   expect(workspaceLabel(roles, 'b', true, true)).toBe('Director oversight');
   expect(workspaceLabel([...roles, { propertyId: 'a', role: 'accountant' }], 'a', true)).toBe(
     'Accounting',
   );
+});
+
+import { sharedPortal } from './navigation.js';
+import { staffAssignment, canOpenStaffPage, STAFF_PORTAL_PAGES } from '@hotelqr/contracts';
+it.each(['supervisor', 'accountant', 'stock_keeper', 'hotel_manager'])(
+  'frames %s without borrowing another property’s role',
+  (role) => {
+    const roles = [
+      { role, propertyId: 'a' },
+      { role: 'cashier', propertyId: 'b' },
+    ];
+    expect(sharedPortal(roles, 'a')?.role).toBe(role);
+    expect(sharedPortal(roles, 'b')).toBeUndefined();
+    expect(sharedPortal([...roles, { role: 'cashier', propertyId: 'a' }], 'a')).toBeUndefined();
+  },
+);
+it('normalises legacy assignments while preserving scope and hotel manager page checks', () => {
+  for (const outletId of [null, 'bar']) {
+    const original = { propertyId: 'a', outletId, role: 'manager' };
+    const mapped = staffAssignment(original);
+    expect(mapped).toEqual({ ...original, role: 'hotel_manager' });
+    const pages = (role: string) =>
+      STAFF_PORTAL_PAGES.filter((p) => canOpenStaffPage({ roles: [{ ...original, role }] }, p)).map(
+        (p) => p.to,
+      );
+    expect(pages(mapped.role)).toEqual(pages('hotel_manager'));
+    expect(pages(mapped.role)).not.toContain('/accounts');
+  }
+  expect(staffAssignment({ role: 'supervisor' }).role).toBe('supervisor');
+});
+
+it('orders authorised director groups consistently with or without executive access', () => {
+  const groups = [
+    'My account',
+    'Reports & analytics',
+    'Shifts & team',
+    'Sales & collections',
+    'God View',
+    'My shift',
+  ];
+  expect(menuOrder([...groups, 'Executive Orders'])).toEqual([
+    'God View',
+    'Sales & collections',
+    'Executive Orders',
+    'Shifts & team',
+    'My shift',
+    'Reports & analytics',
+    'My account',
+  ]);
+  expect(menuOrder(groups)).not.toContain('Executive Orders');
+});
+it('prioritises local work without introducing extra grants or repeating groups', () => {
+  for (const [role, first] of [
+    ['Director oversight', 'God View'],
+    ['Storekeeping', 'Stock operations'],
+    ['Hotel Manager', 'Operations'],
+    ['Shift Supervisor', 'Shifts & team'],
+    ['Accounting', 'Sales & collections'],
+  ] as const) {
+    const names = ['My account', 'Executive Orders', first, 'Support & AI', first];
+    expect(menuOrder(names, role)).toEqual([
+      first,
+      'Executive Orders',
+      'Support & AI',
+      'My account',
+    ]);
+  }
 });

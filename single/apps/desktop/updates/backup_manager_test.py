@@ -16,6 +16,19 @@ class BackupTests(unittest.TestCase):
         m.PROPERTY='hotel'
         m.save(m.initial())
 
+    def test_replica_requires_verified_destination(self):
+        with self.assertRaises(m.Invalid):
+            self.run_action('database_replica',enabled=True)
+        s=m.load()
+        s['providers']['hetzner-object']={'tested':'now','config':{},'secret':'private'}
+        m.save(s)
+        self.run_action('database_replica',enabled=True)
+        self.assertTrue(m.load()['replica'])
+        with self.assertRaises(m.Invalid):
+            self.run_action('remove',provider='hetzner-object')
+        self.run_action('database_replica',enabled=False)
+        self.assertFalse(m.load()['replica'])
+
     def run_action(self,action,**kw):
         m.dispatch('owner',dict(action=action,revision=m.load()['revision'],**kw))
         for _ in range(500):

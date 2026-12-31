@@ -1,0 +1,21 @@
+[Unit]
+Description=Verified Hetzner POS release delivery
+After=network-online.target
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/hotelqr-box-origin.py
+EnvironmentFile=/etc/hotelqr-pos-archive/destination
+LoadCredential=identity:/root/.ssh/ternopildew-migration-20261220
+LoadCredential=known_hosts:/etc/hotelqr-pos-archive/known_hosts
+Restart=always
+RestartSec=3
+ProtectSystem=strict
+ReadWritePaths=/srv/hotelqr-provisioning/20261218-rc21/artifacts /dev/shm
+PrivateTmp=yes
+ProtectHome=yes
+NoNewPrivileges=yes
+UMask=0077
+LimitFSIZE=650M
+MemoryMax=2200M
+TasksMax=35
+[Install]
+WantedBy=multi-user.target

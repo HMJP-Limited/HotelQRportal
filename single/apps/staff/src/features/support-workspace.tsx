@@ -1,3 +1,4 @@
+import { OrderTimes } from './order-times';
 import { Link } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import {
@@ -28,8 +29,8 @@ export type Reminder = {
 const sections = {
   chat: {
     path: '/support',
-    label: 'Help chat',
-    description: 'Find the right steps and tools for your staff role.',
+    label: 'Live chat & tickets',
+    description: 'Ask the assistant, reach a supervisor or follow up on a ticket.',
     icon: MessageSquareText,
   },
   requests: {
@@ -246,13 +247,7 @@ export function BalanceWorkspace({
                   <div>
                     <strong>{row.number}</strong>
                     <small>
-                      {row.outlet} ·{' '}
-                      <time dateTime={row.placedAt}>
-                        {new Date(row.placedAt).toLocaleString([], {
-                          dateStyle: 'short',
-                          timeStyle: 'short',
-                        })}
-                      </time>
+                      {row.outlet} · <OrderTimes order={row} />
                     </small>
                   </div>
                 </div>

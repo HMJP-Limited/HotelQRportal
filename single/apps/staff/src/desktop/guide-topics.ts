@@ -59,7 +59,7 @@ const signIn: Topic[] = [
     steps: [
       [
         'Start a sign-in',
-        'A new computer may need approval. If you see an approval message, note the computer name and contact the hotel owner.',
+        'A new computer may need approval. If you see an approval message, note the computer name and contact the Super Admin.',
       ],
       [
         'Confirm the computer',
@@ -312,7 +312,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
           'Confirm the outlet uses cashier tills before asking the cashier to open a shift.',
         ],
       ],
-      tip: 'If an earlier day is still open, check with the shift manager before closing it.',
+      tip: 'If an earlier day is still open, check with the shift supervisor before closing it.',
     });
   if (cashier)
     topics.push(
@@ -378,7 +378,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         ],
         [
           'Print or save',
-          'Choose Full report for totals, items and transactions. Without transactions prints totals. Items sold only prints the sales item breakdown. Orders only, Payments only and Not Paid print their respective lists. Not Paid lists the current balance for your orders in the selected period. Use the checkbox to choose the full or totals-only PDF. Excel includes all rows.',
+          'Choose Full report for totals, items and transactions. Without transactions prints totals. Items sold only prints the sales item breakdown. Items not sold prints the stock checklist for products with no regular or executive units in the selected report. Orders only, Payments only and Not Paid print their respective lists. Not Paid lists the current balance for your orders in the selected period. Use the checkbox to choose the full or totals-only PDF. Excel includes all rows.',
         ],
         [
           'Finish',

@@ -1,3 +1,4 @@
+import { OrderTimes } from '../order-times';
 import { ArrowLeftRight } from 'lucide-react';
 import { OrderTransactionButton } from '../transactions.js';
 import { PaymentOrderDetails, type BillDetail } from './order-details.js';
@@ -113,9 +114,7 @@ export function BillPayment({
         <details className="payment-details">
           <summary>
             View order details · {bill.details.by} ·{' '}
-            {new Date(bill.details.placedAt).toLocaleString('en-GB', {
-              timeZone: bill.details.zone,
-            })}
+            <OrderTimes order={bill.details} zone={bill.details.zone} />
           </summary>
           <PaymentOrderDetails bill={bill} detail={bill.details} />
         </details>

@@ -1,3 +1,4 @@
+import { staffAssignment } from '@hotelqr/contracts';
 import { beginAssistance, claimAssistance, endAssistance } from './staff-assistance.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
@@ -149,7 +150,13 @@ export class AuthService {
     return { saved: !!hash };
   }
 
-  async profileLogin(cookie: ProfileDevice, id: string, pin: string, mfaCode?: string) {
+  async profileLogin(
+    cookie: ProfileDevice,
+    id: string,
+    pin: string,
+    mfaCode?: string,
+    printProfileId?: string,
+  ) {
     const devices = await this.profileDevices(cookie);
     if (!devices.length) return this.invalidCredentials();
     const [profile] = await this.prisma.$queryRaw<
@@ -162,6 +169,14 @@ export class AuthService {
       where: { id: profile.userId },
       include: { roleAssignments: true },
     });
+    if (
+      printProfileId &&
+      (typeof cookie !== 'string' ||
+        !user?.roleAssignments.some(
+          (r) => r.propertyId === device.propertyId && r.role === 'group_admin' && !r.outletId,
+        ))
+    )
+      return this.invalidCredentials();
     const key = 'pos-pin:' + profile.userId;
     if (
       !user?.passwordHash ||
@@ -196,12 +211,34 @@ export class AuthService {
         });
       }
     }
+    let printTarget;
+    if (printProfileId) {
+      const [target] = await this.prisma.$queryRaw<{ id: string }[]>`
+        SELECT u.id FROM pos_profiles p JOIN users u ON u.id=p."userId"
+        WHERE p.id=${printProfileId} AND p."deviceId"=${device.id}
+        AND u."propertyId"=${device.propertyId} AND u.status='active'
+        AND u."authVersion"=p."authVersion" AND u."passwordHash" IS NOT NULL`;
+      if (!target) return this.invalidCredentials();
+      printTarget = { propertyId: device.propertyId, staffId: target.id };
+      await this.prisma.auditLog.create({
+        data: {
+          actorId: user.id,
+          actorType: 'staff',
+          propertyId: device.propertyId,
+          action: 'pos.profile.transactions_requested',
+          targetType: 'user',
+          targetId: target.id,
+          after: { deviceId: device.id },
+        },
+      });
+    }
     await this.clearCredentialFailures(key);
-    return this.issueSession(
+    const session = await this.issueSession(
       user.id,
       user.mfaSecret ? Date.now() : undefined,
       user.mfaSecret ? 'authenticator' : undefined,
     );
+    return { ...session, ...(printTarget && { printTarget }) };
   }
 
   private async passwordAccount(value: string) {
@@ -371,11 +408,14 @@ export class AuthService {
         name: user.name,
         ...(user.isTestAccount && { isTestAccount: true }),
         ...(/\bsupervisor\b/i.test(user.jobTitle ?? '') && { supervisor: true }),
-        roles: user.roleAssignments.map((ra) => ({
-          role: ra.role,
-          propertyId: ra.propertyId,
-          outletId: ra.outletId,
-        })),
+        roles: user.roleAssignments
+          .map(staffAssignment)
+          .filter((r) => r.role !== 'hotel_manager' || r.scope !== 'unassigned')
+          .map((ra) => ({
+            role: ra.role,
+            propertyId: ra.propertyId,
+            outletId: ra.outletId,
+          })),
       },
     };
   }
@@ -480,7 +520,7 @@ export class AuthService {
     return { ...(await this.issueSession(user.id, Date.now(), 'authenticator')), recoveryCodes };
   }
 
-  async stepUp(userId: string, code?: string, mfaAt?: number) {
+  async stepUp(userId: string, code?: string, mfaAt?: number, familyId?: string) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user || user.status !== 'active') {
       throw new UnauthorizedException({
@@ -506,7 +546,16 @@ export class AuthService {
         },
       });
     }
-    return { stepUpToken: this.jwtGuard.signJwt({ sub: user.id, type: 'step_up' }, 300) };
+    return {
+      stepUpToken: this.jwtGuard.signJwt(
+        {
+          sub: user.id,
+          type: 'step_up',
+          ...(familyId && code && user.mfaSecret ? { fid: familyId, jti: randomUUID() } : {}),
+        },
+        300,
+      ),
+    };
   }
 
   verifyStepUp(token: string | undefined, userId: string) {
@@ -670,11 +719,14 @@ export class AuthService {
             name: session.user.name,
             ...(session.user.isTestAccount && { isTestAccount: true }),
             ...(/\bsupervisor\b/i.test(session.user.jobTitle ?? '') && { supervisor: true }),
-            roles: session.user.roleAssignments.map((assignment) => ({
-              role: assignment.role,
-              propertyId: assignment.propertyId,
-              outletId: assignment.outletId,
-            })),
+            roles: session.user.roleAssignments
+              .map(staffAssignment)
+              .filter((r) => r.role !== 'hotel_manager' || r.scope !== 'unassigned')
+              .map((assignment) => ({
+                role: assignment.role,
+                propertyId: assignment.propertyId,
+                outletId: assignment.outletId,
+              })),
           },
         };
       });

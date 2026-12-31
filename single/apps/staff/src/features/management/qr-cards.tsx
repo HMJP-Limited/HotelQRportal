@@ -220,7 +220,7 @@ export function QrCardsPage() {
           {
             label: 'Approved design',
             value: design?.name ?? (settings.isError ? 'Unavailable' : 'Loading…'),
-            detail: 'Selected by the Hotel Super Admin',
+            detail: 'Selected by the Super Admin',
             icon: <QrCode />,
           },
           {

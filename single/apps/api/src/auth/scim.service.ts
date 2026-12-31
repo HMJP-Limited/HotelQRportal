@@ -306,9 +306,15 @@ export class ScimService {
   private defaultRole() {
     const role = this.config.get<string>('sso.defaultRole')?.trim() ?? '';
     if (
-      !['property_admin', 'manager', 'kitchen', 'bar', 'waiter', 'runner', 'front_desk'].includes(
-        role,
-      )
+      ![
+        'property_admin',
+        'supervisor',
+        'kitchen',
+        'bar',
+        'waiter',
+        'runner',
+        'front_desk',
+      ].includes(role)
     ) {
       throw new ServiceUnavailableException('SSO_DEFAULT_ROLE is invalid');
     }

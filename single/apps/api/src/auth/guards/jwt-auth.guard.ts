@@ -1,5 +1,8 @@
+import { staffAssignment } from '@hotelqr/contracts';
+import { requireCashierDuty } from '../cashier-duty.js';
+import { requiresActionProof, verifyAdminAction } from '../super-admin-action.js';
 import { MFA_ROLES, requiresAuthenticator } from '../mfa-policy.js';
-import { checkDirectorRequest } from '../director-access.js';
+import { directorBusiness, hotelDirector, checkDirectorRequest } from '../director-access.js';
 import { myTasks, taskMetadata } from '../../staff/tasks.js';
 import { assistanceActor } from '../staff-assistance.js';
 import { assertMobileDevice, deviceCookie } from '../mobile-device.js';
@@ -58,8 +61,30 @@ export class JwtAuthGuard implements CanActivate {
     const endpoint = String(request.routeOptions?.url ?? '');
     const delegated = nativeActor(request);
     if (delegated && delegated.propertyId) {
+      // Internal MCP writes must be confirmed via the interactive staff action.
+      if (
+        delegated.roles.some((r) => r.role === 'group_admin') &&
+        requiresActionProof(request.method, endpoint, request.query)
+      ) {
+        const step = request.headers['x-step-up-token'];
+        if (typeof step !== 'string') throw new ForbiddenException();
+        let approval;
+        try {
+          approval = this.verifyJwt(step);
+        } catch {
+          throw new ForbiddenException();
+        }
+        if (
+          approval.sub !== delegated.id ||
+          approval.type !== 'step_up' ||
+          !approval.fid ||
+          !approval.jti
+        )
+          throw new ForbiddenException();
+      }
       checkDirectorRequest(delegated.roles, request.method, endpoint);
       activateTenantScope([delegated.propertyId]);
+      await requireCashierDuty(this.prisma, delegated, endpoint);
       request.user = delegated;
       return true;
     }
@@ -74,6 +99,7 @@ export class JwtAuthGuard implements CanActivate {
     const token = authHeader.slice(7);
 
     if (token.startsWith('assist_')) {
+      if (endpoint.startsWith('/api/v1/greetings/')) throw new ForbiddenException();
       const subject = await assistanceActor(
         this.prisma,
         token,
@@ -82,6 +108,7 @@ export class JwtAuthGuard implements CanActivate {
       );
       checkDirectorRequest(subject.roles, request.method, endpoint);
       activateTenantScope([subject.propertyId]);
+      await requireCashierDuty(this.prisma, subject, endpoint);
       request.user = subject;
       return true;
     }
@@ -145,21 +172,48 @@ export class JwtAuthGuard implements CanActivate {
         name: user.name,
         propertyId: user.propertyId,
         ...(/\bsupervisor\b/i.test(user.jobTitle ?? '') && { supervisor: true }),
-        roles: user.roleAssignments.map((ra) => ({
-          role: ra.role,
-          propertyId: ra.propertyId,
-          outletId: ra.outletId ?? undefined,
-        })),
+        roles: user.roleAssignments
+          .map(staffAssignment)
+          .filter(
+            (r) =>
+              (r.role !== 'hotel_manager' || r.scope !== 'unassigned') &&
+              (!endpoint.startsWith('/api/v1/greetings/') || r.scope !== 'unassigned'),
+          )
+          .map((ra) => ({
+            role: ra.role,
+            propertyId: ra.propertyId,
+            outletId: ra.outletId ?? undefined,
+          })),
         mfaAt: payload.mfaAt,
         familyId: payload.fid,
       };
 
+      const executives = user.roleAssignments.filter(hotelDirector);
+      const business =
+        executives.length > 0 && directorBusiness(endpoint, request.method) && !lockedStation;
+      if (business && !endpoint.startsWith('/api/v1/staff/stocktaking/')) {
+        for (const r of executives)
+          request.user.roles.push({ role: 'property_admin', propertyId: r.propertyId });
+      }
+      if (
+        (user.roleAssignments.some((r) => r.role === 'group_admin') || business) &&
+        requiresActionProof(request.method, endpoint, request.query)
+      ) {
+        await verifyAdminAction(
+          this.prisma,
+          request.user,
+          request.headers['x-step-up-token'],
+          (value) => this.verifyJwt(value),
+        );
+      }
+      await requireCashierDuty(this.prisma, request.user, endpoint);
       // Load assignments only on handlers which explicitly support delegating a task.
       checkDirectorRequest(user.roleAssignments, request.method, endpoint);
       if (
         !lockedStation &&
         ((typeof context.getHandler() === 'function' &&
           Reflect.hasMetadata(taskMetadata, context.getHandler())) ||
+          endpoint.startsWith('/api/v1/greetings/') ||
           endpoint.startsWith('/api/v1/reports/') ||
           endpoint.startsWith('/api/v1/staff/sku/') ||
           endpoint.startsWith('/api/v1/staff/owner-orders/') ||
@@ -182,6 +236,7 @@ export class JwtAuthGuard implements CanActivate {
   /** Simple HMAC-SHA256 JWT implementation (header.payload.signature). */
   verifyJwt(token: string): {
     sub: string;
+    jti?: string;
     exp: number;
     iat: number;
     type?: string;

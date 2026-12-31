@@ -25,6 +25,19 @@ export function menuView(menu: Context | undefined, selected?: Section) {
   return { tabs, active, items: all.filter((i) => sectionOf(i) === active) };
 }
 
+// A blank explicit selection means the cashier chose the full menu.
+export function menuCategory(
+  section: Section | undefined,
+  selection: string | undefined,
+  query: string,
+  favouriteCount: number,
+) {
+  if (selection !== undefined) return selection;
+  return (section === 'food' || section === 'drinks') && favouriteCount > 0 && !query.trim()
+    ? 'fav'
+    : '';
+}
+
 // These requests have no catalogue product. Ship their photos with the till.
 // Maintenance and laundry still route via housekeeping, with distinct names.
 export const serviceShortcuts: Item[] = (
@@ -49,3 +62,13 @@ export const serviceShortcuts: Item[] = (
   modifierGroups: [],
   allergenTags: [],
 }));
+
+// Rank eligible items before search and pagination. Manual picks are kept
+// separately so they survive dropping out of the automatic top 24.
+export function favouriteMenu(items: Item[], ranked: readonly string[], manual: readonly string[]) {
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const ordered = [...new Set(ranked)].filter((id) => byId.has(id));
+  const automatic = new Set(ordered.slice(0, 24));
+  const ids = new Set([...automatic, ...ordered.filter((id) => manual.includes(id)), ...manual]);
+  return { automatic, items: [...ids].flatMap((id) => byId.get(id) ?? []) };
+}

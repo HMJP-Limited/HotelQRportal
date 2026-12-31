@@ -14,7 +14,7 @@ import * as Store from 'expo-secure-store';
 import { useEffect, useRef, useState } from 'react';
 import type { Client } from './client';
 
-export const appVersion = '3.3.3';
+export const appVersion = '3.4.1';
 const launched = Date.now();
 export function startupReady() {
   Store.setItem('startup.ms', String(Math.min(86400000, Math.max(1, Date.now() - launched))));

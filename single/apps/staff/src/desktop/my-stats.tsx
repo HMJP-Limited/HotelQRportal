@@ -1,3 +1,4 @@
+import { ShiftRanges, type OrderShiftRange } from '../features/till/shift-range.js';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
@@ -20,6 +21,7 @@ import type { StaffIdentity } from '../lib/auth.js';
 import './my-stats.css';
 
 type Stats = {
+  shifts?: OrderShiftRange[];
   from: string;
   to: string;
   timeZone: string;
@@ -39,7 +41,14 @@ type Stats = {
     }
   | { kind: 'service'; actions: Record<string, number> }
 );
-const periods = { day: 'Daily', week: 'Weekly', month: 'Monthly', year: 'Yearly' };
+const periods = {
+  shift: 'My shift',
+  last_shift: 'My Last Shift',
+  day: 'Daily',
+  week: 'Weekly',
+  month: 'Monthly',
+  year: 'Yearly',
+};
 const showDate = (s: string) =>
   new Date(s + 'T12:00:00Z').toLocaleDateString('en-GB', { timeZone: 'UTC', dateStyle: 'medium' });
 
@@ -47,12 +56,14 @@ export function MyStats({
   propertyId,
   user,
   refresh,
+  changePeriod,
 }: {
   propertyId: string;
   user: StaffIdentity;
   refresh: number;
+  changePeriod?: (value: string) => void;
 }) {
-  const [period, choose] = useState('day');
+  const [period, choose] = useState('shift');
   const [anchor, go] = useState('');
   const roles = user.roles.filter((r) => r.propertyId === propertyId);
   const orders = roles.some(
@@ -201,7 +212,14 @@ export function MyStats({
       <div className="pos-stats-tools">
         <div>
           <h2>{orders ? 'My order activity' : 'My service activity'}</h2>
-          <small>All assigned outlets · {orders ? 'By date placed' : 'By action date'}</small>
+          <small>
+            All assigned outlets ·{' '}
+            {period === 'shift' || period === 'last_shift'
+              ? 'Full shift'
+              : orders
+                ? 'By date placed'
+                : 'By action date'}
+          </small>
         </div>
         <div className="pos-stats-tabs">
           {Object.entries(periods).map(([id, name]) => (
@@ -211,6 +229,7 @@ export function MyStats({
               aria-pressed={period === id}
               onClick={() => {
                 choose(id);
+                changePeriod?.(id);
                 go('');
               }}
             >
@@ -219,24 +238,32 @@ export function MyStats({
           ))}
         </div>
       </div>
-      <div className="pos-stats-period">
-        <button
-          aria-label="Previous period"
-          disabled={!data}
-          onClick={() => data && go(data.previous)}
-        >
-          <ChevronLeft size={17} />
-        </button>
-        <b aria-live="polite">{range}</b>
-        <button
-          aria-label="Next period"
-          disabled={!data?.next}
-          onClick={() => data?.next && go(data.next)}
-        >
-          <ChevronRight size={17} />
-        </button>
-        {anchor && <button onClick={() => go('')}>Current {period}</button>}
-      </div>
+      {period === 'shift' || period === 'last_shift' ? (
+        data?.shifts?.length ? (
+          <ShiftRanges ranges={data.shifts} zone={data.timeZone} />
+        ) : period === 'last_shift' && data ? (
+          <p>No completed shift found.</p>
+        ) : null
+      ) : (
+        <div className="pos-stats-period">
+          <button
+            aria-label="Previous period"
+            disabled={!data}
+            onClick={() => data && go(data.previous)}
+          >
+            <ChevronLeft size={17} />
+          </button>
+          <b aria-live="polite">{range}</b>
+          <button
+            aria-label="Next period"
+            disabled={!data?.next}
+            onClick={() => data?.next && go(data.next)}
+          >
+            <ChevronRight size={17} />
+          </button>
+          {anchor && <button onClick={() => go('')}>Current {period}</button>}
+        </div>
+      )}
       {query.isError ? (
         <p role="alert">
           Your activity could not be loaded.{' '}

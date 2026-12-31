@@ -1,3 +1,4 @@
+import { checkShiftMove, shiftMove } from './shift-credit.js';
 import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
@@ -26,9 +27,15 @@ const selection = z
 export const transferInput = z
   .object({
     orders: selection,
+    moveShift: z.boolean().optional(),
     outletId: z.uuid().optional(),
     change: z
-      .object({ staffId: z.uuid(), reason: z.string().trim().min(3).max(240) })
+      .object({
+        staffId: z.uuid(),
+        shiftId: z.uuid().optional(),
+        updatedAt: z.iso.datetime().optional(),
+        reason: z.string().trim().min(3).max(240),
+      })
       .strict()
       .optional(),
   })
@@ -114,6 +121,7 @@ export async function orderAttribution(
       select: {
         id: true,
         number: true,
+        placedAt: true,
         status: true,
         totalMinor: true,
         outletId: true,
@@ -137,7 +145,9 @@ export async function orderAttribution(
       current: r.attribution?.staffId ?? r.events[0]?.actorId,
       version: r.attribution?.version ?? 0,
     }));
-    if (pending.some((r) => !manager(r.outletId)))
+    const sites = [...new Set(rows.map((r) => r.outletId))];
+    if (input.moveShift) await checkShiftMove(tx, actor, propertyId, sites);
+    else if (pending.some((r) => !manager(r.outletId)))
       throw new ForbiddenException(
         'A supervisor or administrator covering every selected outlet is required.',
       );
@@ -152,15 +162,16 @@ export async function orderAttribution(
       )
         throw new ConflictException('An order changed or is ineligible. Refresh and select again.');
     }
-    const sites = [...new Set(rows.map((r) => r.outletId))];
     const current = [...new Set(pending.map((r) => r.current!))];
     const staff = await recipients(
       tx,
       propertyId,
       sites,
-      current.length === 1 ? current : [],
+      !input.moveShift && current.length === 1 ? current : [],
       change?.staffId,
     );
+    if (input.moveShift) return shiftMove(tx, actor, propertyId, pending, sites, staff, change);
+    if (change?.shiftId || change?.updatedAt) throw new BadRequestException('Use Move to Shift.');
     if (!change) return { staff };
     const recipient = staff[0];
     if (!recipient)

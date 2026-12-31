@@ -1,3 +1,6 @@
+import { myTasks } from '../staff/tasks.js';
+import { permitted, candidates, policy } from './shift-correction.js';
+import { limitedManager, gmStaffRoles } from '../auth/team-scope.js';
 import {
   BadRequestException,
   ConflictException,
@@ -25,17 +28,30 @@ export const boardQuery = z.strictObject({
 export const outputQuery = z.strictObject({
   updatedAt: z.iso.datetime(),
   issue: z.enum(['print', 'pdf', 'xlsx']).optional(),
-  variant: z.enum(['full', 'main', 'orders', 'payments', 'items', 'pending']).optional(),
+  variant: z.enum(['full', 'main', 'orders', 'payments', 'items', 'unsold', 'pending']).optional(),
 });
 
 function access(actor: Actor, propertyId: string, write = false) {
   const ids = actor.roles
-    .filter((r) => r.propertyId === propertyId && supervisor.includes(r.role))
+    .filter(
+      (r) =>
+        r.propertyId === propertyId &&
+        [
+          ...supervisor,
+          'hotel_manager',
+          ...(write ? [] : ['supervisor', 'accountant', 'director']),
+        ].includes(r.role),
+    )
     .map((r) => r.outletId);
   for (const g of actor.grants ?? []) {
     if (
       g.propertyId === propertyId &&
-      (g.tasks.includes('shifts.manage') || (!write && g.tasks.includes('shifts.review')))
+      (g.tasks.includes('shifts.manage') ||
+        (!write &&
+          (g.tasks.includes('shifts.backdate') ||
+            g.tasks.includes('shifts.create_missing') ||
+            g.tasks.includes('shifts.review') ||
+            g.tasks.includes('shifts.end'))))
     )
       ids.push(g.outletId ?? undefined);
   }
@@ -48,10 +64,20 @@ async function roster(tx: Tx, p: string, a: Actor, where: Prisma.StaffShiftWhere
   if (
     a.lockedStation ||
     (!read.all && !read.ids.length) ||
-    a.roles.some((r) => r.role === 'director') ||
+    (a.roles.some((r) => r.role === 'director') && a.roles.some((r) => r.role !== 'director')) ||
     !(await tx.user.count({ where: { id: a.id, status: 'active' } }))
   )
     throw new ForbiddenException();
+  const restricted =
+    a.roles.some((r) => r.propertyId === p && r.role === 'supervisor') &&
+    !a.roles.some(
+      (r) =>
+        r.propertyId === p &&
+        !r.outletId &&
+        ['accountant', 'hotel_manager', 'property_admin', 'group_admin'].includes(r.role),
+    );
+  const grants = restricted ? await myTasks(tx, a) : [];
+  const rules = await policy(tx, p);
   const shifts = await tx.staffShift.findMany({
     where: {
       ...where,
@@ -100,9 +126,21 @@ async function roster(tx: Tx, p: string, a: Actor, where: Prisma.StaffShiftWhere
     const covers = (scope: ReturnType<typeof access>) =>
       scope.all || (targets.length > 0 && targets.every((id) => id && scope.ids.includes(id)));
     if (!covers(read)) return [];
-    const canManage =
-      covers(write) &&
+    const endScope = (a.grants ?? []).filter(
+      (g) => g.propertyId === p && g.tasks.includes('shifts.end'),
+    );
+    const endAllowed =
+      a.roles.some(
+        (r) =>
+          r.propertyId === p && !r.outletId && ['group_admin', 'property_admin'].includes(r.role),
+      ) ||
+      covers({
+        all: endScope.some((g) => !g.outletId),
+        ids: endScope.flatMap((g) => (g.outletId ? [g.outletId] : [])),
+      });
+    const eligible =
       s.userId !== a.id &&
+      (!limitedManager(a, p) || assignments.every((r) => gmStaffRoles.includes(r.role))) &&
       s.user.status === 'active' &&
       assignments.some((r) => !s.outletId || !r.outletId || r.outletId === s.outletId) &&
       (!assignments.some((r) => r.role === 'property_admin') ||
@@ -115,7 +153,32 @@ async function roster(tx: Tx, p: string, a: Actor, where: Prisma.StaffShiftWhere
       {
         ...shift,
         staff: user.name,
-        canManage,
+        canPrint:
+          !restricted ||
+          s.userId === a.id ||
+          (targets.length > 0 &&
+            targets.every((id) =>
+              grants.some(
+                (g) =>
+                  g.propertyId === p &&
+                  (!g.outletId || g.outletId === id) &&
+                  g.tasks.includes('shifts.print'),
+              ),
+            )),
+        canSpreadsheet:
+          !restricted ||
+          (targets.length > 0 &&
+            targets.every((id) =>
+              grants.some(
+                (g) =>
+                  g.propertyId === p &&
+                  (!g.outletId || g.outletId === id) &&
+                  g.tasks.includes('shifts.spreadsheet'),
+              ),
+            )),
+        canManage: eligible && !a.roles.some((r) => r.role === 'director') && covers(write),
+        canBackdate: eligible && permitted(a, p, 'shifts.backdate', targets, rules),
+        canEnd: eligible && !a.roles.some((r) => r.role === 'director') && endAllowed,
         extension: extensions[0] ?? null,
         siteIds: s.outletId
           ? [s.outletId]
@@ -125,6 +188,14 @@ async function roster(tx: Tx, p: string, a: Actor, where: Prisma.StaffShiftWhere
       },
     ];
   });
+}
+export async function pendingApprovals(db: Tx, p: string, a: Actor) {
+  const scope = access(a, p, true);
+  if (!scope.all && !scope.ids.length) return 0;
+  const rows = await roster(db, p, a, {
+    extensions: { some: { propertyId: p, status: 'pending' } },
+  });
+  return rows.filter((r) => r.canManage && r.extension?.status === 'pending').length;
 }
 type Shift = Awaited<ReturnType<typeof roster>>[number];
 export async function boardShift(
@@ -154,6 +225,7 @@ async function activity(tx: Tx, sites: Awaited<ReturnType<typeof outlets>>, s: S
   if (!selected.length) throw new BadRequestException('No outlets for this shift.');
   const data = await summary(tx, selected, {
     operator: s.userId,
+    staffShiftId: s.id,
     start: s.startsAt,
     end: s.endsAt,
     timed: true,
@@ -209,10 +281,14 @@ export async function shiftBoard(
         today = clock(zone, now).date,
         day = q.day ?? today;
       const range = dateWindow(day, day, zone);
-      const shifts = await roster(tx, p, a, {
-        startsAt: { lt: range.end },
-        endsAt: { gt: range.start },
-      });
+      const shifts = await roster(
+        tx,
+        p,
+        a,
+        q.filter === 'pending'
+          ? { extensions: { some: { propertyId: p, status: 'pending' } } }
+          : { startsAt: { lt: range.end }, endsAt: { gt: range.start } },
+      );
       const state = (s: Shift) =>
         s.startsAt > now ? 'upcoming' : s.endsAt <= now ? 'ended' : 'active';
       const pending = (s: Shift) => s.extension?.status === 'pending';
@@ -253,6 +329,7 @@ export async function shiftBoard(
         now,
         page,
         pages,
+        candidates: await candidates(tx, p, a),
         count: matches.length,
         rows,
         stats: {
@@ -278,6 +355,10 @@ export async function shiftOutput(
   const { report, design } = await db.$transaction(
     async (tx) => {
       const shift = await boardShift(tx, p, a, id, q.updatedAt, false);
+      if (q.issue && q.issue !== 'xlsx' && !shift.canPrint)
+        throw new ForbiddenException('Team print permission required.');
+      if (q.issue === 'xlsx' && !shift.canSpreadsheet)
+        throw new ForbiddenException('Team spreadsheet permission required.');
       const sites = await outlets(tx, p);
       const report = await activity(tx, sites, shift);
       return { report, design: sites[0]!.property.receiptPrintDesign };

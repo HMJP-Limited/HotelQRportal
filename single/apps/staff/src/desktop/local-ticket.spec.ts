@@ -92,3 +92,45 @@ it('paginates long instructions and retains the original order identifier', asyn
   expect(doc.getPageCount()).toBeGreaterThan(1);
   expect(offlineNumber(entry)).toBe('L-AB123456');
 });
+
+it.each(['58mm', '80mm', 'a4'] as const)(
+  'renders merged payments on the combined template with collated originals and one marked copy on %s',
+  async (paper) => {
+    const { mergedPdf } = await import('../features/till/merged-document.js');
+    const t: Templates = {
+      ...template,
+      documents: [{ ...standardStyle('combined'), kind: 'combined', paper, copies: 2 }],
+    };
+    const r = {
+      batchId: 'B12345',
+      outletId: t.outletId,
+      currency: 'NGN',
+      method: 'manual_pos',
+      totalMinor: 150000,
+      collectedAt: new Date().toISOString(),
+      lines: [
+        { number: 'B01', outlet: 'Inner', amountMinor: 50000 },
+        { number: 'B02', outlet: 'Pool', amountMinor: 100000 },
+      ],
+    };
+    const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+    try {
+      const original = await PDFDocument.load((await mergedPdf(r, false, t, 'Cashier')).document);
+      const text = draw.mock.calls.map(([s]) => s).join(' ');
+      expect(text).toMatch(/merged payment receipt/i);
+      expect(text).toContain('B01');
+      expect(text).toContain('B02');
+      const copy = await PDFDocument.load((await mergedPdf(r, true, t, 'Cashier')).document);
+      expect(original.getPageCount()).toBe(copy.getPageCount() * 2);
+      expect(original.getPage(0).getWidth()).toBeCloseTo(
+        ((paper === 'a4' ? 210 : parseInt(paper)) * 72) / 25.4,
+        0,
+      );
+      await expect(mergedPdf({ ...r, totalMinor: 5 }, false, t, 'Cashier')).rejects.toThrow(
+        /total/,
+      );
+    } finally {
+      draw.mockRestore();
+    }
+  },
+);

@@ -1,3 +1,4 @@
+import { MobilePrintController } from '../printer/mobile-print.js';
 import { configure, policy } from './breakfast-policy.js';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
@@ -223,6 +224,51 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     await expect(c.report(p, actor, day, '2099-01-01')).rejects.toThrow();
     await expect(c.report(p, actor, '2000-01-01', day)).rejects.toThrow();
     const yesterday = new Date(Date.parse(day) - 86400000).toISOString().slice(0, 10);
+    // Restaurant staff print the breakfast report via Rooms without an outlet-wide grant.
+    const restaurantId = randomUUID();
+    await db.outlet.create({
+      data: { id: restaurantId, propertyId: p, type: 'restaurant', nameI18n: { en: 'Restaurant' } },
+    });
+    const server = {
+      ...helper,
+      roles: [{ role: 'runner', propertyId: p, outletId: restaurantId }],
+    };
+    const printer = new MobilePrintController(db);
+    const rules = ['breakfast', 'breakfastPeriod', 'worksheet', 'sales'].map((kind) => ({
+      kind,
+      event: 'manual',
+      copies: 1,
+      printer: 'Breakfast',
+      gateway: null,
+    }));
+    rules.push({ ...rules[0]!, event: 'reprint', copies: 2 });
+    await db.$executeRaw`INSERT INTO print_profiles ("propertyId",kind,settings) VALUES (${p},${'rules:' + outletId},${JSON.stringify(rules)}::jsonb)`;
+    for (const selected of [day, yesterday, '2000-01-01']) {
+      const summary = await c.list(p, server, selected, '1');
+      expect(summary).toMatchObject({
+        day: selected,
+        reportOutlet: outletId,
+        canAmendHistory: false,
+        rights: { reports: true },
+      });
+      expect(await printer.rules(server, outletId)).toEqual(
+        rules.filter((row) => row.kind !== 'sales'),
+      );
+    }
+    await expect(
+      printer.rules(
+        { ...helper, roles: [{ role: 'bar', propertyId: p, outletId: restaurantId }] },
+        outletId,
+      ),
+    ).rejects.toThrow();
+    await expect(printer.rules({ ...server, lockedStation: 'hot' }, outletId)).rejects.toThrow();
+    await expect(
+      printer.rules({ ...server, roles: [{ role: 'runner', propertyId: randomUUID() }] }, outletId),
+    ).rejects.toThrow();
+    await expect(printer.templates(server, outletId)).rejects.toThrow();
+    expect(await printer.rules(actor, outletId)).toEqual(rules);
+    await db.$executeRaw`DELETE FROM print_profiles WHERE "propertyId"=${p}`;
+    await db.outlet.delete({ where: { id: restaurantId } });
     const rollup = await c.report(p, actor, yesterday, day);
     expect(rollup.calendarDays).toBe(2);
     expect(rollup.days).toHaveLength(1);

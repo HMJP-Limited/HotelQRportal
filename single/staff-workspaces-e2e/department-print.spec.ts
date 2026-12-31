@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { fixture, outletId } from './fixtures.js';
-for (const role of ['runner', 'manager'])
+for (const role of ['runner', 'group_admin'])
   test(
     'department print register permissions and paper confirmation for ' + role,
     async ({ page }) => {
@@ -15,7 +15,7 @@ for (const role of ['runner', 'manager'])
         state: 'submitted',
         original: true,
         ordinal: 1,
-        canReview: role === 'manager',
+        canReview: role === 'group_admin',
       };
       await page.route(path + '/jobs?*', (r) => r.fulfill({ json: [job] }));
       await page.route(path + '/result', (r) => {
@@ -67,3 +67,13 @@ for (const role of ['runner', 'manager'])
       expect(await panel.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBeTruthy();
     },
   );
+
+test('legacy manager identity alone cannot confirm department prints', async ({ page }) => {
+  await fixture(page, 'manager');
+  await page.goto('/runner');
+  await expect(page.getByRole('combobox', { name: 'Outlet' })).toHaveValue(outletId);
+  await page.locator('#runner-requests-tab').click();
+  await expect(page.getByText('Guest request access required')).toBeVisible();
+  await expect(page.locator('.service-register')).toHaveCount(0);
+  await expect(page.getByText('Paper confirmed')).toHaveCount(0);
+});

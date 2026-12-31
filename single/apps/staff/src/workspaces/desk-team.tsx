@@ -1,3 +1,4 @@
+import { DeskInbox } from './desk-inbox.js';
 import type { DeskName, DeskData, DeskRow, DeskOption } from '@hotelqr/contracts';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -91,6 +92,7 @@ function Command({
             ...(action === 'handover'
               ? {
                   title: field('title'),
+                  complaint: form.has('complaint'),
                   urgent: form.has('urgent'),
                   assignee: assignee || undefined,
                 }
@@ -124,6 +126,13 @@ function Command({
         )}
         {action === 'handover' && (
           <>
+            <label>
+              <input name="complaint" type="checkbox" /> Guest complaint
+            </label>
+            <small>
+              Complaints are visible to the author, assigned staff member and handover managers. Use
+              a room or order reference and omit private guest details.
+            </small>
             <label>
               Subject
               <input name="title" required minLength={2} maxLength={100} />
@@ -268,7 +277,48 @@ export function TeamQueue({
         .toLowerCase()
         .includes(text.trim().toLowerCase()),
   );
-  const unread = rows.filter((r) => r.status === 'unread').map((r) => r.id);
+  const review = (r: DeskRow) => {
+    const [path, query] = r.href?.split('?') ?? [];
+    const params = new URLSearchParams(query);
+    const target = (
+      {
+        '/management/stock-documents': 'detail',
+        '/finance': 'expenses',
+        '/reports': 'library',
+        '/all-orders': 'transactions',
+        '/shift-handover': 'shift-handover',
+        '/my-shifts': 'my-shifts',
+      } as Record<string, string>
+    )[path || ''];
+    return target && allowed.includes(target)
+      ? () =>
+          go(
+            target,
+            params.get('order') ||
+              params.get('document') ||
+              params.get('record') ||
+              params.get('expense') ||
+              undefined,
+            params.get('incurred') || undefined,
+          )
+      : undefined;
+  };
+  if (id === 'notifications')
+    return (
+      <>
+        {save.isError && <p role="alert">{save.error.message}</p>}
+        <DeskInbox
+          data={data}
+          site={site}
+          select={select}
+          locked={!!outlet}
+          busy={save.isPending}
+          read={(ids) => save.mutate({ action: 'read', ids })}
+          refresh={() => void queue.refetch()}
+          review={review}
+        />
+      </>
+    );
   const create =
     id === 'my-shifts'
       ? ['available', ...(data.shifts?.length ? ['swap'] : [])]
@@ -308,14 +358,6 @@ export function TeamQueue({
             {actionName(c)}
           </button>
         ))}
-        {id === 'notifications' && (
-          <button
-            disabled={disabled || !unread.length}
-            onClick={() => save.mutate({ action: 'read', ids: unread.slice(0, 800) })}
-          >
-            Mark read ({Math.min(800, unread.length)})
-          </button>
-        )}
       </div>
       {draft && (
         <Command
@@ -361,18 +403,7 @@ export function TeamQueue({
       )}
       <p>{rows.length} matching records</p>
       {rows.map((r) => {
-        const [path, query] = r.href?.split('?') ?? [];
-        const params = new URLSearchParams(query);
-        const target = (
-          {
-            '/management/stock-documents': 'detail',
-            '/finance': 'expenses',
-            '/reports': 'library',
-            '/all-orders': 'transactions',
-            '/shift-handover': 'shift-handover',
-            '/my-shifts': 'my-shifts',
-          } as Record<string, string>
-        )[path || ''];
+        const target = review(r);
         return (
           <article className="rk-card" key={r.id}>
             <small>
@@ -397,30 +428,7 @@ export function TeamQueue({
                   {actionName(c)}
                 </button>
               ))}
-              {target && allowed.includes(target) && (
-                <button
-                  onClick={() =>
-                    go(
-                      target,
-                      params.get('document') ||
-                        params.get('record') ||
-                        params.get('expense') ||
-                        undefined,
-                      params.get('incurred') || undefined,
-                    )
-                  }
-                >
-                  Review
-                </button>
-              )}
-              {id === 'notifications' && r.status === 'unread' && (
-                <button
-                  disabled={disabled}
-                  onClick={() => save.mutate({ action: 'read', ids: [r.id] })}
-                >
-                  Mark read
-                </button>
-              )}
+              {target && <button onClick={target}>Review</button>}
             </div>
           </article>
         );

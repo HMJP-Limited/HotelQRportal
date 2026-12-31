@@ -1,5 +1,7 @@
+import { OrderTimes } from '../features/order-times';
 import { BreakfastAnalytics } from './breakfast-analytics.js';
 import { cashierAccess } from '@hotelqr/contracts';
+import { serviceReasons } from './service-reasons.js';
 import { ReasonField } from '@hotelqr/report-ui';
 import {
   ServiceButtons,
@@ -149,6 +151,7 @@ export type Board = {
   bills: (import('../features/assisted-orders/reassign.js').Assignment & {
     id: string;
     number: string;
+    placedAt?: string;
     dailyNumber?: string;
     outletId?: string;
     ownDelivery: boolean;
@@ -562,7 +565,18 @@ export function Breakfast({
           ? fresh.day
           : (audit ? 'exceptions' : period.kind) + '-' + fresh.from + '-' + fresh.through;
       const { breakfastPdf } = await import('./breakfast-document.js');
-      const bytes = await breakfastPdf(fresh, user.name);
+      let source = fresh;
+      if (!pos && fresh.reportOutlet) {
+        const { route } = await import('./print-rules.js');
+        const plan = await route(fresh.reportOutlet, undefined, {
+          kind: 'day' in fresh ? 'breakfast' : 'breakfastPeriod',
+        });
+        if (plan.original?.copies === 0)
+          throw Error('Printing is disabled for this document at this outlet.');
+        if (plan.original && fresh.style)
+          source = { ...fresh, style: { ...fresh.style, copies: plan.original.copies } };
+      }
+      const bytes = await breakfastPdf(source, user.name);
       if (!pos) {
         warn(
           browserDocument(
@@ -583,6 +597,7 @@ export function Breakfast({
           user.id,
           undefined,
           fresh.zone,
+          { kind: 'day' in fresh ? 'breakfast' : 'breakfastPeriod', embedded: fresh.style?.copies },
         )) ?? 'Check the printer.',
       );
     } catch (e) {
@@ -611,6 +626,7 @@ export function Breakfast({
           user.id,
           undefined,
           data.zone,
+          { kind: 'worksheet' },
         );
         setSuccess(result ?? 'Check the printer.');
       } else if (pos) {
@@ -683,6 +699,7 @@ export function Breakfast({
                 .slice(1)
                 .map((group, index) => (
                   <section key={index} className={'day' in preview ? 'bf-wide' : undefined}>
+                    {group.title === 'CONFIRMED ROOMS' && <h2>BREAKFAST DAILY SUMMARY II</h2>}
                     <h3>{group.title}</h3>
                     {group.tiles && (
                       <dl className="bf-metrics" data-columns={group.columns}>
@@ -1075,7 +1092,20 @@ export function Breakfast({
                 awaiting review
               </span>
               <ReasonField
-                category="breakfast"
+                category="correction"
+                suggestions={
+                  data.closedAt
+                    ? [
+                        'Correct service outcome',
+                        'Missed register entry',
+                        'Incorrect room occupancy',
+                      ]
+                    : [
+                        'Breakfast service completed',
+                        'Register reviewed and reconciled',
+                        'End of breakfast service',
+                      ]
+                }
                 aria-label="Service review reason"
                 placeholder="Reason or handover notes"
                 maxLength={160}
@@ -1375,6 +1405,7 @@ export function Breakfast({
                           <div className="bf-bill-heading">
                             <div>
                               <strong>{b.number}</strong>
+                              <OrderTimes order={b} />
                               <small>
                                 {methodName(b.method)}
                                 {b.dailyNumber && ' · Record ID ' + b.dailyNumber}
@@ -1712,6 +1743,7 @@ function PastGroup({
           Reason for recording
           <ReasonField
             category="breakfast"
+            suggestions={serviceReasons(choices)}
             required
             minLength={3}
             maxLength={160}
@@ -1768,7 +1800,7 @@ export function PastBreakfast({
   const needsGuest = !room.people?.length;
   const [guest, setGuest] = useState('Room ' + room.number);
   const [meal, setMeal] = useState('');
-  const [reason, setReason] = useState(day === data.today ? 'Breakfast service' : '');
+  const [reason, setReason] = useState('');
   const [slots, setSlots] = useState(() => (eligible.length === 1 ? [eligible[0]!.index] : []));
   if (!needsGuest && !eligible.length)
     return <p>No eligible guests. Check existing bills or correct the register first.</p>;
@@ -1880,6 +1912,7 @@ export function PastBreakfast({
           Reason for recording
           <ReasonField
             category="breakfast"
+            suggestions={serviceReasons([service])}
             value={reason}
             onValueChange={(reasonText) => setReason(reasonText)}
             minLength={3}
@@ -1935,7 +1968,7 @@ function RoomEditor({
   const delivery = first?.mode === 'delivery';
   const reasonInput = (
     <ReasonField
-      category="breakfast"
+      category="correction"
       placeholder="Reason (required)"
       aria-label="Reason"
       value={reason}
@@ -1985,7 +2018,7 @@ function RoomEditor({
           <label>
             Outside breakfast hours · Reason required to register or request a meal
             <ReasonField
-              category="breakfast"
+              category="afterHours"
               aria-label="After-hours reason"
               value={overrideReason}
               onValueChange={(reasonText) => justify(reasonText)}

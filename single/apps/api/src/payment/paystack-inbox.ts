@@ -54,8 +54,10 @@ export async function drainInbox(
   }
 }
 export async function incident(db: PrismaClient, p: string, { data: d, event }: Envelope) {
-  const kind = event.startsWith('refund.') ? 'refund' : 'dispute';
+  const reversal = event === 'charge.reversed';
+  const kind = reversal ? 'reversal' : event.startsWith('refund.') ? 'refund' : 'dispute';
   const ref =
+    (reversal ? d.reference : undefined) ??
     d.transaction_reference ??
     (typeof d.transaction === 'object' ? d.transaction?.reference : undefined);
   if (!ref) throw new Error('Missing transaction reference');
@@ -63,12 +65,18 @@ export async function incident(db: PrismaClient, p: string, { data: d, event }: 
   const final = event === 'refund.processed' || event === 'charge.dispute.resolve';
   const amount = d.amount && d.amount <= 2147483647 ? d.amount : null;
   await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${ref},0))`;
     // Ignore unrelated merchant transactions, and never let a late pending notification undo completion.
     if (
       !(await tx.collectionCredit.count({ where: { propertyId: p, ref } })) &&
       !(await tx.payment.count({
         where: { provider: 'paystack', providerRef: ref, order: { propertyId: p } },
-      }))
+      })) &&
+      !(
+        await tx.$queryRaw<
+          { id: string }[]
+        >`select a.id from folio_actions a where a.property_id=${p} and a.request->>'op'='claim' and a.request->>'method'='paystack' and a.request->>'reference'=${ref} limit 1`
+      ).length
     )
       return;
     await tx.$executeRaw`insert into ps_incidents(property_id,ref,kind,external_id,status,amount) values(${p},${ref},${kind},${external},${event},${amount}) on conflict(property_id,kind,external_id) do update set status=excluded.status,updated=now(),amount=coalesce(excluded.amount,ps_incidents.amount) where ps_incidents.status not in ('refund.processed','charge.dispute.resolve') and (ps_incidents.status<>'refund.failed' or ${final})`;

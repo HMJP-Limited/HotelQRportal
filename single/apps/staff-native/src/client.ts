@@ -58,6 +58,7 @@ export async function send(
   file = false,
   proof?: string,
   key?: string,
+  receptionSearch?: string,
 ) {
   if (!path.startsWith('/') || path.includes('..')) throw Error('Invalid request');
   const controller = new AbortController();
@@ -71,6 +72,7 @@ export async function send(
         'User-Agent':
           'HotelQRStaff/' + appVersion + ' ' + (Platform.OS === 'android' ? 'Android' : 'iOS'),
         ...(key ? { 'Idempotency-Key': key } : {}),
+        ...(receptionSearch ? { 'x-reception-search': encodeURIComponent(receptionSearch) } : {}),
         ...(proof ? { 'x-step-up-token': proof } : {}),
         ...(token ? { Authorization: 'Bearer ' + token } : {}),
         ...(data !== undefined ? { 'Content-Type': 'application/json' } : {}),
@@ -733,6 +735,7 @@ export class Client {
     method?: string,
     file = false,
     key?: string,
+    receptionSearch?: string,
   ): Promise<any> {
     if (this.localOnly) throw Error('Sign in online to sync');
     const run = async (proof?: string) => {
@@ -740,10 +743,10 @@ export class Client {
         this.lockSession();
         throw new Failure(401, 'Sign in again');
       }
-      const result = await send(path, this.token, data, method, file, proof, key);
+      const result = await send(path, this.token, data, method, file, proof, key, receptionSearch);
       if (this.closed) throw Error('Signed out');
       if (data != null) this.queues.clear();
-      if (!file && !data) this.storeFeed(path, result);
+      if (!file && !data && !path.startsWith('/staff/reception/')) this.storeFeed(path, result);
       if (path.startsWith(orders + '/outlets/') && !file && !data) this.menus.set(path, result);
       return result;
     };

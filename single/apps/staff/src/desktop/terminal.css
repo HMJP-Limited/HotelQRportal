@@ -1,5 +1,5 @@
 @media screen {
-  html[data-pos][data-staff-theme] .staff-shell--fixed[data-compact='true'] {
+  html[data-pos][data-staff-theme] .staff-shell--fixed {
     --staff-topbar-height: 48px;
     --pos-dock: 54px;
     --pos-menu-height: 36px;
@@ -7,10 +7,13 @@
       100dvh - var(--staff-topbar-height) - var(--pos-caption-height, 0px) -
         var(--pos-menu-height) - var(--pos-dock) - var(--pos-shift-notice, 0px)
     );
-    --staff-sidebar-width: 0px;
+  }
+  html[data-pos] .staff-shell--fixed > .staff-sidebar {
+    inset-block: var(--pos-caption-height, 0px) var(--pos-dock);
+    height: auto;
   }
   html[data-pos][data-staff-theme]
-    .staff-shell--fixed[data-compact='true']:is(
+    .staff-shell--fixed:is(
       [data-pos-header='title_bar'],
       [data-pos-header='compact']
     ) {
@@ -223,7 +226,7 @@
     }
   }
   @media (min-width: 1450px) {
-    html[data-pos][data-staff-theme] .staff-shell--fixed[data-compact='true'] {
+    html[data-pos][data-staff-theme] .staff-shell--fixed {
       --staff-topbar-height: 60px;
       --pos-dock: 66px;
     }

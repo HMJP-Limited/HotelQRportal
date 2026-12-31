@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>HotelQR • Reception practice</title>
+<style>
+*{box-sizing:border-box}body{background:#edf5f3;color:#16354b;font:17px/1.5 system-ui,sans-serif;margin:0}
+main{max-width:740px;margin:4vh auto;padding:22px}header{display:flex;justify-content:space-between;color:#00685f;font-weight:700;align-items:center}
+article{background:white;padding:clamp(15px,4vw,34px);border-radius:15px;border:1px solid #cfddda;margin-top:16px}
+h1{font-size:clamp(24px,4vw,32px);line-height:1.2;margin:.5em 0}small,footer{font-size:14px}button{border:1px solid #2f7269;color:#15413c;background:#fff;display:block;font:inherit;width:100%;text-align:left;border-radius:8px;padding:13px;margin:10px 0;cursor:pointer}
+button:focus-visible{outline:3px solid #bf6519;outline-offset:2px}button:hover:enabled{background:#e6f6ef;color:#133}button:disabled{cursor:default;color:#567}button.active{background:#006c62;color:white;text-align:center;font-weight:bold}
+progress{width:100%;accent-color:#007568}#feedback{background:#edf5f3;padding:12px;border-radius:6px}#feedback:empty{display:none}footer{margin-top:14px}li{margin:5px}
+</style>
+<main><header>HotelQR <small>Ternopil Dew • Practice only</small></header>
+<article><small id="position">SEVEN DESK TASKS • THREE INCIDENTS</small><progress max="10" value="0" aria-label="Questions answered"></progress>
+<h1 tabindex="-1" id="heading">Practise a reception shift</h1>
+<p id="prompt">Use fictional cases only. Choose one response per case. Each answer is recorded once. Download the results before closing this page. A supervisor must observe your actual tasks separately.</p>
+<div id="options"><button id="start" class="active">Start practice</button></div>
+<p role="status" id="feedback"></p><div id="actions"></div></article>
+<footer>Works offline. No sign-in, personal data or connection to hotel records. The exercise resets when reloaded. Results are for coaching only.</footer></main>
+<script>
+const cases=[
+['01 Booking','A second clerk takes the last available room before you finish a quote.','Refresh availability and obtain acceptance for another offer.','Confirm the old quote, then ask the other clerk to move the booking.','Treat the quote as an inventory hold.','A quote does not reserve a room. Protect the confirmed booking.'],
+['02 Registration','Two guest records appear similar and the ID does not resolve the match.','Pause linking and request independent identity review.','Use the most recent stay without checking.','Combine both profiles to save time.','Protect identity and verify the correct lead before admission.'],
+['03 Bank verification','A guest sends proof for ₦5,000. The hotel bank record shows ₦4,999.','Keep the claim pending and request authorised reconciliation.','Confirm ₦5,000 based on the image.','Record an extra ₦1 cash receipt without collection.','The beneficiary, reference, currency and amount must match.'],
+['04 Room transfer','A guest consents to a move. The destination inspection has expired.','Keep the existing assignment if safe and find a released room.','Issue the key and arrange inspection later.','Remove the original assignment before checking other rooms.','Consent cannot override readiness and safety controls.'],
+['05 Checkout','The bank payment is verified but the paper receipt did not appear.','Inspect the print job and issue an authorised marked copy if necessary.','Ask the guest to pay again.','Issue another original immediately.','A printer problem never justifies a second charge.'],
+['06 Inspection','The cleaner finishes just as a guest arrives. No independent inspection has occurred.','Request independent inspection and keep the room unavailable.','Ask the cleaner to release the room.','Hand out a key while inspection is pending.','Only release after the required independent checks.'],
+['07 Recovery','The desk is disconnected. There is no exclusive offline allocation for the requested room.','Record only a permitted provisional enquiry and escalate.','Guarantee the room in the emergency log.','Use a colleague’s credentials to bypass the restriction.','One authoritative writer and pre-isolated inventory prevent conflicting stays.'],
+['08 Duplicate credit','A settled POS reference appears in a second pending batch.','Freeze allocation and compare the original receipt and ledger with finance.','Apply another credit and refund it later.','Delete all records for that reference.','Preserve evidence. Resolve to one verified net credit.'],
+['09 Unsafe room','A leak is reported in an occupied room.','Protect the occupants, notify the duty lead and arrange safe relocation and repair.','Mark the room ready for the next guest.','Ask the guest to inspect the repair personally.','Keep the safety block until independent verification and inspection.'],
+['10 Privacy','A test registration card reaches the wrong print station.','Stop disclosure, secure the page and notify the designated privacy lead.','Photograph the card and send it to the staff group.','Discard the page and omit the incident from the log.','Preserve restricted evidence and record the authorised response.']
+];
+const el=id=>document.getElementById(id),bar=document.querySelector('progress');
+let results=[],begin;
+function button(parent,label,click,active=false){const b=document.createElement('button');b.textContent=label;b.onclick=click;if(active)b.className='active';el(parent).append(b);return b}
+function render(){
+ const i=results.length,c=cases[i];
+ for(const name of ['feedback','options','actions'])el(name).replaceChildren();
+ el('position').textContent=c?'CASE '+(i+1)+' OF 10':'PRACTICE SUMMARY';
+ el('heading').textContent=c?c[0]:results.filter(r=>r[1]==='Correct').length+' of 10 correct';
+ el('heading').focus();
+ if(!c){
+ el('prompt').textContent='Review missed tasks with the shift lead. This score does not certify operational readiness.';
+ const list=document.createElement('ul');for(const row of results){const item=document.createElement('li');item.textContent=row.join(' • ')+' seconds';list.append(item)}el('options').append(list);
+ button('actions','Download results CSV',()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['Case,Outcome,Seconds\n'+results.map(row=>row.join(',')).join('\n')],{type:'text/csv'}));a.download='HotelQR-practice-'+Date.now()+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)},true);
+ button('actions','Start a fresh attempt',()=>{bar.value=0;results=[];render()});return;
+ }
+ el('prompt').textContent=c[1];begin=performance.now();
+ const order=[2,3,4];for(let n=2;n>0;n--){const k=Math.floor(Math.random()*(n+1));[order[k],order[n]]=[order[n],order[k]]}
+ for(const j of order)button('options',c[j],()=>{
+ if(results.length!==i)return;
+ for(const b of el('options').children)b.disabled=true;
+ const ok=j===2;results.push([c[0],ok?'Correct':'Review',Math.round((performance.now()-begin)/1000)]);bar.value=results.length;
+ el('feedback').textContent=(ok?'Correct. ':'Review. '+c[2]+' ')+c[5];
+ button('actions',i===9?'Show results':'Next case',render,true).focus()
+ });
+}
+el('start').onclick=render;
+</script></html>

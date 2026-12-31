@@ -1,6 +1,10 @@
+import { LodgingReports } from './lodging-reports.js';
+import { reconcileOpening } from '../lib/opening';
+import { turnover, workOptions } from '../lib/turnover.js';
+import { bankCheck } from '../lib/bank-check';
 import { ReasonField } from '@hotelqr/report-ui';
 import { useState, useRef, type ReactNode } from 'react';
-import { useQuery, useMutation } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   BookOpenCheck,
   CalendarDays,
@@ -17,7 +21,17 @@ import { base } from '../lib/hotel-controls.js';
 import { api } from '../lib/api.js';
 import './hotel-controls.css';
 
-import { type Data, type State, options, label, words, tender } from '../lib/hotel-fields.js';
+import {
+  bookingOptions,
+  bookingFields,
+  type Data,
+  type NightPrice,
+  type State,
+  options,
+  label,
+  words,
+  tender,
+} from '../lib/hotel-fields.js';
 function table(head: string[], rows: ReactNode[][], empty = 'No records yet') {
   return rows.length ? (
     <div className="hc-scroll">
@@ -33,7 +47,9 @@ function table(head: string[], rows: ReactNode[][], empty = 'No records yet') {
           {rows.map((r, i) => (
             <tr key={i}>
               {r.map((x, j) => (
-                <td key={j}>{x}</td>
+                <td key={j} data-label={head[j]}>
+                  {x}
+                </td>
               ))}
             </tr>
           ))}
@@ -68,10 +84,204 @@ function Accounts({
   outlet: (s: string) => string;
 }) {
   const f = d.finance!;
+  const [bank, setBank] = useState('');
   const day = f.days[6];
+  const review: string[][] = [];
+  for (const x of day.outlets) {
+    if (
+      !['closed', 'No trading'].includes(x.status) ||
+      x.pending ||
+      x.variance ||
+      x.unmatched ||
+      x.issues
+    )
+      review.push([
+        x.name,
+        x.status,
+        x.pending +
+          ' open · ' +
+          x.unmatched +
+          ' unmatched · ' +
+          format(x.variance) +
+          ' till difference · ' +
+          x.issues +
+          ' issues',
+        'Outlet supervisor',
+      ]);
+  }
+  if (!day.clear)
+    review.push(['Day controls', day.day, 'Resolve holds and verify each outlet', 'Finance']);
+  for (const x of f.management?.closingChecks ?? [])
+    if (x.action !== 'Balanced')
+      review.push(['Ledger', x.check, x.action + ' · ' + x.difference, 'Accountant']);
+  for (const x of f.management?.dispatch ?? [])
+    if (x.status !== 'delivered')
+      review.push([
+        'Webhooks · month to date',
+        x.status,
+        x.messages + ' deliveries · ' + x.attempts + ' attempts',
+        'Integration support',
+      ]);
+  for (const [k, v] of Object.entries(f.checks))
+    if (v) review.push(['Postings', k, String(v), 'Finance and inventory']);
+  for (const x of f.drift)
+    review.push([
+      'Closed period',
+      x.event,
+      'Recheck posting against signed snapshot',
+      'Accountant',
+    ]);
+  for (const x of f.exceptions)
+    review.push([
+      outlet(x.outlet),
+      x.number,
+      format(x.total - Number(x.paid)) + ' difference',
+      'Shift supervisor',
+    ]);
   return (
     <>
       <section>
+        <details>
+          <summary>
+            Assigned discrepancies ·{' '}
+            {d.controls.filter((x) => x.kind === 'CloseIssue' && x.data.state === 'Open').length}{' '}
+            open
+          </summary>
+          {table(
+            ['Day', 'Reference', 'Owner', 'Due', 'Status', 'Issue', 'Resolution'],
+            d.controls
+              .filter((x) => x.kind === 'CloseIssue')
+              .map(({ data: x }) => [
+                x.day,
+                x.reference,
+                x.owner,
+                x.deadline,
+                x.state === 'Open' && x.deadline < d.today ? 'Overdue' : x.state,
+                x.evidence,
+                x.resolution || '—',
+              ]),
+          )}
+          <p>
+            Use Assign reconciliation discrepancy to log a flag. Submit its resolution for
+            independent approval before signing the affected day.
+          </p>
+        </details>
+        <details>
+          <summary>
+            Reconciliation follow-up · {d.day} · {review.length} flags
+          </summary>
+          <p>
+            Suggested reviewers for each exception. Check the source records before signing the day.
+            Flags can refer to the same order.
+          </p>
+          {table(
+            ['Area', 'Reference', 'Check', 'Suggested reviewer'],
+            review,
+            'No flags in the available controls.',
+          )}
+        </details>
+        <details>
+          <summary>Compare bank statement · {d.day}</summary>
+          <p>
+            Import one day of headerless CSV with reference and signed amount in major currency
+            units. Positive amounts are receipts. Review suggestions here before recording
+            exceptions.
+          </p>
+          <input
+            type="file"
+            accept=".csv,.txt"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              setBank(file && file.size <= 500000 ? await file.text() : '');
+            }}
+          />
+          <textarea
+            aria-label="Bank statement"
+            value={bank}
+            onChange={(e) => setBank(e.target.value)}
+          />
+          {bank && table(['Reference', 'Amount', 'Review'], bankCheck(bank, f.ledger))}
+        </details>
+        <details>
+          <summary>Trial balance and financial position · {d.day}</summary>
+          {f.management?.rollForward && <Opening key={d.day} ledger={f.management.rollForward} />}
+          {table(
+            ['Account', 'Class', 'Debit', 'Credit'],
+            f.statement.map((x) => [
+              x.account,
+              x.category,
+              format(Math.max(0, +x.balance)),
+              format(Math.max(0, -x.balance)),
+            ]),
+          )}
+          {table(
+            ['Class', 'Balance'],
+            ['Asset', 'Liability', 'Equity', 'Income', 'Expense', 'Unclassified'].map((k) => [
+              k,
+              format(
+                f.statement
+                  .filter((x) => x.category === k)
+                  .reduce((s, x) => s + Number(x.balance), 0) *
+                  (['Liability', 'Equity', 'Income'].includes(k) ? -1 : 1),
+              ),
+            ]),
+          )}
+        </details>
+        {f.management && (
+          <>
+            <h2>Management accounts · {d.day}</h2>
+            {(
+              [
+                [
+                  'Close checklist · daily movement, suspense and account classification',
+                  f.management.closingChecks ?? [],
+                ],
+                [
+                  'Department profit · month to date versus previous month through same day',
+                  f.management.priorComparison ?? [],
+                ],
+                [
+                  'Daily trial balance · debit positive, credit negative',
+                  f.management.rollForward ?? [],
+                ],
+                [
+                  'Delivered dishes · daily line prices before order adjustments and recipe cost',
+                  f.management.recipeCoverage ?? [],
+                ],
+                ['Month to date by department', f.management.profit],
+                ['Payroll and departmental budgets', f.management.comparison ?? []],
+                [
+                  'Department movements · month to date · net changes',
+                  f.management.movements ?? [],
+                ],
+                [
+                  'Webhook deliveries · created this month through report date',
+                  f.management.dispatch ?? [],
+                ],
+                ['Payroll ledger · last 12 months by posting location', f.management.payroll ?? []],
+                ['Month to date cash flow by counter-account', f.management.cashflow ?? []],
+                ['Prepaid expenses', f.management.prepayments ?? []],
+                ['Invoices and scheduled payments', f.management.bills],
+                ['Company invoice and credit note status', f.management.fiscal ?? []],
+                ['Receivables and payables ageing', f.management.aging ?? []],
+                ['Counterparty balances', f.management.counterparties ?? []],
+                ['Trade ledger reconciliation', f.management.controls ?? []],
+                ['Invoice payment and credit history', f.management.activity ?? []],
+                ['Projected cash including overdue invoices', f.management.plan],
+              ] as [string, Data[]][]
+            ).map(([title, rows]) => (
+              <details key={title} open={title.startsWith('Month')}>
+                <summary>
+                  {title} · {rows.length}
+                </summary>
+                {table(
+                  Object.keys(rows[0] ?? {}).map(label),
+                  rows.map((x) => Object.values(x)),
+                )}
+              </details>
+            ))}
+          </>
+        )}
         <h2>Seven-day reconciliation</h2>
         <p>
           Through {d.day} · {f.days.filter((x) => x.signed).length} of 7 signed ·{' '}
@@ -187,17 +397,22 @@ export function HotelControls({
   hotel,
   user,
   initialArea,
+  initialAction,
 }: {
   hotel: string;
   user: string;
   initialArea?: string;
+  initialAction?: { kind: string; booking: string };
 }) {
   const [date, setDate] = useState('');
   const [area, select] = useState(initialArea || '');
-  const [kind, pick] = useState('');
-  const [room, choose] = useState('');
+  const [kind, pick] = useState(initialAction?.kind || '');
+  const [floor, setFloor] = useState('');
   const [filter, search] = useState('');
   const [nonce, reset] = useState(0);
+  const [draftBooking, retainBooking] = useState<{ key: string; value: string }>();
+  const [refundBooking, setRefundBooking] = useState('');
+  const [amendQuote, review] = useState<{ price: NightPrice; quoteVersion: string }>();
   const [quote, setQuote] = useState<Data>({});
   const [arrival, arrive] = useState('');
   const [departure, depart] = useState('');
@@ -212,7 +427,44 @@ export function HotelControls({
     retry: false,
     refetchInterval: 60000,
   });
+  const start = arrival || result.data?.today || '';
+  const end =
+    departure || (start ? new Date(Date.parse(start) + 86400000).toISOString().slice(0, 10) : '');
+  const nights = (Date.parse(end) - Date.parse(start)) / 86400000;
+  const validDates =
+    !!result.data &&
+    start >= result.data.today &&
+    nights > 0 &&
+    nights <= 365 &&
+    Number.isInteger(+guests) &&
+    +guests >= 1 &&
+    +guests <= 100;
+  const availabilityKey = ['room-availability', hotel, user];
+  const cache = useQueryClient();
+  const availability = useQuery({
+    queryKey: [...availabilityKey, start, end, guests],
+    enabled: validDates && !!result.data?.forms.Hold && (!area || area === 'Reservations'),
+    queryFn: ({ signal }) =>
+      api<
+        {
+          room: string;
+          number: string;
+          type: string;
+          plan: string;
+          nightly: number;
+          price?: NightPrice;
+          quoteVersion: string;
+        }[]
+      >(url + '/availability?' + new URLSearchParams({ start, end, guests }), { signal }),
+    retry: false,
+    gcTime: 0,
+    refetchInterval: 60000,
+  });
   const mutation = useMutation({
+    onSettled: () => cache.invalidateQueries({ queryKey: availabilityKey }),
+    onError: (error) => {
+      if ('status' in error && error.status === 409) void result.refetch();
+    },
     mutationFn: (body: string) =>
       api<{ message: string }>(url, {
         method: 'POST',
@@ -222,6 +474,8 @@ export function HotelControls({
     onSuccess: async (r) => {
       key.current = { data: '', id: '' };
       setQuote({});
+      review(undefined);
+      setRefundBooking('');
       say(r.message);
       reset((x) => x + 1);
       await result.refetch();
@@ -246,7 +500,9 @@ export function HotelControls({
   const tabs = [
     ...new Set([
       ...(d.finance ? ['Accounts'] : []),
+      ...(d.reporting?.view || d.reporting?.register ? ['Reports'] : []),
       ...Object.values(d.forms).map((x) => x.area),
+      ...(d.work.length ? ['Reservations'] : []),
       'Reviews',
       'History',
     ]),
@@ -259,53 +515,38 @@ export function HotelControls({
     new Intl.NumberFormat('en-NG', { style: 'currency', currency: d.currency }).format(
       Number(n) / 100,
     );
-  const start = arrival || d.today,
-    end = departure || new Date(Date.parse(start) + 86400000).toISOString().slice(0, 10);
-  const nights = (Date.parse(end) - Date.parse(start)) / 86400000;
-  const available = d.rooms.flatMap((r) => {
-    if (
-      r.occupied ||
-      start < d.today ||
-      nights < 1 ||
-      nights > 365 ||
-      !Number.isInteger(+guests) ||
-      +guests < 1 ||
-      d.bookings.some(
-        (b) =>
-          b.room === r.id &&
-          ['Held', 'Confirmed', 'In house'].includes(b.state) &&
-          b.arrival < end &&
-          b.departure > start,
-      ) ||
-      d.controls.some(
-        (x) => x.kind === 'RoomBlock' && x.code === r.id && x.data.condition === 'Maintenance',
-      )
-    )
-      return [];
-    const type = d.controls.find((x) => x.kind === 'RoomType' && x.code === r.id)?.data;
-    if (!type || +type.capacity < +guests) return [];
-    return d.controls
-      .filter(
-        (x) =>
-          x.kind === 'Rate' &&
-          x.data.type === type.type &&
-          x.data.start <= start &&
-          Date.parse(x.data.end) + 86400000 >= Date.parse(end),
-      )
-      .map((x) => ({
-        room: r.id,
-        plan: x.code,
-        number: r.number,
-        type: type.type,
-        nightly: Math.round(Number(x.data.nightly) * 100),
-      }));
-  });
+  const breakdown = (price: NightPrice) => (
+    <details>
+      <summary>
+        Review {price.lines.length} nights · v{price.revision}
+      </summary>
+      {price.requiresApproval && (
+        <p>
+          {price.approval ? 'Eligibility approved' : 'Enquiry and independent approval required'}
+        </p>
+      )}
+      {price.lines.map((l) => (
+        <p key={l.date}>
+          <strong>
+            {l.date} · {l.category} · {l.name}
+          </strong>
+          <br />
+          {l.terms}
+          <br />
+          Room {format(l.base)} · Extra guests {format(l.supplement)} · Discount{' '}
+          {format(l.discount)} · Fee {format(l.fee)} · Tax {price.taxBps / 100}%{' '}
+          {price.inclusive ? 'included' : 'added'} {format(l.tax)} · Due {format(l.total)}
+        </p>
+      ))}
+    </details>
+  );
+  const jobs = turnover(d.work, floor);
   const roomName = (s: string) => opts.room.get(s) || s;
   const person = (s: string) => opts.employee.get(s) || s;
   const waiting = d.queue.filter((t) => t.canDecide);
   const list = d.controls.filter((x) => x.kind === op);
   function input(name: string) {
-    const type = ['start', 'end', 'day'].includes(name)
+    const type = ['start', 'end', 'day', 'deadline'].includes(name)
       ? 'date'
       : ['arrival', 'departure'].includes(name)
         ? 'time'
@@ -314,6 +555,7 @@ export function HotelControls({
           : 'text';
     const money = [
       'actual',
+      'agreedTotal',
       'total',
       'nightly',
       'salary',
@@ -339,33 +581,62 @@ export function HotelControls({
           ))}
         </div>
       );
+    if (name === 'bookingRevision') return null;
     if (name === 'booking') {
-      const states: Record<string, string[]> = {
-        Arrival: ['Confirmed'],
-        Departure: ['In house'],
-        Deposit: ['In house', 'Confirmed'],
-        Confirm: ['Held'],
-        Cancel: ['Held', 'Confirmed'],
-      };
+      const eligible = bookingOptions(d, op);
+      const key = op + d.day + nonce;
+      const initial =
+        draftBooking?.key === key
+          ? draftBooking.value
+          : op === 'Deposit'
+            ? refundBooking
+            : nonce === 0 && initialAction?.kind === op
+              ? initialAction.booking
+              : '';
+      const stale = !!initial && !eligible.some((b) => b.id === initial);
       return (
         <label key={name}>
           Booking
-          <select name="booking" required defaultValue="">
+          <select
+            name="booking"
+            required
+            value={stale ? '' : initial}
+            onChange={(e) => retainBooking({ key, value: e.target.value })}
+          >
             <option disabled value="">
-              Select booking
+              {stale
+                ? 'Booking changed · select the current version'
+                : eligible.length
+                  ? 'Select booking'
+                  : 'No eligible bookings'}
             </option>
-            {d.bookings
-              .filter((b) => states[op]?.includes(b.state))
-              .map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.reference} · {roomName(b.room)} · {b.arrival} · {b.state}
+
+            {eligible.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      );
+    }
+    if (name === 'claimId')
+      return (
+        <label key={name}>
+          Unverified transfer
+          <select required name={name} defaultValue="">
+            <option value="">Select claim</option>
+            {d.night?.audit?.pending
+              .filter((q) => q.eligible && !q.carried)
+              .map((q) => (
+                <option key={q.id} value={q.id}>
+                  {q.reference} · {q.total} · {q.id.slice(-8)}
                 </option>
               ))}
           </select>
         </label>
       );
-    }
-    if (name === 'fingerprint' && op === 'Night')
+    if (name === 'fingerprint' && ['Night', 'NightPost'].includes(op))
       return <input key={name} type="hidden" name={name} value={d.night?.key ?? ''} />;
     if (name === 'day' && op === 'Attendance')
       return (
@@ -375,15 +646,24 @@ export function HotelControls({
         </label>
       );
     if (name === 'day') return <input key={name} type="hidden" name="day" value={d.day} />;
-    if (name === 'version')
+    if (name === 'version') return null;
+    if (name === 'room' && form.fields.split(' ').includes('version')) {
       return (
-        <input
-          key={name}
-          type="hidden"
-          name="version"
-          value={d.work.find((x) => x.room === room)?.version ?? 0}
-        />
+        <label key={name}>
+          Room
+          <select name="room" required defaultValue="">
+            <option disabled value="">
+              Select…
+            </option>
+            {workOptions(d.work, opts.room).map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </select>
+        </label>
       );
+    }
     return (
       <label key={name}>
         {label(name)}
@@ -392,10 +672,7 @@ export function HotelControls({
           <select
             name={name}
             required
-            defaultValue={op === 'Hold' ? (quote[name] ?? '') : ''}
-            onChange={(e) => {
-              if (name === 'room') choose(e.target.value);
-            }}
+            defaultValue={['Hold', 'Enquiry'].includes(op) ? (quote[name] ?? '') : ''}
           >
             <option value="" disabled>
               {opts[name].size ? 'Select…' : 'No eligible records'}
@@ -411,7 +688,7 @@ export function HotelControls({
             name={name}
             required
             type={type}
-            defaultValue={op === 'Hold' ? quote[name] : undefined}
+            defaultValue={['Hold', 'Enquiry'].includes(op) ? quote[name] : undefined}
             maxLength={160}
             inputMode={money ? 'decimal' : undefined}
             placeholder={
@@ -478,6 +755,9 @@ export function HotelControls({
           );
         })}
       </nav>
+      {active === 'Reports' && d.reporting && (
+        <LodgingReports key={url + user} url={url} today={d.today} rights={d.reporting} />
+      )}
       {active === 'Accounts' && d.finance && (
         <>
           <label className="hc-date">
@@ -496,6 +776,44 @@ export function HotelControls({
       {active === 'Reservations' && (
         <>
           <section>
+            {(jobs.floors.length > 0 || floor) && (
+              <section className="hc-turnover" aria-label="Turnover queue">
+                <h2>Room turnover</h2>
+                <label>
+                  Floor
+                  <select value={floor} onChange={(e) => setFloor(e.target.value)}>
+                    <option value="">All floors</option>
+                    {Array.from(new Set([...jobs.floors, ...(floor ? [floor] : [])])).map((f) => (
+                      <option key={f}>{f}</option>
+                    ))}
+                  </select>
+                </label>
+                <p role="status">{jobs.summary}</p>
+                {table(
+                  [
+                    'Room',
+                    'Floor',
+                    'Category',
+                    'Work',
+                    'Age',
+                    'Due in · hotel time',
+                    'Preparation',
+                    'Alerts',
+                  ],
+                  jobs.rows.map((w) => [
+                    w.number,
+                    w.floor,
+                    w.category,
+                    w.state,
+                    w.age,
+                    w.arrival,
+                    w.setup,
+                    <strong>{w.alerts}</strong>,
+                  ]),
+                  'No open jobs on this floor',
+                )}
+              </section>
+            )}
             {!!d.folios?.length && (
               <>
                 <h2>In-house folios</h2>
@@ -559,6 +877,58 @@ export function HotelControls({
                     ].map(format),
                   ],
                 )}
+                {d.night.audit && (
+                  <>
+                    {table(
+                      [
+                        'Room nights',
+                        'Tax included in room totals',
+                        'Company transfers',
+                        'Applied advances',
+                        'Open guest balances',
+                      ],
+                      [
+                        [
+                          d.night.audit.charges,
+                          d.night.audit.tax,
+                          d.night.audit.company,
+                          d.night.audit.applied,
+                          d.night.audit.balance,
+                        ].map((n) => format(n)),
+                      ],
+                    )}
+                    {d.night.audit.issues.map((x, i) => (
+                      <p role="alert" key={i}>
+                        {x}
+                      </p>
+                    ))}
+                    {d.night.audit.missing.map((x) => (
+                      <p key={x}>Room charge due · {x}</p>
+                    ))}
+                    {d.night.audit.pending.map((q) => (
+                      <p key={q.id}>
+                        {q.reference} · {q.method} {q.total} ·{' '}
+                        {q.overdue
+                          ? 'Overdue — escalate'
+                          : q.carried
+                            ? 'Carried without credit'
+                            : 'Unverified'}{' '}
+                        {q.due}
+                      </p>
+                    ))}
+                  </>
+                )}
+                {d.night.signature && (
+                  <p style={{ overflowWrap: 'anywhere' }}>
+                    Signed {d.night.signature.at} · Approval {d.night.signature.ticket} · SHA-256{' '}
+                    {d.night.signature.digest}
+                  </p>
+                )}
+                {d.night.adjustments?.map((a) => (
+                  <p key={a.source}>
+                    Linked adjustment · {a.day} · {a.source} · {format(a.amount)}
+                  </p>
+                ))}
                 {d.night.open.map((b) => (
                   <p key={b.reference}>Resolve arrival or departure · {b.reference}</p>
                 ))}
@@ -570,8 +940,8 @@ export function HotelControls({
             )}
             <h2>Rooms and availability</h2>
             <p>
-              Local calendar only. Check external reservations and live stays before holding a room.
-              Departure day is excluded.
+              Check external reservations separately. Occupied rooms can be booked after a known
+              departure. Departure day is excluded.
             </p>
             {d.forms.Hold && (
               <>
@@ -605,32 +975,62 @@ export function HotelControls({
                     />
                   </label>
                 </div>
-                {table(
-                  ['Available', 'Type', 'Rate plan', 'Nightly', nights + ' nights', 'Reservation'],
-                  available.map((r) => [
-                    r.number,
-                    r.type,
-                    r.plan,
-                    format(r.nightly),
-                    format(r.nightly * nights),
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQuote({ room: r.room, plan: r.plan, start, end, guests, minutes: '15' });
-                        pick('Hold');
-                        choose(r.room);
-                        reset((x) => x + 1);
-                        requestAnimationFrame(() =>
-                          document
-                            .querySelector<HTMLInputElement>('input[name="reference"]')
-                            ?.focus(),
-                        );
-                      }}
-                    >
-                      Prepare hold
-                    </button>,
-                  ]),
-                  'No matching rooms and rates. Check dates, capacity and room setup.',
+                {!validDates ? (
+                  <p>Choose 1 to 365 nights and 1 to 100 guests.</p>
+                ) : availability.error ? (
+                  <p role="alert">
+                    Availability could not be verified.{' '}
+                    <button type="button" onClick={() => availability.refetch()}>
+                      Retry
+                    </button>
+                  </p>
+                ) : availability.isPaused ? (
+                  <p role="status">Reconnect to verify availability.</p>
+                ) : !availability.data ? (
+                  <p role="status">Checking availability…</p>
+                ) : (
+                  table(
+                    [
+                      'Available',
+                      'Type',
+                      'Rate plan',
+                      'Nightly breakdown',
+                      nights + ' nights',
+                      'Reservation',
+                    ],
+                    availability.data.map((r) => [
+                      r.number,
+                      r.type,
+                      r.plan,
+                      r.price ? breakdown(r.price) : format(r.nightly),
+                      format(r.price?.total ?? r.nightly * nights),
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuote({
+                            quoteVersion: r.quoteVersion,
+                            room: r.room,
+                            plan: r.plan,
+                            start,
+                            end,
+                            guests,
+                            minutes: '15',
+                          });
+                          pick(r.price?.requiresApproval ? 'Enquiry' : 'Hold');
+
+                          reset((x) => x + 1);
+                          requestAnimationFrame(() =>
+                            document
+                              .querySelector<HTMLInputElement>('input[name="reference"]')
+                              ?.focus(),
+                          );
+                        }}
+                      >
+                        {r.price?.requiresApproval ? 'Prepare enquiry' : 'Prepare hold'}
+                      </button>,
+                    ]),
+                    'No matching rooms and rates. Check dates, capacity and room setup.',
+                  )
                 )}
               </>
             )}
@@ -665,7 +1065,7 @@ export function HotelControls({
                       </div>
                     )),
                   work?.state || 'Unassigned',
-                  work ? person(work.worker) : '—',
+                  work?.worker ? person(work.worker) : '—',
                 ];
               }),
             )}
@@ -674,15 +1074,93 @@ export function HotelControls({
             <details open>
               <summary>Local bookings · {d.bookings.length}</summary>
               {table(
-                ['Reference', 'Room', 'Dates', 'Status', 'Rate', 'Deposit'],
+                [
+                  'Reference / source',
+                  'Room / guests',
+                  'Dates',
+                  'Status',
+                  'Nightly / total',
+                  'Advance',
+                  'Terms / staff',
+                  'History',
+                ],
                 d.bookings.map((b) => [
-                  b.reference,
-                  roomName(b.room),
+                  <>
+                    {b.reference}
+                    <br />
+                    {b.source}
+                    {b.contactRef && <div>Contact ID · {b.contactRef}</div>}
+                  </>,
+                  <>
+                    {roomName(b.room)}
+                    <br />
+                    {b.partySize ?? '—'} guests
+                  </>,
                   b.arrival + ' → ' + b.departure,
-                  b.state +
-                    (b.state === 'Held' ? ' until ' + new Date(b.expires).toLocaleString() : ''),
-                  format(b.nightly),
-                  format(b.deposit),
+                  b.state === 'Enquiry'
+                    ? 'Enquiry · no room held'
+                    : b.state +
+                      (b.state === 'Held' ? ' until ' + new Date(b.expires).toLocaleString() : ''),
+                  <>
+                    {b.price ? breakdown(b.price) : format(b.nightly)}
+                    <br />
+                    {format(
+                      b.total ??
+                        b.nightly * ((Date.parse(b.departure) - Date.parse(b.arrival)) / 86400000),
+                    )}{' '}
+                    total
+                  </>,
+                  <>
+                    {format(b.deposit)}
+                    {b.financePending ? (
+                      <div>Finance review pending</div>
+                    ) : (
+                      Number(b.deposit) > 0 &&
+                      b.state === 'Confirmed' && (
+                        <div>
+                          {d.forms.Deposit ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRefundBooking(b.id);
+                                pick('Deposit');
+                                reset((x) => x + 1);
+                                requestAnimationFrame(() =>
+                                  document
+                                    .querySelector<HTMLSelectElement>('select[name="booking"]')
+                                    ?.focus(),
+                                );
+                              }}
+                            >
+                              Review advance
+                            </button>
+                          ) : (
+                            'Refer refunds to finance'
+                          )}
+                        </div>
+                      )
+                    )}
+                  </>,
+                  <>
+                    {b.termsRef || '—'}
+                    <br />
+                    {b.responsible || '—'}
+                  </>,
+                  <details>
+                    <summary>Activity</summary>
+                    {d.evidence
+                      .filter(
+                        (e) =>
+                          e.id === b.id || e.fields?.booking === b.id || e.result?.booking === b.id,
+                      )
+                      .map((e) => (
+                        <p key={e.id}>
+                          {new Date(e.created).toLocaleString()} · {e.operation} · {person(e.actor)}{' '}
+                          · {e.reason}
+                        </p>
+                      ))}
+                    <small>Recent activity within your access.</small>
+                  </details>,
                 ]),
               )}
             </details>
@@ -757,10 +1235,10 @@ export function HotelControls({
                 value={op}
                 disabled={pending}
                 onChange={(e) => {
+                  setRefundBooking('');
                   pick(e.target.value);
                   say('');
                   mutation.reset();
-                  choose('');
                 }}
               >
                 {forms.map(([k, x]) => (
@@ -777,12 +1255,18 @@ export function HotelControls({
           </p>
           <form
             key={op + d.day + nonce}
+            onChange={(e) => {
+              if (['room', 'plan', 'start', 'end', 'guests', 'booking'].includes(e.target.name))
+                review(undefined);
+            }}
             onSubmit={(e) => {
               e.preventDefault();
               const data = new FormData(e.currentTarget);
               const values = Object.fromEntries(
                 form.fields.split(' ').map((k) => [k, String(data.get(k) ?? '')]),
               );
+              if (op === 'Amend' && amendQuote) values.quoteVersion = amendQuote.quoteVersion;
+              if (op === 'Hold' && quote.quoteVersion) values.quoteVersion = quote.quoteVersion;
               if (op === 'Daily')
                 values.counts = JSON.stringify(
                   d.finance?.days[6].outlets.map((x) => ({
@@ -790,7 +1274,7 @@ export function HotelControls({
                     ...Object.fromEntries(tender.map((t) => [t, data.get(x.outlet + t)])),
                   })),
                 );
-              send(op, values, String(data.get('reason')));
+              send(op, bookingFields(values), String(data.get('reason')));
             }}
           >
             {form.fields.split(' ').map(input)}
@@ -805,6 +1289,38 @@ export function HotelControls({
                 placeholder="Explain this decision without including private credentials"
               />
             </label>
+            {op === 'Amend' && (
+              <div>
+                <button
+                  type="button"
+                  onClick={async (e) => {
+                    const data = new FormData(e.currentTarget.form!);
+                    const query = new URLSearchParams();
+                    for (const k of ['room', 'plan', 'start', 'end', 'guests'])
+                      query.set(k, String(data.get(k) ?? ''));
+                    review(undefined);
+                    try {
+                      review(
+                        await api<{ price: NightPrice; quoteVersion: string }>(
+                          url + '/quotation?' + query,
+                        ),
+                      );
+                    } catch (error) {
+                      say(String(error));
+                    }
+                  }}
+                >
+                  Review replacement price
+                </button>
+                {amendQuote && (
+                  <>
+                    <strong>{format(amendQuote.price.total)} total</strong>
+                    {breakdown(amendQuote.price)}
+                    <p>Price only. Availability is checked again on submission.</p>
+                  </>
+                )}
+              </div>
+            )}
             {op === 'Enforce' && (
               <label className="hc-full">
                 <span>
@@ -926,5 +1442,68 @@ export function HotelControls({
         </section>
       )}
     </>
+  );
+}
+
+function Opening({ ledger }: { ledger: Record<string, string>[] }) {
+  const [text, update] = useState('');
+  const result = () => {
+    try {
+      const rows = reconcileOpening(text, ledger);
+      return (
+        <>
+          <p role="status">
+            {rows.filter((x) => x.issue !== 'Matched').length} exceptions · {rows.length} accounts
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <th>Account</th>
+                <th>Opening variance</th>
+                <th>Check</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((x) => (
+                <tr key={x.account}>
+                  <td>{x.account}</td>
+                  <td>{x.variance}</td>
+                  <td>{x.issue}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      );
+    } catch (e) {
+      return <p role="alert">{(e as Error).message}</p>;
+    }
+  };
+  return (
+    <details>
+      <summary>Import a trial balance for opening checks</summary>
+      <p>
+        Use the previous signed close. CSV or tab-separated, one row per account. Enter zero on the
+        unused side. This preview makes no postings.
+      </p>
+      <input
+        aria-label="Opening balance file"
+        type="file"
+        accept=".csv,.tsv"
+        onChange={async (e) => {
+          const f = e.currentTarget.files?.[0];
+          update('');
+          if (f && f.size <= 1000000) update(await f.text());
+          else if (f) update('File too large');
+        }}
+      />
+      <textarea
+        aria-label="Opening balance rows"
+        value={text}
+        onChange={(e) => update(e.target.value)}
+        placeholder={'Account,Debit,Credit\nBank,100,0\nEquity,0,100'}
+      />
+      {text && result()}
+    </details>
   );
 }

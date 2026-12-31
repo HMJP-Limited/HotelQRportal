@@ -93,3 +93,63 @@ systemctl enable --now hotelqr-retention.timer
 ```
 
 Stop the timer to suspend host processing. Wait for an active pass to finish before changing the deployment. Never backdate an eligibility timestamp or bypass a hold to reclaim space.
+
+### Release lifecycle
+
+Run build-inventory.py to enumerate image references and shared build dependencies. Preserve rollback bases and tagged recovery images. Do not automate image removal based on running container references alone. Use BUILD_VOLUME on a dedicated scratch mount with sh isolated-job.sh COMMAND to serialize packaging and clear private temporary output. Keep finished output outside TMPDIR. The external vault procedure in docs/workforce-182.md supports encrypted copies and retrieval checks. Run release-space.py after publication with no flags for a preview. The --apply option checks open files, holds, content hashes and current retention eligibility under the deployment lock.
+
+Run retire-stage.py without options for a preview under the production lock.
+Use --apply only during an idle build window and redirect stdout to a private
+JSONL manifest. Preserve canonical builds. Pipe the manifest to restore-stage.py
+under the same exclusive lock to recreate missing files. Existing conflicts
+abort recovery. Never retire dependency trees or prune shared images here.
+Install release-audit.py as /usr/local/libexec/hotelqr-release-audit.py alongside
+the hourly release service. The monitor reads only aggregate statistics.
+
+The hourly release-space service also checks idle queued staging copies under the production lock. Restore a release with the matching lines of /var/lib/hotelqr-resources/retired-stage.jsonl piped to python3 -I /usr/local/libexec/hotelqr-stage/restore-stage.py under the same lock. The recovery source must still match its recorded hash.
+
+Hourly retirement verifies private QA extractions by re-extracting each file from its retained installer. Recover using the archive and member from /var/lib/hotelqr-resources/extracted.jsonl and verify both SHA-256 values.
+Image retirement retains referenced images, the three newest People images per service, images younger than seven days and releases on HOLD. It requires a trusted root-owned receipt under /var/lib/hotelqr-resources/verified-images/<image hex ID>.json with restoredId (including sha256 prefix), offsite location and verifiedAt (Unix seconds within one day) from an independent offsite restore. Without this evidence it skips the image. Review the service journal for actions.
+
+For optional differential recovery mount a private encrypted external volume.
+Run python3 vault.py /mnt/vault standard installer.exe --quota 21474836480
+with the approved per-edition byte ceiling. Save the returned manifest digest with
+the signed release metadata. Restore to a fresh file with python3 vault.py
+/mnt/vault standard recovered.exe --restore EXPECTED_SHA256 --base previous.exe.
+The digest must come from trusted release metadata. Compare newBytes with bytes
+to measure reuse. This operation never installs software, changes update targets
+or authorizes deletion. Keep a second independent recovery copy.
+
+### Bounded release staging
+
+Run `python3 compact-assets.py` for a preview. With `--apply` the tool shares storage for matching private web build outputs at least three days old. A held build, mounted path, open file or unmatched digest is excluded. Keep these content-named outputs immutable. Rebuild in a new directory. Count freed blocks only after checking the filesystem.
+
+Use `consolidate-edge.sh BASE_IMAGE PUBLIC_TREE REVISION NEW_IMAGE` with a fixed, tested Caddy image and a staging tree containing staff and superadmin assets. Include prior cached chunks needed by active clients and retain the download mounts. The new image adds one layer to the base even after repeated releases. Verify its asset hashes and production health before retiring the previous image. This limits layer growth. It does not reclaim retained images or replace external backup storage.
+
+### Idle API builds
+
+Run `python3 archive-builds.py` for the candidate list. With `--apply` the job serialises with deployments, archives idle untracked API build outputs older than two days in each release root and checks the archive against the original files before removal. Restore with `tar -xzf archived-api-build.tar.gz` in an empty recovery directory. Storage monitoring uses a 30 GiB target. A blocked scheduled sweep retries after two minutes.
+
+### Compact web releases
+
+For every portal release build a clean base from the exact running image using
+`edge-runtime.Dockerfile` with RUNTIME set to that image. Compare the Caddy
+binary and module list with the live server. The compact image runs as UID and GID 10001. Before switching an existing site, stage private copies of its data and
+config volumes with that ownership, verify certificate access and test the
+listeners in isolation. Keep the original volumes with the rollback image.
+Static files must be readable and parent directories traversable by UID 10001. Refresh this Dockerfile when
+the pinned runtime changes. Use `compact-edge.py CONTAINER NEW_DIRECTORY RECEIPT...`
+with the configured number of previous sealed release manifests. It reads
+only the listed assets and public download sidecars. Overlay the two new
+dist trees and check every file hash in the candidate image. Keep existing
+rollback images intact. Never recursively copy the live /srv tree for testing.
+
+Hand off only closed, disposable test directories by atomic rename into
+/srv/hotelqr-provisioning/completed-workspaces/NAME.ready. The directory must be root
+owned, free from open files, links and mounts, and below 512 MiB. Never hand off
+live sources or production data. HOLD blocks retirement. Install retire-workspace.py
+and a root-only box SSH wrapper in /usr/local/libexec/hotelqr-completed.
+The hourly timer respects the testing cleanup switch. It encrypts to the recovery
+recipient and an ephemeral key, reads back the remote copy and verifies each
+file before removal. Keep the recovery key separately. To restore, verify the
+SHA-256 in the archive name and decrypt the archive to an empty directory.

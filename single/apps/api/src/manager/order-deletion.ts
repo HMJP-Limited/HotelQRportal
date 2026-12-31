@@ -26,7 +26,7 @@ export async function ownsProperty(db: PrismaClient, user: StaffUserData, proper
   );
 }
 
-async function inspect(
+export async function inspect(
   tx: Prisma.TransactionClient,
   where: { id: string } | { number: string; outletId: string },
 ) {
@@ -130,7 +130,18 @@ async function inspect(
   }
   return {
     before,
-    preview: { version, payment, collectedMinor, method: order.paymentMethod, blocked },
+    protectedReason: blocked,
+    preview: {
+      version,
+      payment,
+      collectedMinor,
+      method: order.paymentMethod,
+      blocked:
+        blocked ??
+        (payment
+          ? 'Paid orders must be retained. Use Paid reversals in All Orders for a manual recording error, or contact Finance.'
+          : null),
+    },
   };
 }
 

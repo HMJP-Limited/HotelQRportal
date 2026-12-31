@@ -367,7 +367,7 @@ registry.registerPath({
   method: 'get',
   path: '/api/v1/superadmin/overview',
   tags: ['superadmin'],
-  summary: 'Return the single-hotel owner command overview',
+  summary: 'Return the single-Super Admin command overview',
   security: adminSecurity,
   responses: {
     200: {
@@ -587,7 +587,7 @@ registry.registerPath({
   method: 'post',
   path: '/api/v1/admin/staff/invitations',
   tags: ['staff-management'],
-  summary: 'Invite staff using the hotel owner’s MFA-authenticated login session',
+  summary: 'Invite staff using the Super Admin’s MFA-authenticated login session',
   security: adminSecurity,
   request: { body: { content: { 'application/json': { schema: CreateStaffInvitationSchema } } } },
   responses: {
@@ -1906,7 +1906,7 @@ registry.registerPath({
   method: 'post',
   path: '/api/v1/admin/room-stays',
   tags: ['admin', 'pms'],
-  summary: 'Replace the active room-stay verification record without storing the guest name',
+  summary: 'Register a vacant room or acknowledge an identical active stay',
   security: adminSecurity,
   request: { body: { content: { 'application/json': { schema: SyncRoomStaySchema } } } },
   responses: {
@@ -1921,7 +1921,10 @@ registry.registerPath({
   tags: ['admin', 'pms'],
   summary: 'Close the active room stay and invalidate new room-charge verification',
   security: adminSecurity,
-  request: { params: z.object({ roomId: z.string().uuid() }) },
+  request: {
+    params: z.object({ roomId: z.string().uuid() }),
+    query: z.object({ stayId: z.string().uuid() }),
+  },
   responses: { 200: { description: 'Stay closed' }, 403: { description: 'Out of role scope' } },
 });
 
@@ -2589,7 +2592,7 @@ function staffAccessOperation(
       201: { description: 'Resource created or protected file exported' },
       400: { description: 'Invalid request' },
       401: { description: 'Authentication required' },
-      403: { description: 'Hotel owner scope or fresh step-up required' },
+      403: { description: 'Super Admin scope or fresh step-up required' },
     },
   });
 }
@@ -2961,7 +2964,7 @@ for (const [method, suffix, schema, summary] of [
     responses: {
       200: { description: 'SMS settings or verification result' },
       400: { description: 'Invalid or unverified connection' },
-      403: { description: 'Hotel owner access required' },
+      403: { description: 'Super Admin access required' },
       409: { description: 'Settings revision conflict or test cooldown' },
     },
   });
@@ -3032,7 +3035,7 @@ for (const [method, suffix, schema, summary] of [
     responses: {
       200: { description: 'Notification centre result' },
       400: { description: 'Invalid template, routing or filter input' },
-      403: { description: 'Hotel owner access required' },
+      403: { description: 'Super Admin access required' },
       404: { description: 'Scoped resource not found' },
       409: {
         description:

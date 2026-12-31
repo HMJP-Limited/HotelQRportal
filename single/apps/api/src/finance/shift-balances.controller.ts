@@ -28,10 +28,13 @@ import { TillController } from './till.controller.js';
 import { BadRequestException } from '@nestjs/common';
 
 const filters = z.strictObject({
+  period: z.literal('last_shift').optional(),
   view: z.enum(['mine', 'due', 'verify', 'sales']),
   outlet: z.uuid().optional(),
   from: z.iso.date().optional(),
   to: z.iso.date().optional(),
+  fromTime: z.iso.time({ precision: -1 }).optional(),
+  untilTime: z.iso.time({ precision: -1 }).optional(),
 });
 const proof = z.strictObject({
   order: z.uuid(),
@@ -76,7 +79,11 @@ export class ShiftBalancesController {
     const q = filters.safeParse(input);
     if (!q.success) throw new BadRequestException('Choose a valid staff report and outlet.');
     const { view, outlet, from, to } = q.data;
-    if (view === 'sales' && (!from || !to))
+    if ((q.data.fromTime || q.data.untilTime) && (!from || !to || view !== 'sales'))
+      throw new BadRequestException('Select sales dates.');
+    if (q.data.period && (from || to))
+      throw new BadRequestException('Select dates or My Last Shift.');
+    if (!q.data.period && view === 'sales' && (!from || !to))
       throw new BadRequestException('Choose the sales period.');
     return this.db.$transaction(
       (tx) =>
@@ -86,7 +93,10 @@ export class ShiftBalancesController {
           a,
           view,
           outlet,
-          view === 'sales' && from && to ? { from, to } : undefined,
+          q.data.period ??
+            (view === 'sales' && from && to
+              ? { from, to, fromTime: q.data.fromTime, untilTime: q.data.untilTime }
+              : undefined),
         ),
       { isolationLevel: 'RepeatableRead', timeout: 30000 },
     );

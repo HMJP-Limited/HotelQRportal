@@ -1,3 +1,5 @@
+import { timedBill, orderClock } from '../finance/bill-balance.js';
+import { ServiceDesk, ticketInput, ticketAction, routingInput } from './service-desk.js';
 import { cashierAccess } from '@hotelqr/contracts';
 import {
   BadRequestException,
@@ -26,7 +28,7 @@ import { AuthService } from '../auth/auth.service.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
-import { billPayments, dueOnBill } from '../finance/bill-balance.js';
+import { dueOnBill } from '../finance/bill-balance.js';
 import { ownsProperty } from '../manager/order-deletion.js';
 import { authorize, scopedRoles } from '../manager/transaction-policy.js';
 import { creditedOrders } from '../order/order-attribution.js';
@@ -51,7 +53,7 @@ const roles = z
     z.enum([
       'group_admin',
       'property_admin',
-      'manager',
+      'supervisor',
       'cashier',
       'accountant',
       'front_desk',
@@ -67,6 +69,7 @@ const preferences = z.strictObject({
   voidRequests: z.boolean(),
   executiveRequests: z.boolean(),
   reminders: z.boolean(),
+  duplicateMinutes: z.int().min(0).max(1440).optional(),
   reminderMinutes: z.int().min(0).max(1440),
   voidRoles: roles,
   executiveRoles: roles,
@@ -160,7 +163,7 @@ const orderSelect = {
   paymentMethod: true,
   placedAt: true,
   outlet: { select: { nameI18n: true } },
-  ...billPayments,
+  ...timedBill,
 } satisfies Prisma.OrderSelect;
 type SupportOrder = Prisma.OrderGetPayload<{ select: typeof orderSelect }>;
 
@@ -341,9 +344,21 @@ export class SupportService {
     });
   }
 
-  private async reviewer(tx: Tx, actor: Actor, order: SupportOrder, type: Kind, current: Settings) {
+  private async reviewer(
+    tx: Tx,
+    actor: Actor,
+    order: SupportOrder,
+    type: Kind,
+    current: Settings,
+    reason: string,
+  ) {
     try {
       const scoped = await scopedRoles(tx, actor, order.propertyId, order.outletId);
+      if (
+        reason.startsWith('[Duplicate]') &&
+        !scoped.some((r) => [...leaders, 'supervisor', 'hotel_manager'].includes(r))
+      )
+        return false;
       const routing = type !== 'executive' ? current.voidRoles : current.executiveRoles;
       if (
         routing.length &&
@@ -412,7 +427,7 @@ export class SupportService {
         (row.state === 'open' || row.decided_by === actor.id) &&
         (order
           ? (ownerReview && inactive.includes(order.status)) ||
-            (await this.reviewer(this.db, actor, order, row.kind, current))
+            (await this.reviewer(this.db, actor, order, row.kind, current, row.reason))
           : !row.order_id && ownerReview);
       const review = !mine && row.state === 'open' && eligibleReviewer;
       const reviewedByMe = row.state !== 'open' && row.decided_by === actor.id && eligibleReviewer;
@@ -505,7 +520,7 @@ export class SupportService {
             ? (inactive.includes(order.status) &&
                 actor.mfaAt &&
                 (await ownsProperty(this.db, actor, p))) ||
-              (await this.reviewer(tx, actor, order, row.kind, current))
+              (await this.reviewer(tx, actor, order, row.kind, current, row.reason))
             : !row.order_id &&
               input.state === 'declined' &&
               actor.mfaAt &&
@@ -580,6 +595,7 @@ export class SupportService {
         number: order.number,
         outletId: order.outletId,
         placedAt: order.placedAt,
+        ...orderClock(order),
         outlet: outletName(order.outlet.nameI18n),
         amountMinor: dueOnBill(order),
         currency: order.currency,
@@ -611,8 +627,63 @@ class StaffSupportController {
   constructor(
     private readonly support: SupportService,
     private readonly ai: StaffAiService,
+    private readonly desk: ServiceDesk,
   ) {}
 
+  private async chatEnabled(p: string, actor: Actor) {
+    await this.support.access(p, actor);
+    if (!(await this.support.config(p)).settings.chat) throw new ForbiddenException();
+  }
+  @Get('tickets')
+  @Header('Cache-Control', 'private, no-store')
+  async tickets(@Param('propertyId', ParseUUIDPipe) p: string, @CurrentUser() actor: Actor) {
+    await this.chatEnabled(p, actor);
+    return this.desk.inbox(p, actor);
+  }
+  @Get('tickets/:id')
+  @Header('Cache-Control', 'private, no-store')
+  async ticket(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    await this.chatEnabled(p, actor);
+    return this.desk.detail(p, actor, id);
+  }
+  @Post('tickets')
+  async start(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() actor: Actor,
+    @Body(new ZodValidationPipe(ticketInput)) input: z.infer<typeof ticketInput>,
+  ) {
+    await this.chatEnabled(p, actor);
+    return this.desk.create(p, actor, input);
+  }
+  @Post('tickets/:id')
+  async respond(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(ticketAction)) input: z.infer<typeof ticketAction>,
+  ) {
+    await this.chatEnabled(p, actor);
+    return this.desk.change(p, actor, id, input);
+  }
+  @Get('routing')
+  @Header('Cache-Control', 'private, no-store')
+  async routes(@Param('propertyId', ParseUUIDPipe) p: string, @CurrentUser() actor: Actor) {
+    await this.chatEnabled(p, actor);
+    return this.desk.routes(p, actor);
+  }
+  @Put('routing')
+  async route(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() actor: Actor,
+    @Body(new ZodValidationPipe(routingInput)) input: z.infer<typeof routingInput>,
+  ) {
+    await this.chatEnabled(p, actor);
+    return this.desk.routes(p, actor, input);
+  }
   @Get()
   @Header('Cache-Control', 'private, no-store')
   async status(@Param('propertyId', ParseUUIDPipe) p: string, @CurrentUser() actor: Actor) {
@@ -776,6 +847,7 @@ function supportPreferences(config: Settings) {
     voidRequests,
     executiveRequests,
     reminders,
+    duplicateMinutes,
     reminderMinutes,
     voidRoles,
     executiveRoles,
@@ -785,6 +857,7 @@ function supportPreferences(config: Settings) {
     voidRequests,
     executiveRequests,
     reminders,
+    duplicateMinutes,
     reminderMinutes,
     voidRoles,
     executiveRoles,
@@ -877,7 +950,7 @@ class StaffAiController {
 
 @Module({
   imports: [AuthModule],
-  providers: [SupportService, StaffAiService, ReportCrypto],
+  providers: [SupportService, StaffAiService, ReportCrypto, ServiceDesk],
   controllers: [StaffSupportController, SupportSettingsController, StaffAiController],
 })
 export class StaffSupportModule {}

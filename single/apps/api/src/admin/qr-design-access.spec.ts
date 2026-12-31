@@ -27,7 +27,7 @@ function fixture() {
   };
   return { service: new QrDesignService(prisma as unknown as PrismaClient), prisma, tx };
 }
-describe('QR card design selection belongs to the Hotel Super Admin', () => {
+describe('QR card design selection belongs to the Super Admin', () => {
   it('declares the super admin role on the design mutation endpoint', () => {
     expect(Reflect.getMetadata(ROLES_KEY, AdminController.prototype.updateQrDesign)).toEqual([
       'group_admin',

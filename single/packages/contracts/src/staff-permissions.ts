@@ -1,13 +1,23 @@
+import { hotelManagerTasks, STAFF_TASKS } from './staff-tasks.js';
+import { greetingRights } from './greeting-access.js';
+export const GROUP_CATEGORIES = [
+  'Business Executives',
+  'Management Team',
+  'Supervising Staff',
+  'Finance Collection',
+  'Others',
+] as const;
 /** Staff navigation policy, shared by the staff portal and QR Admin access reference.
  * This describes page visibility, not a replacement for scoped API authorization.
  */
 export const STAFF_ACCESS_GROUPS = [
   {
     role: 'group_admin',
-    name: 'Hotel owner',
-    label: 'Hotel administrator',
-    category: 'Administration',
-    description: 'Hotel-wide oversight, configuration, staff access and approvals.',
+    name: 'Super Admin',
+    label: 'Super Admin',
+    category: 'Business Executives',
+    description:
+      'All hotel settings and full operational access. MFA at sign-in and fresh verification for changes and sensitive actions.',
     scope:
       'Owned hotel / property group. Owner access requires an assignment without an outlet restriction.',
   },
@@ -15,23 +25,15 @@ export const STAFF_ACCESS_GROUPS = [
     role: 'property_admin',
     name: 'Property administrator',
     label: 'Property administrator',
-    category: 'Administration',
+    category: 'Management Team',
     description: 'Property operations, catalogue, finance and management approvals.',
     scope: 'Assigned property and any outlet restrictions on the assignment.',
-  },
-  {
-    role: 'manager',
-    name: 'Shift manager',
-    label: 'Shift manager',
-    category: 'Operations',
-    description: 'Live service, kitchen, delivery, shifts and expense submissions.',
-    scope: 'Assigned properties / outlets; approval and step-up requirements still apply.',
   },
   {
     role: 'kitchen',
     name: 'Kitchen team',
     label: 'Kitchen team',
-    category: 'Operations',
+    category: 'Others',
     description: 'Accept and prepare orders, update item progress and availability.',
     scope: 'Assigned properties / outlets and station filters.',
   },
@@ -39,7 +41,7 @@ export const STAFF_ACCESS_GROUPS = [
     role: 'bar',
     name: 'Bar team',
     label: 'Bar team',
-    category: 'Operations',
+    category: 'Others',
     description: 'View kitchen tickets, update preparation items and mark items unavailable.',
     scope: 'Assigned properties / outlets; whole-order acceptance and progression are restricted.',
   },
@@ -47,15 +49,15 @@ export const STAFF_ACCESS_GROUPS = [
     role: 'runner',
     name: 'Service runner',
     label: 'Service runner',
-    category: 'Service',
+    category: 'Others',
     description: 'Claim deliveries, record delivery progress, proof and exceptions.',
     scope: 'Assigned properties / outlets; delivery ownership and approval checks still apply.',
   },
   {
     role: 'director',
-    name: 'Director',
+    name: 'Board of Directors',
     label: 'Director',
-    category: 'Finance',
+    category: 'Business Executives',
     description:
       'Read, print and export God View, Transaction Centre and tax reports. No shifts or operational actions.',
     scope: 'Assigned outlets or the entire assigned property. Use this role on its own.',
@@ -64,7 +66,7 @@ export const STAFF_ACCESS_GROUPS = [
     role: 'stock_keeper',
     name: 'Stock Keeper',
     label: 'Stock Keeper',
-    category: 'Operations',
+    category: 'Supervising Staff',
     description:
       'Receive goods, keep stock records, count stock and request transfers. Approval and purchasing duties are assigned separately.',
     scope: 'Assigned outlets or the entire property. Explicit location duties take precedence.',
@@ -73,7 +75,7 @@ export const STAFF_ACCESS_GROUPS = [
     role: 'accountant',
     name: 'Accountant',
     label: 'Accountant',
-    category: 'Finance',
+    category: 'Management Team',
     description:
       'Review financial reports and budgets, submit expenses and reconcile business days.',
     scope: 'Assigned property or outlet.',
@@ -82,7 +84,7 @@ export const STAFF_ACCESS_GROUPS = [
     role: 'cashier',
     name: 'Cashier',
     label: 'Cashier',
-    category: 'Finance',
+    category: 'Finance Collection',
     description:
       'Operate the till, confirm manual payments, settle table checks and print receipts.',
     scope: 'Cashiers at the assigned outlet and hotel-wide super admins with MFA.',
@@ -91,7 +93,7 @@ export const STAFF_ACCESS_GROUPS = [
     role: 'waiter',
     name: 'Service team',
     label: 'Service team',
-    category: 'Service',
+    category: 'Others',
     description: 'Take guest orders, manage table checks, and record delivery progress.',
     scope: 'Assigned properties / outlets; proof uploads and delivery exceptions are restricted.',
   },
@@ -99,9 +101,43 @@ export const STAFF_ACCESS_GROUPS = [
     role: 'front_desk',
     name: 'Front desk',
     label: 'Front desk',
-    category: 'Service',
+    category: 'Finance Collection',
     description: 'Take guest orders, print bills and receipts, and manage table checks.',
     scope: 'Assigned properties / outlets; no dedicated finance or manager page in the staff menu.',
+  },
+  {
+    role: 'ceo',
+    name: 'CEO',
+    label: 'CEO',
+    category: 'Business Executives',
+    description: 'Executive review, approval and delivery oversight.',
+    scope: 'Assigned property or outlet and explicitly granted duties.',
+  },
+  {
+    role: 'hotel_manager',
+    name: 'General Manager (Hotel Manager)',
+    label: 'General Manager (Hotel Manager)',
+    category: 'Management Team',
+    description:
+      'Supervise staff, service and guest complaints. Review revenue, transactions, stock and campaigns.',
+    scope:
+      'Full operational oversight requires an entire-property assignment. Financial releases and system settings stay restricted.',
+  },
+  {
+    role: 'supervisor',
+    name: 'Shift Supervisor',
+    label: 'Shift Supervisor',
+    category: 'Supervising Staff',
+    description: 'Supervise staff on duty and coordinate shift communications.',
+    scope: 'Assigned property or outlet and explicitly granted duties.',
+  },
+  {
+    role: 'security',
+    name: 'Security',
+    label: 'Security',
+    category: 'Others',
+    description: 'Hotel security and assigned duties.',
+    scope: 'Assigned property or outlet and explicitly granted duties.',
   },
 ] as const;
 export type StaffAccessRole = (typeof STAFF_ACCESS_GROUPS)[number]['role'];
@@ -122,6 +158,8 @@ export const requiresCashier = (roles: readonly string[]) =>
   roles.length === 1 && roles[0] === 'cashier';
 export const ORDER_TAKER_ROLES = ['waiter', 'cashier', 'front_desk'] as const;
 export const OVERSIGHT_ROLES = [
+  'ceo',
+  'hotel_manager',
   'supervisor',
   'manager',
   'accountant',
@@ -333,6 +371,22 @@ export const STAFF_PORTAL_PAGES = [
     roles: ['property_admin'],
   },
   {
+    to: '/greetings',
+    label: 'Greetings & Celebrations',
+    description: 'Seasonal greetings, cards and campaign duties',
+    icon: 'reports',
+    group: 'Operations',
+    roles: [
+      'group_admin',
+      'property_admin',
+      'hotel_manager',
+      'ceo',
+      'director',
+      'supervisor',
+      'front_desk',
+    ],
+  },
+  {
     to: '/reports',
     label: 'My Reports',
     description: 'Reports explicitly shared with your account',
@@ -351,11 +405,16 @@ export const STAFF_PORTAL_PAGES = [
 ] as const;
 export type StaffPortalPage = (typeof STAFF_PORTAL_PAGES)[number];
 export const canOpenStaffPage = (user: StaffAccessIdentity, page: StaffPortalPage) =>
-  isReportingDirector(user)
-    ? page.to === '/security'
-    : page.to === '/assisted-orders'
-      ? takesOrders(user)
-      : !page.roles.length || hasStaffAccessRole(user, ...page.roles);
+  page.to === '/greetings'
+    ? user.roles.some((r) => greetingRights(user, r.propertyId).length > 0)
+    : isReportingDirector(user)
+      ? page.to === '/security'
+      : page.to === '/assisted-orders'
+        ? takesOrders(user)
+        : user.roles.some((r) => r.role === 'hotel_manager' && !r.outletId) &&
+            hotelManagerTasks.some((k) => STAFF_TASKS[k][0] === page.to)
+          ? true
+          : !page.roles.length || hasStaffAccessRole(user, ...page.roles);
 export function staffGroupIdentity(role: StaffAccessRole): StaffAccessIdentity {
   return { roles: [{ role, propertyId: 'reference-property', outletId: null }] };
 }
@@ -515,3 +574,8 @@ export const canPerformStaffAction = (
   user: StaffAccessIdentity,
   action: (typeof STAFF_ACTION_ACCESS)[number],
 ) => hasStaffAccessRole(user, ...action.roles);
+
+// Normalise stored identities only. Task-scoped service roles are request-local.
+export function staffAssignment<T extends { role: string }>(assignment: T) {
+  return assignment.role === 'manager' ? { ...assignment, role: 'hotel_manager' } : assignment;
+}

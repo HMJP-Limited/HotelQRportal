@@ -4,6 +4,7 @@ import { promotionProperty } from '../features/promotion-workspace.js';
 
 export const Route = createFileRoute('/transactions')({
   validateSearch: (value: Record<string, unknown>) => ({
+    ...(typeof value.staff === 'string' && value.staff ? { staff: value.staff } : {}),
     propertyId: String(value.propertyId ?? ''),
   }),
   beforeLoad: ({ search }) => ({ scopedProperty: promotionProperty(search.propertyId) }),
@@ -11,5 +12,13 @@ export const Route = createFileRoute('/transactions')({
 });
 function ReportPage() {
   const { scopedProperty } = Route.useRouteContext();
-  return <Oversight key={scopedProperty} property={scopedProperty} area="transactions" />;
+  const { staff } = Route.useSearch();
+  return (
+    <Oversight
+      key={scopedProperty + (staff ?? '')}
+      initialStaff={staff}
+      property={scopedProperty}
+      area="transactions"
+    />
+  );
 }

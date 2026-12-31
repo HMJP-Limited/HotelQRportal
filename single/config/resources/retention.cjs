@@ -112,14 +112,19 @@ function readFiles(store, state) {
     seen = new Set(),
     setups = new Map();
   for (const name of fs.readdirSync(store)) {
-    if (!name.endsWith('.exe')) continue;
-    const sha = name.slice(0, -4);
+    const remote = name.endsWith('.remote');
+    if (!remote && !name.endsWith('.exe')) continue;
+    const sha = name.slice(0,remote?-7:-4);
+    if (!remote && fs.existsSync(path.join(store,sha+'.remote'))) continue;
     assert(digest.test(sha));
     const base = path.join(store, sha);
-    const st = trusted(base + '.exe');
+    const st = trusted(base + (remote?'.remote':'.exe'));
+    const size=remote?Number(fs.readFileSync(base+'.remote','utf8')):st.size;
+    assert(Number.isSafeInteger(size)&&size>0);
     const label = base + '.name';
     trusted(label);
     const title = fs.readFileSync(label, 'utf8').trim();
+    if(remote && /^Hotel(?:QR-Staff|QR-Station|-SKU)-[A-Za-z0-9.-]+[.]apk$/.test(title))continue;
     const match =
       /^HotelQR-POS-(RC[0-9.]+|v[0-9.]+)-(Standard-Windows10-11|Legacy-Update-Windows7-SP1|Legacy-AutoSetup-Windows7-SP1|Updater-Repair)-x64\.exe$/.exec(
         title,
@@ -138,8 +143,10 @@ function readFiles(store, state) {
       version,
       kind,
       sha,
-      size: st.size,
-      bytes: st.blocks * 512,
+      size,
+      ...(remote?{remote:true}:{}),
+      ...(fs.existsSync(base+".hold")?{held:true}:{}),
+      bytes: remote?0:st.blocks * 512,
       links: st.nlink,
       retired: gone.has(sha),
       title,
@@ -175,7 +182,13 @@ function signature(st) {
   return [st.dev, st.ino, st.size, st.mtimeMs, st.ctimeMs, st.nlink].join(':');
 }
 function verifyFile(store, f) {
-  const p = path.join(store, f.sha + '.exe'),
+  if(f.remote){
+    const pointer=path.join(store,f.sha+'.remote');
+    const st=trusted(pointer);
+    assert.equal(Number(fs.readFileSync(pointer,'utf8')),f.size);
+    return signature(st);
+  }
+  const p = path.join(store, f.sha + (f.remote?'.remote':'.exe')),
     st = trusted(p);
   const fd = fs.openSync(
     p,
@@ -193,11 +206,11 @@ function verifyFile(store, f) {
     fs.closeSync(fd);
   }
 }
-// Enumerate only known staging locations. Never traverse arbitrary trees or download archives.
-function aliases(root, store, files) {
+// Only a matching inode at an exact, generated location counts as an alias.
+function aliases(root, store, files, exportsDir) {
   const map = new Map();
   for (const f of files) {
-    const st = trusted(path.join(store, f.sha + '.exe'));
+    const st = trusted(path.join(store, f.sha + (f.remote?'.remote':'.exe')));
     map.set(st.dev + ':' + st.ino, { f, paths: [] });
   }
   function visit(dir, level, held) {
@@ -241,6 +254,30 @@ function aliases(root, store, files) {
   }
   assert(!fs.existsSync(path.join(root, 'HOLD')), 'Host hold');
   visit(root, 0, false);
+  if (exportsDir) {
+    // RC27 was staged inside RC26. Never traverse its prerequisite directory.
+    const rc = path.join(root, '20261218-rc26');
+    if (fs.existsSync(rc)) {
+      trusted(rc, true);
+      visit(path.join(rc, 'print-speed'), 2, fs.existsSync(path.join(rc, 'HOLD')));
+    }
+    trusted(exportsDir, true);
+    for (const { f, paths } of map.values()) {
+      if (f.kind === 'repair') continue;
+      const label = /^HotelQR-POS-(RC[0-9.]+|v[0-9.]+)-[a-zA-Z0-9-]+\.exe$/.exec(f.title);
+      if (!label) continue;
+      const dir = path.join(exportsDir, 'HotelQR-' + label[1]);
+      if (!fs.existsSync(dir)) continue;
+      trusted(dir, true);
+      const file = path.join(dir, f.title);
+      if (!fs.existsSync(file)) continue;
+      const link = fs.lstatSync(file);
+      if (!link.isFile() || map.get(link.dev + ':' + link.ino)?.f !== f) continue;
+      if (fs.existsSync(path.join(dir, 'HOLD')) || fs.existsSync(path.join(exportsDir, 'HOLD')))
+        f.held = true;
+      else paths.push(file);
+    }
+  }
   const result = new Map();
   for (const { f, paths } of map.values()) {
     f.recoverable = f.links === paths.length + 1 ? f.bytes : 0;
@@ -303,7 +340,7 @@ function transact(db, state, query) {
 const log = (action, details) =>
   `INSERT INTO pos_retention_log(actor,action,details) VALUES ('host','${action}',${encode(details)});`;
 function isBusy(store, files) {
-  const keys = new Set(files.map((f) => trusted(path.join(store, f.sha + '.exe')).ino));
+  const keys = new Set(files.map((f) => trusted(path.join(store, f.sha + (f.remote?'.remote':'.exe'))).ino));
   for (const pid of fs.readdirSync('/proc').filter((p) => /^\d+$/.test(p))) {
     const folder = '/proc/' + pid + '/fd';
     try {
@@ -322,10 +359,10 @@ function isBusy(store, files) {
 }
 function purge(store, f, paths, stamp) {
   assert(digest.test(f.sha) && kinds.includes(f.kind) && !f.held);
-  const p = path.join(store, f.sha + '.exe'),
+  const p = path.join(store, f.sha + (f.remote?'.remote':'.exe')),
     st = trusted(p);
   assert.equal(signature(st), stamp);
-  assert.equal(fs.readFileSync(p.slice(0, -4) + '.name', 'utf8').trim(), f.title);
+  assert.equal(fs.readFileSync(path.join(store,f.sha+'.name'), 'utf8').trim(), f.title);
   for (const other of paths) {
     const check = trusted(other);
     assert(check.dev === st.dev && check.ino === st.ino);
@@ -337,7 +374,7 @@ function purge(store, f, paths, stamp) {
   );
   fs.unlinkSync(p);
   // The tiny .name sidecar stays as publication evidence. The origin requires the executable.
-  return current.nlink === 1 ? st.blocks * 512 : 0;
+  return !f.remote && current.nlink === 1 ? st.blocks * 512 : 0;
 }
 function schedule(state, now, usage) {
   const s = state.settings,
@@ -364,18 +401,39 @@ function schedule(state, now, usage) {
   }
   return { reason, last };
 }
-function run({ db = postgres, store = STORE, root = ROOT, now = Date.now(), property, usage }) {
+function capacity(last, disk, now) {
+  const free = disk.bavail * disk.bsize;
+  const day = Math.floor(now / 86400000);
+  const history = (last.history || []).filter((r) => r.day < day).slice(-89);
+  return { free, volume: disk.blocks * disk.bsize, history: [...history, { day, free }] };
+}
+function run({
+  db = postgres,
+  store = STORE,
+  root = ROOT,
+  now = Date.now(),
+  property,
+  usage,
+  archive,
+}) {
+  const exportsDir = archive?.exportsDir;
   const state = db(inventory);
   assert(state && state.property === property, 'Operator property unavailable');
   checkPolicy(state.settings);
   const { reason, last } = schedule(state, now, usage);
+  Object.assign(last, capacity(last, fs.statfsSync(store), now));
+  last.archive = !!archive;
   const pending = reason === 'preview' ? [] : state.archived.filter((f) => !f.done);
   const force = reason && reason !== 'preview';
   const files = readFiles(store, state);
-  const locations = aliases(root, store, files);
+  const locations = aliases(root, store, files, exportsDir);
   const { rows, next, due } = plan(state, files, now, force);
   const retiring = new Set([...pending, ...due].map((f) => f.sha));
   const remove = files.filter((f) => retiring.has(f.sha));
+  if (archive && reason !== 'preview') {
+    // Already unlinked packages can still be awaiting the final DB acknowledgement.
+    archive.prepare(rows, state.releases, new Set(remove.map((f) => f.sha)), now);
+  }
   const stamps = new Map();
   if (force || pending.length) {
     for (const f of files) {
@@ -407,7 +465,7 @@ function run({ db = postgres, store = STORE, root = ROOT, now = Date.now(), prop
   if (remove.length) assert(!isBusy(store, remove), 'Installer is open');
   if (due.length) {
     for (const f of files)
-      assert.equal(signature(trusted(path.join(store, f.sha + '.exe'))), stamps.get(f.sha));
+      assert.equal(signature(trusted(path.join(store, f.sha + (f.remote?'.remote':'.exe')))), stamps.get(f.sha));
   }
   // Background inventory refreshes never rewrite a live queue or lock the update tables.
   if (!reason && !pending.length && require('node:util').isDeepStrictEqual(next, state.queue)) {
@@ -435,7 +493,7 @@ function run({ db = postgres, store = STORE, root = ROOT, now = Date.now(), prop
   assert.deepEqual(fresh.releases, state.releases);
   assert.deepEqual(fresh.devices, state.devices);
   const allowed = new Set(fresh.archived.filter((x) => !x.done).map((x) => x.sha));
-  const final = aliases(root, store, files);
+  const final = aliases(root, store, files, exportsDir);
   assert(!isBusy(store, remove));
   const results = [];
   for (const f of remove) {
@@ -447,24 +505,44 @@ function run({ db = postgres, store = STORE, root = ROOT, now = Date.now(), prop
   db(`BEGIN;UPDATE pos_release_archive a SET cleaned_at=now(),freed=coalesce(
    (SELECT (j->>'freed')::bigint FROM jsonb_array_elements(${encode(results)}) j WHERE j->>'sha'=a.sha),0)
    WHERE a.sha IN (SELECT jsonb_array_elements_text(${encode([...retiring])}));
-   ${log('cleaned', { files: retiring.size, bytes: total })} COMMIT`);
+   ${log('cleaned', { files: retiring.size, bytes: total, freeBefore: last.free, freeAfter: capacity(last, fs.statfsSync(store), now).free })} COMMIT`);
   return snapshot;
 }
-module.exports = { run, plan, readFiles, verifyFile, purge, aliases, schedule, inventory };
+module.exports = {
+  capacity,
+  run,
+  plan,
+  readFiles,
+  verifyFile,
+  purge,
+  aliases,
+  schedule,
+  inventory,
+};
 if (require.main === module) {
   try {
     const disk = fs.statfsSync(STORE),
       used = disk.blocks - disk.bfree;
     const snapshot = run({
+      archive:
+        process.argv.includes('--archive') ||
+        fs.existsSync('/var/lib/hotelqr-pos-archive/request.json')
+          ? {
+              exportsDir: '/run/hotelqr-release-exports',
+              prepare: require('./pos-archive.cjs').prepare,
+            }
+          : undefined,
       property: fs.readFileSync('/etc/hotelqr-resources/property', 'utf8').trim(),
       usage: (100 * used) / (used + disk.bavail),
     });
     console.log(JSON.stringify({ reason: snapshot.reason, files: snapshot.rows.length }));
   } catch (e) {
     const problem =
-      e instanceof assert.AssertionError
-        ? 'Release validation or fleet consistency check failed. Review the maintenance journal.'
-        : 'Inventory unavailable. Check package storage and database connectivity.';
+      e.code === 'ARCHIVE_PENDING'
+        ? 'Waiting for verified Storage Box backups. Check the POS archive service.'
+        : e instanceof assert.AssertionError
+          ? 'Release validation or fleet consistency check failed. Review the maintenance journal.'
+          : 'Inventory unavailable. Check package storage and database connectivity.';
     console.error(
       problem,
       e.code,

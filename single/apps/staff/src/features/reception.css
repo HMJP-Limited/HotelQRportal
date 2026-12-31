@@ -1,0 +1,318 @@
+.rx {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.rx header,
+.rx nav,
+.rx form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.rx header {
+  justify-content: space-between;
+  border-bottom: 1px solid #87999370;
+  padding-bottom: 16px;
+}
+.rx h1,
+.rx h2 {
+  margin: 6px 0 12px;
+}
+.rx :is(button, input, select) {
+  font: inherit;
+  min-height: 44px;
+  padding: 9px 14px;
+  border: 1px solid #81938f;
+  border-radius: 9px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.rx input {
+  flex: 1 1 250px;
+  min-width: 0;
+  cursor: text;
+}
+.rx button[aria-pressed='true'],
+.rx form button:first-of-type {
+  background: #12574c;
+  color: white;
+}
+.rx button:focus-visible,
+.rx input:focus-visible {
+  outline: 3px solid #d89121;
+  outline-offset: 2px;
+}
+.rx-content {
+  display: grid;
+  gap: 18px;
+  align-items: start;
+  grid-template-columns: minmax(0, 1.75fr) minmax(230px, 1fr);
+}
+.rx aside {
+  border: 1px solid #81938f70;
+  padding: 16px;
+  border-radius: 12px;
+  background: #529e890d;
+}
+.rx aside a {
+  display: block;
+  margin-top: 18px;
+  color: inherit;
+  text-decoration: underline;
+}
+.rx .rx-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  text-align: left;
+  width: 100%;
+  margin-bottom: 9px;
+}
+.rx[data-layout='12'] .rx-content {
+  grid-template-columns: 1fr;
+}
+.rx[data-layout='12'] aside {
+  grid-row: 1;
+}
+.rx[data-layout='12'] .rx-row {
+  grid-template-columns: 1fr 1fr 2fr 1fr;
+}
+@container (max-width:720px) {
+  .rx .rx-content {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rx aside {
+    grid-row: 1;
+  }
+  .rx[data-layout] .rx-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rx header {
+    align-items: start;
+    flex-direction: column;
+  }
+  .rx nav button {
+    flex: auto;
+  }
+}
+.rx-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: end;
+  margin: 12px 0 20px;
+}
+.rx-filters label {
+  display: grid;
+  gap: 4px;
+  max-width: 100%;
+  font-weight: 600;
+}
+.rx-filters select,
+.rx-filters input {
+  min-width: 0;
+  max-width: 100%;
+  font-weight: 400;
+}
+.rx .rx-task {
+  display: grid;
+  text-align: left;
+  width: 100%;
+  gap: 5px;
+  padding: 12px 14px;
+  border: 1px solid #81938f70;
+  border-radius: 9px;
+  margin-bottom: 8px;
+  box-sizing: border-box;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.rx .rx-task[data-late='true'] {
+  border-left: 5px solid #c25426;
+}
+.rx .rx-task span {
+  font-size: 0.9em;
+  line-height: 1.5;
+}
+.rx aside h3 {
+  border-top: 1px solid #81938f70;
+  padding-top: 12px;
+}
+@container (min-width:721px) {
+  .rx[data-layout='08'] aside {
+    position: sticky;
+    top: 12px;
+  }
+}
+.rx .rx-period,
+.rx .rx-quote label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.rx .rx-quote fieldset,
+.rx .rx-split > div,
+.rx .rx-content > section,
+.rx .rx-board {
+  min-width: 0;
+}
+.rx .rx-quote fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.rx .rx-split,
+.rx .rx-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 14px;
+  margin-block: 12px;
+}
+.rx .rx-board article,
+.rx .rx-split > div {
+  border: 1px solid #82979185;
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 12px;
+}
+.rx .rx-board h3 {
+  margin: 0 0 6px;
+}
+.rx .rx-quote button,
+.rx .rx-board button {
+  margin-bottom: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  text-align: left;
+}
+.rx .rx-period input,
+.rx .rx-quote :is(input, select) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+.rx :is(button, input, select, [tabindex]):focus-visible {
+  outline: 3px solid #ba6105;
+  outline-offset: 2px;
+}
+.rx .rx-days {
+  container-type: inline-size;
+}
+.rx .rx-track {
+  display: grid;
+  gap: 5px;
+}
+.rx .rx-track > div {
+  background: #187b6d18;
+  border-inline-start: 4px solid #187b6d;
+  padding: 5px;
+  min-width: 0;
+}
+.rx .rx-track > div[data-kind='Held'] {
+  border-color: #b76b06;
+  background: #b76b061a;
+}
+.rx .rx-track > div[data-kind='Occupied'] {
+  border-color: #4269b5;
+  background: #4269b51a;
+}
+.rx .rx-track > div[data-kind='Blocked'] {
+  border-color: #a23119;
+  background: #a231191a;
+}
+
+.rx h1 {
+  font-size: 1.55rem;
+  font-weight: 700;
+}
+.rx h2 {
+  font-size: 1.18rem;
+  font-weight: 650;
+}
+.rx h3 {
+  font-weight: 650;
+}
+.rx .rx-track {
+  gap: 3px;
+  margin: 10px 0 14px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.rx .rx-track small {
+  background: #728d9016;
+  border-radius: 4px;
+  padding-block: 5px;
+}
+.rx .rx-track > div {
+  border-radius: 5px;
+  font-weight: 700;
+  padding: 2px 0;
+}
+.rx .rx-event {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 7px 0;
+}
+.rx .rx-event b {
+  font-variant-numeric: tabular-nums;
+}
+.rx .rx-event button {
+  flex: 1;
+  margin: 0;
+}
+.rx aside [role='timer'] {
+  display: block;
+  margin-bottom: 10px;
+}
+.rx aside button {
+  margin-bottom: 10px;
+}
+.rx aside p {
+  margin: 6px 0;
+}
+.rx .rx-quote [role='alert'] {
+  margin-top: 8px;
+  padding: 12px;
+  border-left: 4px solid #b25129;
+}
+.rx .rx-quote button {
+  margin-right: 6px;
+}
+@container (max-width:380px) {
+  .rx .rx-track {
+    gap: 1px;
+    font-size: 12px;
+  }
+  .rx .rx-track > div {
+    border-width: 2px;
+  }
+}
+.rx-continuity {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: center;
+  margin-block: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.rx-continuity p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.rx-continuity label {
+  display: grid;
+  max-width: 100%;
+}
+.rx-continuity input {
+  min-width: 0;
+  max-width: 100%;
+}

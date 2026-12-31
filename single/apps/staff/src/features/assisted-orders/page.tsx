@@ -25,7 +25,13 @@ import { CashTabs } from '../../desktop/cash.js';
 import { pos, vault, deskSetting } from '../../desktop/bridge.js';
 import { Desk } from '../../desktop/desk.js';
 import { orderTotals, type PricingPolicy } from '@hotelqr/contracts';
-import { enqueueLocal, enqueueCash, useOrderOutbox } from '../../lib/order-outbox.js';
+import { submitChecked } from '../../lib/repeat-check.js';
+import {
+  read as localOrders,
+  enqueueLocal,
+  enqueueCash,
+  useOrderOutbox,
+} from '../../lib/order-outbox.js';
 import { inApp, native, draftKeyFor, draftChanged, draftLifetime } from '../../lib/mobile.js';
 import { MenuPhoto, MobileProduct, MobileFilters } from './mobile-menu.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
@@ -115,6 +121,7 @@ export type Item = {
   }[];
 };
 export type Context = {
+  duplicateMinutes?: number;
   preparationRule?: { source: string; food: string; drinks: string; autoPrint: boolean };
   canWaive?: boolean;
   posMenus?: import('../../desktop/menus.js').PosMenus;
@@ -1008,6 +1015,30 @@ export function OrderWorkspace({
     setError('');
     try {
       if (!connected || !navigator.onLine) requireRoute(attempt.body.items);
+      if (!connected || !navigator.onLine) {
+        const minutes = menu?.duplicateMinutes ?? 5;
+        const ids = new Set(attempt.body.items.map((x) => x.outletMenuItemId));
+        const previous =
+          minutes &&
+          localOrders(user.id).find(
+            (x) =>
+              x.body.outletId === attempt.body.outletId &&
+              x.body.requestId !== attempt.body.requestId &&
+              Math.abs(Date.now() - x.at) <= minutes * 60000 &&
+              x.body.items.some((i) => ids.has(i.outletMenuItemId)),
+          );
+        if (
+          previous &&
+          !window.confirm(
+            'Similar offline order · ' +
+              previous.destination +
+              ' · ' +
+              new Date(previous.at).toLocaleString() +
+              '. Confirm this is a separate order before saving.',
+          )
+        )
+          return;
+      }
       const cash = attempt.body.payment?.method === 'cash_on_delivery';
       if (
         desktopOrder &&
@@ -1099,7 +1130,9 @@ export function OrderWorkspace({
         );
         return;
       }
-      const result = await post<Receipt>('', attempt.body);
+      const result = await submitChecked((token) =>
+        post<Receipt>('', token ? { ...attempt.body, repeatCheck: token } : attempt.body),
+      );
       setReceipt({ ...result, outletId: attempt.body.outletId });
       setPlacedAt(attempt.destination);
       resetPayment();
@@ -1450,7 +1483,13 @@ export function OrderWorkspace({
       {view === 'cash' && (
         <div className="till-controls">
           <div className="till-toolbar" role="group" aria-label="Till controls">
-            <SummaryButton outletId={toolOutlet?.id} />
+            <SummaryButton
+              outletId={toolOutlet?.id}
+              propertyId={(toolOutlet ?? allowedOutlets[0])?.propertyId}
+              lastShift={
+                !targetBill && !handover && tillPeriod === 'last_shift' ? 'latest' : undefined
+              }
+            />
             {!local && allowedOutlets[0] && (
               <SplitSales
                 property={(toolOutlet ?? allowedOutlets[0]).propertyId}

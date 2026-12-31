@@ -12,6 +12,10 @@ import {
   X,
 } from 'lucide-react';
 import {
+  GROUP_CATEGORIES,
+  greetingRights,
+  greetingTasks,
+  STAFF_TASKS,
   STAFF_ACCESS_GROUPS,
   STAFF_PORTAL_PAGES,
   STAFF_ACTION_ACCESS,
@@ -45,9 +49,57 @@ const ownerColumn: Column = {
   label: 'QR Admin',
   allowed: (role) => role === 'group_admin',
   detail:
-    'Staff management, hotel settings, payment settings, access controls and audit history. Requires owner access without an outlet restriction.',
+    'Staff management, hotel settings, payment settings, access controls and audit history. Requires hotel-wide Super Admin access.',
 };
+const operationalDuties: Column[] = [
+  {
+    id: 'operational-team',
+    label: 'Manage operational staff',
+    allowed: (role: StaffAccessRole) =>
+      ['hotel_manager', 'property_admin', 'group_admin'].includes(role),
+    detail:
+      'General Managers can manage operational staff and shift supervisors across their assigned hotel with MFA.',
+  },
+  {
+    id: 'dispatch-team',
+    label: 'Assign and escalate guest requests',
+    allowed: (role: StaffAccessRole) =>
+      ['hotel_manager', 'property_admin', 'group_admin', 'front_desk'].includes(role),
+  },
+  {
+    id: 'complaint-team',
+    label: 'Manage guest complaints in handovers',
+    allowed: (role: StaffAccessRole) =>
+      ['hotel_manager', 'property_admin', 'group_admin'].includes(role),
+  },
+  {
+    id: 'rota-review',
+    label: 'Review availability and decide shift swaps',
+    allowed: (role) => ['hotel_manager', 'group_admin', 'property_admin'].includes(role),
+    detail: 'The requester and the proposed replacement cannot approve a swap.',
+  },
+  {
+    id: 'supplies-review',
+    label: 'Review stock requests and transfer status',
+    allowed: (role) => ['hotel_manager', 'group_admin', 'property_admin'].includes(role),
+  },
+  {
+    id: 'queue-review',
+    label: 'Review pending operational requests',
+    allowed: (role) =>
+      ['hotel_manager', 'group_admin', 'property_admin', 'accountant'].includes(role),
+    detail: 'Financial decisions require separate authority.',
+  },
+];
 const views = {
+  greetings: {
+    label: 'Greetings',
+    columns: greetingTasks.map((t): Column => ({
+      id: t,
+      label: STAFF_TASKS[t][1],
+      allowed: (role) => greetingRights(staffGroupIdentity(role), 'reference-property').includes(t),
+    })),
+  },
   operations: {
     label: 'Daily operations',
     columns: [
@@ -58,18 +110,36 @@ const views = {
       pageColumn('/kds'),
       pageColumn('/runner'),
       pageColumn('/manager'),
+      pageColumn('/greetings'),
+      {
+        id: 'staff-shifts',
+        label: 'Staff shifts',
+        allowed: (role: StaffAccessRole) =>
+          ['hotel_manager', 'supervisor', 'manager', 'group_admin', 'property_admin'].includes(
+            role,
+          ),
+      },
       pageColumn('/finance'),
       {
         id: 'accounts',
         label: 'Accounts dashboard',
         allowed: (role: StaffAccessRole) =>
-          ['group_admin', 'property_admin', 'manager', 'accountant'].includes(role),
+          ['group_admin', 'property_admin', 'manager', 'hotel_manager', 'accountant'].includes(
+            role,
+          ),
       },
       {
         id: 'stores',
         label: 'Stock dashboard',
         allowed: (role: StaffAccessRole) =>
-          ['group_admin', 'property_admin', 'manager', 'accountant', 'stock_keeper'].includes(role),
+          [
+            'group_admin',
+            'property_admin',
+            'manager',
+            'hotel_manager',
+            'accountant',
+            'stock_keeper',
+          ].includes(role),
       },
       {
         id: 'stock-records',
@@ -90,12 +160,20 @@ const views = {
         id: 'transactions',
         label: 'Transaction Centre',
         allowed: (role) =>
-          ['director', 'group_admin', 'property_admin', 'manager', 'accountant'].includes(role),
+          [
+            'director',
+            'group_admin',
+            'property_admin',
+            'manager',
+            'hotel_manager',
+            'accountant',
+          ].includes(role),
       },
       {
         id: 'god',
         label: 'God View',
-        allowed: (role) => ['director', 'group_admin', 'manager', 'accountant'].includes(role),
+        allowed: (role) =>
+          ['director', 'group_admin', 'manager', 'hotel_manager', 'accountant'].includes(role),
       },
       {
         id: 'tax',
@@ -112,6 +190,7 @@ const views = {
   management: {
     label: 'Management & admin',
     columns: [
+      ...operationalDuties,
       pageColumn('/management/outlets'),
       pageColumn('/management/destinations'),
       pageColumn('/management/dishes', 'Product catalogue'),
@@ -169,6 +248,26 @@ function downloadMatrix() {
         group.scope,
         'Page visibility; scoped API permissions still apply.',
       ]);
+    for (const item of views.greetings.columns)
+      rows.push([
+        group.name,
+        group.role,
+        'Greetings',
+        item.label,
+        item.allowed(group.role) ? 'Allowed' : 'Restricted',
+        group.scope,
+        group.category,
+      ]);
+    for (const item of operationalDuties)
+      rows.push([
+        group.name,
+        group.role,
+        'Operations',
+        item.label,
+        item.allowed(group.role) ? 'Allowed' : 'Restricted',
+        group.scope,
+        item.detail ?? '',
+      ]);
     for (const item of views.reporting.columns)
       rows.push([
         group.name,
@@ -221,7 +320,11 @@ export function AccessGroupsPage({
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<Group | null>(null);
   const query = search.trim().toLocaleLowerCase();
-  const groups = STAFF_ACCESS_GROUPS.filter((group) =>
+  const groups = GROUP_CATEGORIES.flatMap((category) =>
+    STAFF_ACCESS_GROUPS.filter((g) => g.category === category).sort(
+      (a, b) => Number(b.role === 'hotel_manager') - Number(a.role === 'hotel_manager'),
+    ),
+  ).filter((group) =>
     `${group.name} ${group.role} ${group.description} ${group.category}`
       .toLocaleLowerCase()
       .includes(query),
@@ -234,15 +337,22 @@ export function AccessGroupsPage({
       section="access/groups"
       navigate={navigate}
     >
-      {property && <CustomGroups property={property} />}
+      {property && (
+        <CustomGroups
+          key={property}
+          property={property}
+          inspect={(role) => setSelected(STAFF_ACCESS_GROUPS.find((g) => g.role === role) ?? null)}
+        />
+      )}
       <div className="ag-intro">
         <div>
           <span className="ag-reference">
             <ShieldCheck aria-hidden="true" /> Built-in access reference
           </span>
           <p>
-            Use the comparison below, then open a group for its full page list, action permissions
-            and scope.
+            The General Manager reports to the board. Shift Supervisors and Stock Keepers share a
+            supervisory rank. Category and rank do not grant permissions. Open a group to review
+            each duty.
           </p>
         </div>
         <div className="ag-actions">
@@ -352,6 +462,7 @@ export function AccessGroupsPage({
                       onClick={() => setSelected(group)}
                       aria-label={`View ${group.name} access details`}
                     >
+                      <small>{group.category}</small>
                       <strong>{group.name}</strong>
                       <code>{group.role}</code>
                       <span>View details →</span>
@@ -399,16 +510,16 @@ export function AccessGroupsPage({
           <h2>Access follows the assignment</h2>
           <p>
             Property and outlet restrictions still apply. Multiple roles contribute permissions only
-            within their assigned scope. An outlet-restricted group_admin assignment is not
-            hotel-owner access.
+            within their assigned scope. Super Admin privileges require an entire-property
+            assignment.
           </p>
         </section>
         <section>
           <h2>Protected administration</h2>
           <p>
-            Hotel settings, payment settings, staff access and audit history are in QR Admin.
-            Personal account security is available to every signed-in staff member for their own
-            account.
+            Super Admins manage security, payment settings and audit history in QR Admin. General
+            Managers manage operational staff in the Staff Portal. Personal account security is
+            available to every signed-in staff member for their own account.
           </p>
         </section>
       </div>
@@ -460,7 +571,60 @@ function GroupDetails({ group, close }: { group: Group; close: () => void }) {
           </ul>
         </section>
         <section>
+          <h3>Greetings &amp; Celebrations</h3>
+          <p>
+            Outlet assignments are limited to overview and cards. Sensitive duties require hotel
+            scope.
+          </p>
+          <dl className="ag-action-list">
+            {views.greetings.columns.map((item) => (
+              <div key={item.id}>
+                <dt>{item.label}</dt>
+                <dd>
+                  <AccessValue allowed={item.allowed(group.role)} />
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+        <section>
           <h3>Workflow permissions</h3>
+          {group.role === 'hotel_manager' && (
+            <p>
+              Entire property access includes read-only finance, kitchen, bar, room delivery and
+              stock oversight. Managers can decide eligible staffing requests. They cannot release
+              payments or approve financial adjustments.
+            </p>
+          )}
+          <dl className="ag-action-list">
+            {operationalDuties.map((item) => (
+              <div key={item.id}>
+                <dt>
+                  {item.label}
+                  <small>{item.detail}</small>
+                </dt>
+                <dd>
+                  <AccessValue allowed={item.allowed(group.role)} />
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <dl className="ag-action-list">
+            <div>
+              <dt>Supervise shifts and decide extension requests</dt>
+              <dd>
+                <AccessValue
+                  allowed={[
+                    'hotel_manager',
+                    'supervisor',
+                    'manager',
+                    'group_admin',
+                    'property_admin',
+                  ].includes(group.role)}
+                />
+              </dd>
+            </div>
+          </dl>
           <p className="ag-muted">
             API permissions below remain subject to scope, ownership, status and any required
             approvals. Some API actions have no dedicated page for this group.
@@ -501,6 +665,10 @@ function GroupDifferences() {
     ...STAFF_ACTION_ACCESS.map((p) => ({
       name: 'Action · ' + p.label,
       check: (g: Group) => canPerformStaffAction(staffGroupIdentity(g.role), p),
+    })),
+    ...operationalDuties.map((p) => ({
+      name: 'Operations · ' + p.label,
+      check: (g: Group) => p.allowed(g.role),
     })),
     ...views.reporting.columns.map((p) => ({
       name: 'Report · ' + p.label,

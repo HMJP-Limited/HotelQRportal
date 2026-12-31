@@ -7,7 +7,8 @@ type Room = {
   id: string;
   propertyId: string;
   number: string;
-  property: { baseCurrency: string };
+  property: { baseCurrency: string; timeZone: string };
+  canDateStay: boolean;
   stays: {
     stayCharges?: {
       currency: string;
@@ -18,6 +19,8 @@ type Room = {
     } | null;
     id: string;
     folioRef: string;
+    source: string;
+    window?: { expectedDeparture: string; revision: number };
     canCharge: boolean;
   }[];
 };
@@ -101,6 +104,7 @@ export function Folios() {
               roomId,
               folioRef: f.get('folio'),
               guestName: f.get('guest'),
+              ...(f.get('departure') ? { expectedDeparture: f.get('departure') } : {}),
             });
           }}
         >
@@ -112,6 +116,15 @@ export function Folios() {
             Folio reference
             <input name="folio" required />
           </label>
+          {room.canDateStay && (
+            <label>
+              Expected departure ({room.property.timeZone})
+              <input type="datetime-local" name="departure" />
+            </label>
+          )}
+          <p>
+            Without a known departure this room cannot be reserved for later dates until checkout.
+          </p>
           <button className="ops-button" disabled={busy}>
             Register stay
           </button>
@@ -122,6 +135,51 @@ export function Folios() {
           <strong>
             {stay.folioRef} · {stay.canCharge ? 'Room charges enabled' : 'Room charges blocked'}
           </strong>
+          {stay.source !== 'desk_pilot' && (
+            <>
+              <p>
+                Expected departure ·{' '}
+                {stay.window
+                  ? new Date(stay.window.expectedDeparture).toLocaleString('en-GB', {
+                      timeZone: room.property.timeZone,
+                    }) +
+                    ' ' +
+                    room.property.timeZone
+                  : 'Unknown'}
+                {stay.window && Date.parse(stay.window.expectedDeparture) <= Date.now()
+                  ? ' · Overdue, review required'
+                  : ''}
+              </p>
+              {room.canDateStay && (
+                <form
+                  className="assisted-editor"
+                  key={stay.id + '-departure-' + stay.window?.revision}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const f = new FormData(e.currentTarget);
+                    void send(base, 'POST', {
+                      action: 'departure',
+                      expectedDeparture: f.get('departure'),
+                      revision: stay.window?.revision ?? 0,
+                      reason: f.get('reason'),
+                    });
+                  }}
+                >
+                  <label>
+                    Revised departure ({room.property.timeZone})
+                    <input type="datetime-local" required name="departure" />
+                  </label>
+                  <label>
+                    Reason or approval reference
+                    <input required name="reason" minLength={5} maxLength={300} />
+                  </label>
+                  <button className="ops-button" disabled={busy}>
+                    Update departure
+                  </button>
+                </form>
+              )}
+            </>
+          )}
           <details key={stay.id + '-' + (stay.stayCharges?.revision ?? 0)}>
             <summary>Guest folio · A4 PDF</summary>
             <form
@@ -270,7 +328,7 @@ export function Folios() {
             }
             onClick={() => {
               if (window.confirm('Check out this stay and stop room charging?'))
-                void send('/api/v1/admin/room-stays/' + roomId, 'DELETE');
+                void send('/api/v1/admin/room-stays/' + roomId + '?stayId=' + stay.id, 'DELETE');
             }}
           >
             Check out stay

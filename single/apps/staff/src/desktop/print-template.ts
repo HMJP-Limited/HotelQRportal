@@ -12,6 +12,7 @@ import { PDFDocument, decodeFromBase64 } from 'pdf-lib';
 import { buildReceiptPdf, type PrintableReceipt } from '../../../api/src/order/receipt-pdf';
 type LocalKind = 'sales' | 'check' | 'kot' | 'bot' | 'summary';
 export type Templates = {
+  rules?: import('@hotelqr/contracts').OutletRule[];
   version: 1;
   propertyId: string;
   outletId: string;
@@ -27,7 +28,11 @@ export type Templates = {
   documents: (PrintStyle & { kind: string; paper: ReceiptPaper })[];
 };
 
-export function templateFor(t: Templates, o: { id: string; propertyId: string }, kind: LocalKind) {
+export function templateFor(
+  t: Templates,
+  o: { id: string; propertyId: string },
+  kind: LocalKind | 'combined',
+) {
   const doc = t?.documents?.find((d) => d.kind === kind);
   const { kind: key, ...style } = doc || {};
   if (
@@ -52,6 +57,7 @@ export function templateFor(t: Templates, o: { id: string; propertyId: string },
 
 export type Local = {
   kind: LocalKind;
+  template?: 'combined';
   number: string;
   dailyNumber?: string;
   title?: string;
@@ -61,6 +67,8 @@ export type Local = {
   copy?: boolean;
   destination?: string;
   at?: Date | string;
+  paidAt?: Date | string | null;
+  paymentStatus?: string;
   staff?: string;
   currency?: CurrencyCode;
   totals?: PrintableReceipt['order']['totalsMinor'];
@@ -79,7 +87,7 @@ export async function renderLocal(
   operator: string,
   input: Local,
 ) {
-  const style = templateFor(t, o, input.kind);
+  const style = templateFor(t, o, input.template ?? input.kind);
   if (input.kind === 'summary') {
     const { documentPdf } = await import('./summary-document.js');
     return new Uint8Array(
@@ -141,6 +149,8 @@ export async function renderLocal(
       destination: input.destination,
       staffName: input.staff ?? operator,
       placedAt: input.at,
+      localPaymentAt: input.paidAt ?? undefined,
+      localPaymentStatus: input.paymentStatus,
       reprint: input.copy,
       items: items.map((i, index) => ({
         id: String(index),

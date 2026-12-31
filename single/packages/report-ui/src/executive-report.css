@@ -1,0 +1,485 @@
+.oo-page:has(.eo-head) {
+  container-type: inline-size;
+  border-radius: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+.oo-page:has(.eo-head) > section {
+  padding: clamp(12px, 2vw, 24px);
+  min-width: 0;
+}
+.oo-page .eo-head,
+.eo-nav,
+.eo-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.oo-page .eo-head {
+  justify-content: space-between;
+  margin: 0 0 18px;
+}
+.oo-page .eo-head h1 {
+  font-size: clamp(22px, 3vw, 30px);
+  margin: 4px 0 0;
+  line-height: 1.2;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+}
+.eo-head small,
+.eo-actions small,
+.eo-cards small {
+  display: block;
+  opacity: 0.83;
+}
+.eo-nav {
+  border-bottom: 1px solid #d7e1ea;
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+}
+.oo-panel .eo-nav button {
+  border: none;
+  font-size: 14px;
+  background: transparent;
+  color: inherit;
+}
+.oo-panel .eo-nav button[aria-pressed='true'] {
+  color: white;
+  background: #193554;
+}
+.oo-panel .eo-nav button:hover {
+  box-shadow: inset 0 0 0 1px #728ca2;
+}
+.oo-page:has(.eo-head) .oo-row.eo-filters {
+  display: grid;
+  grid-template-columns: 1.6fr repeat(4, 1fr);
+  margin: 12px 0 20px;
+  gap: 8px;
+}
+.oo-page .eo-filters :is(input, select) {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.eo-actions {
+  margin: 16px 0;
+  align-items: center;
+}
+.eo-actions > div {
+  flex: 1 1 310px;
+}
+.eo-actions label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.eo-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.eo-cards > div {
+  background: #f0f5fb;
+  color: #1a3556;
+  padding: 16px;
+  border-radius: 10px;
+  display: grid;
+  gap: 6px;
+}
+.eo-cards > div:first-child {
+  background: #152e4e;
+  color: #fff;
+}
+.eo-cards > div:nth-child(2) {
+  background: #fff3dc;
+  color: #884004;
+}
+.eo-cards > div:nth-child(3) {
+  background: #ddf5ec;
+  color: #07553f;
+}
+.eo-cards strong {
+  font-size: clamp(18px, 1.9cqw, 29px);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  letter-spacing: -0.03em;
+}
+.eo-cards span {
+  font-weight: 600;
+}
+.eo-overview {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+.eo-overview .eo-table:nth-child(n + 3) {
+  grid-column: 1/-1;
+}
+.eo-table {
+  overflow: auto;
+  border: 1px solid #d8e2ed;
+  border-radius: 10px;
+  margin: 0 0 12px;
+  max-height: 65vh;
+}
+.eo-table table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 14px;
+  color: #183351;
+  background: white;
+  font-variant-numeric: tabular-nums;
+}
+.eo-table caption {
+  text-align: left;
+  padding: 14px;
+  font-size: 16px;
+  font-weight: 700;
+  background: white;
+  color: #183351;
+}
+.eo-table :is(td, th) {
+  padding: 10px 14px;
+  border-top: 1px solid #e1e9f2;
+  text-align: right;
+  vertical-align: top;
+}
+.eo-table th {
+  position: sticky;
+  top: 0;
+  background: #eff4f9;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 11px;
+  font-weight: 700;
+}
+.eo-table :is(td, th):first-child {
+  text-align: left;
+  font-weight: 600;
+}
+.eo-table tbody tr:hover {
+  background: #f2f9ff;
+}
+.eo-table td {
+  min-width: 64px;
+  overflow-wrap: break-word;
+}
+.eo-report .eo-table:has(th:nth-child(7)) td {
+  min-width: 105px;
+}
+.eo-report .eo-table:has(th:nth-child(7)) td:last-child {
+  overflow-wrap: anywhere;
+}
+@container (max-width:940px) {
+  .eo-cards,
+  .oo-page:has(.eo-head) .oo-row.eo-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .eo-filters input {
+    grid-column: 1/-1;
+  }
+  .eo-overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width:520px) {
+  .eo-cards {
+    gap: 6px;
+  }
+  .eo-cards > div {
+    padding: 10px;
+  }
+  .eo-nav {
+    flex-wrap: nowrap;
+    overflow: auto;
+  }
+  .eo-nav button {
+    white-space: nowrap;
+  }
+  .oo-page .oo-row input[type='date'] {
+    width: 100%;
+  }
+}
+@media print {
+  body:has(.eo-report) :is(body, div, section, main, article):has(.eo-report),
+  body:has(.eo-report) {
+    display: block !important;
+    position: static !important;
+    overflow: visible !important;
+    width: auto !important;
+    max-height: none !important;
+    height: auto !important;
+    contain: none !important;
+    container-type: normal !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  body:has(.eo-report) *:has(.eo-report) > :not(:has(.eo-report), .eo-report, .eo-head),
+  body:has(.eo-report) > :not(:has(.eo-report)),
+  .eo-report :is(button, label),
+  .eo-head button {
+    display: none !important;
+  }
+  .eo-report .eo-table {
+    overflow: visible;
+    max-height: none;
+    border: 0;
+  }
+  .eo-report .eo-table :is(td, th),
+  .eo-report .eo-table:has(th:nth-child(7)) td {
+    padding: 4px;
+    min-width: 0;
+    font-size: 8pt;
+    overflow-wrap: anywhere;
+    position: static;
+  }
+  .eo-report tr {
+    break-inside: avoid;
+  }
+  .eo-report .eo-overview {
+    display: block;
+  }
+  .eo-report .eo-cards > div {
+    color: black;
+    border: 1px solid #ccc;
+    padding: 6px;
+    font-size: 9pt;
+  }
+  .eo-report .eo-cards strong {
+    font-size: 10pt;
+  }
+}
+.eo-tools {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.eo-tools a {
+  font-weight: 650;
+  text-decoration: none;
+  padding: 9px 12px;
+  border-radius: 8px;
+  color: white;
+  background: #116148;
+}
+.oo-panel .eo-nav {
+  gap: 4px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+.oo-panel .eo-nav button {
+  white-space: nowrap;
+  padding-inline: 9px;
+  font-size: 13px;
+}
+.oo-panel .eo-entry {
+  padding: 10px 15px;
+}
+.oo-panel .eo-entry[open] {
+  border-left: 4px solid #137257;
+}
+.eo-statement {
+  display: none;
+}
+@media print {
+  body:has(.eo-statement) *:has(.eo-statement) > :not(:has(.eo-statement), .eo-statement),
+  body:has(.eo-statement) > :not(:has(.eo-statement)) {
+    display: none !important;
+  }
+  body:has(.eo-statement),
+  body:has(.eo-statement) *:has(.eo-statement) {
+    display: block !important;
+    position: static !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    container-type: normal !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .eo-statement {
+    display: block !important;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: 10pt/1.6 monospace;
+  }
+  .eo-tools {
+    display: none !important;
+  }
+}
+.eo-table.eo-orders {
+  margin-block: 16px;
+  max-width: 100%;
+  min-width: 0;
+}
+.eo-orders table {
+  min-width: 760px;
+}
+.eo-orders tr > :is(td, th) {
+  text-align: left;
+  vertical-align: middle;
+  padding: 11px 10px;
+}
+.eo-orders tr > :nth-child(5),
+.eo-orders tr > :nth-child(6) {
+  text-align: right;
+  white-space: nowrap;
+  font-weight: 700;
+}
+.oo-panel .eo-orders td small {
+  color: #52677b;
+  font-weight: 400;
+  margin: 4px 0 0;
+  display: block;
+}
+.eo-orders .eo-decision {
+  display: inline-block;
+  background: #edf2fa;
+  color: #20476b;
+  border-radius: 5px;
+  padding: 4px 7px;
+  text-transform: capitalize;
+  font-weight: 650;
+}
+.eo-orders .eo-decision:is([data-state='requested'], [data-state='correction']) {
+  background: #fff1d9;
+  color: #814703;
+}
+.eo-orders .eo-decision:is([data-state='approved'], [data-state='covered']) {
+  background: #daf5e9;
+  color: #16593e;
+}
+.eo-orders .eo-decision:is([data-state='rejected'], [data-state='disputed']) {
+  background: #fee7e5;
+  color: #962c24;
+}
+.eo-row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.oo-panel .eo-row-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 38px;
+  color: #174970;
+  border-color: #bdcfe2;
+}
+.oo-panel .eo-row-actions button:first-child {
+  background: #175d4b;
+  color: white;
+  border-color: #175d4b;
+}
+.oo-panel .eo-orders .eo-details {
+  background: #f5faf9;
+  padding: 14px 18px;
+  font-weight: 400;
+  border-left: 3px solid #175d4b;
+}
+.eo-print-one {
+  display: none;
+}
+@media print {
+  .eo-orders,
+  html body.eo-printing > :not(.eo-print-one) {
+    display: none !important;
+  }
+  html:has(body.eo-printing),
+  html body.eo-printing {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  html body.eo-printing > pre.eo-print-one {
+    display: block !important;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: 10pt/1.55 monospace;
+    color: black;
+    background: white;
+    margin: 0;
+  }
+}
+
+.oo-panel .eo-orders tr[data-selected='true'] {
+  background: var(--staff-soft, #edf3ff);
+}
+.oo-panel .eo-orders dialog.eo-side {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(100vw, 510px);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: 0;
+  border: 0;
+  color: var(--staff-ink, #142744);
+  background: var(--staff-paper, white);
+  box-shadow: -10px 0 40px #09204124;
+  text-align: left;
+}
+.eo-side::backdrop {
+  background: #0e203858;
+}
+.oo-panel .eo-side header {
+  padding: 16px 20px;
+  background: #142744;
+  color: white;
+}
+.oo-panel .eo-side header small {
+  color: #dbe7ff;
+  display: block;
+  margin: 0;
+}
+.oo-panel .eo-side header button {
+  color: white;
+  background: transparent;
+  border: 1px solid #ffffff70;
+}
+.oo-panel .eo-side section {
+  padding: 20px;
+}
+.eo-side :is(.eo-identity, .eo-amount) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.eo-side h3 {
+  margin: 0;
+  font-size: 19px;
+}
+.eo-side .eo-amount {
+  padding: 12px 0;
+  margin-block: 10px;
+  border-block: 1px solid #d7e1ed;
+  font-size: 21px;
+}
+.oo-panel .eo-side .eo-amount button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+.oo-panel .eo-side section > small {
+  display: block;
+  margin-block: 8px;
+}
+.oo-panel .eo-side :is(input, select) {
+  min-width: 0;
+  max-width: 100%;
+}
+.oo-panel details.eo-register-stats {
+  padding: 12px 16px;
+}

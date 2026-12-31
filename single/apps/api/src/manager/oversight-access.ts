@@ -24,6 +24,7 @@ export function permits(role: string, config: Settings, area: Area) {
   if (config.grants.includes(area)) return true;
   if (config.profile === 'custom') return false;
   const kind = config.profile === 'default' ? role : config.profile;
+  if (kind === 'hotel_manager') return area === 'transactions' || area === 'god';
   if (kind === 'supervisor' || kind === 'property_admin') return area === 'transactions';
   if (['director', 'manager', 'accountant'].includes(kind)) {
     if (area === 'prepare') return kind === 'accountant';

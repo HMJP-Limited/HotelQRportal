@@ -47,3 +47,5 @@ apps/staff/metronic/
 
 # Uploaded hotel brand assets are runtime data
 config/hotel/brand-assets/
+
+__pycache__/

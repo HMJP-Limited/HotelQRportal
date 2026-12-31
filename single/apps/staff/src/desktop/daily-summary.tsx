@@ -1,8 +1,10 @@
+import { OrderTimes } from '../features/order-times';
+import { SplitTotals } from '../desktop/split-totals.js';
 import { ItemCountTable } from './item-count-table.js';
 import { itemCounts } from './item-counts.js';
 import { useMyShifts, periodLabel } from './my-shifts.js';
 import { CorrectRecordedPayment } from '../features/till/recorded-method.js';
-import { PeriodPicker, bounds, titles, type Selection } from './report-period.js';
+import { PeriodPicker, rangeTimes, bounds, titles, type Selection } from './report-period.js';
 import { createPortal } from 'react-dom';
 import { useState, useRef, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -13,6 +15,7 @@ import {
   LockKeyhole,
   ClipboardList,
   ShoppingBasket,
+  PackageSearch,
   FileText,
   CreditCard,
   Hourglass,
@@ -26,10 +29,12 @@ import { pos } from './bridge.js';
 import {
   billState,
   summaryPrintReference,
+  summaryPrintKind,
   documentPdf,
   sheet,
   stamp,
   fields,
+  dailyBlocks,
   heading,
   period,
   type Report,
@@ -66,7 +71,17 @@ export function canViewSummary() {
       ))
   );
 }
-export function SummaryButton({ outletId }: { outletId?: string }) {
+export function SummaryButton({
+  outletId,
+  propertyId,
+  lastShift,
+  range,
+}: {
+  outletId?: string;
+  propertyId?: string;
+  lastShift?: string;
+  range?: Selection;
+}) {
   const navigate = useNavigate();
   if (!canViewSummary()) return null;
   return (
@@ -74,7 +89,9 @@ export function SummaryButton({ outletId }: { outletId?: string }) {
       type="button"
       className="ops-button pos-summary-button"
       title="Daily, weekly and monthly summaries"
-      onClick={() => void navigate({ to: '/summary', search: { outletId } })}
+      onClick={() =>
+        void navigate({ to: '/summary', search: { outletId, propertyId, lastShift, range } })
+      }
     >
       <Printer size={16} /> Summary
     </button>
@@ -86,6 +103,7 @@ const icons = {
   orders: ClipboardList,
   payments: CreditCard,
   items: ShoppingBasket,
+  unsold: PackageSearch,
   pending: Hourglass,
 };
 function methodName(method: string) {
@@ -103,10 +121,16 @@ function methodName(method: string) {
 const path = '/api/v1/staff/pos-summary';
 export function SummaryReport({
   site,
+  propertyId,
+  lastShift,
+  range,
   final,
   close,
 }: {
   site?: string;
+  propertyId?: string;
+  lastShift?: string;
+  range?: Selection;
   final?: string;
   close: () => void;
 }) {
@@ -115,8 +139,12 @@ export function SummaryReport({
     [customFrom, setFrom] = useState(''),
     [customUntil, setUntil] = useState('');
   const [selected, choose] = useState(site ?? ''),
-    [mode, scope] = useState(final ? 'archive' : 'mine'),
-    [selection, selectPeriod] = useState<Selection>({ kind: 'day' }),
+    [mode, scope] = useState(
+      final ? 'archive' : (lastShift || range) && !site ? 'mine_all' : 'mine',
+    ),
+    [selection, selectPeriod] = useState<Selection>(
+      !lastShift && range ? range : { kind: lastShift ? 'last_shift' : 'day' },
+    ),
     [id, pick] = useState(final ?? ''),
     [busy, setBusy] = useState(false),
     [notice, note] = useState('');
@@ -129,23 +157,21 @@ export function SummaryReport({
     queryFn: () => api<Option[]>(path + '/options'),
     gcTime: 0,
   });
-  const o = opts.data?.find((x) => x.id === selected) ?? opts.data?.[0];
+  const [pinned, pin] = useState(lastShift);
+  const o = selected
+    ? opts.data?.find((x) => x.id === selected)
+    : opts.data?.find((x) => !propertyId || x.propertyId === propertyId);
+  const last = selection.kind === 'last_shift';
   const dates = !['shift', 'archive'].includes(mode);
   const personal = mode === 'mine' || mode === 'mine_all';
   const roster = useMyShifts(personal ? o?.propertyId : undefined, operator);
   const siteSchedule = roster.data?.outlets.find((x) => x.id === o?.id);
   const current = siteSchedule?.current;
-  const previous = siteSchedule?.previous;
+
   const options = personal && selection.kind === 'day';
   const reporting = options && !!o?.reportingDay && (choice === 'auto' || choice === 'reporting');
   const selectedShift =
-    options && !reporting && !roster.isError
-      ? choice === 'auto'
-        ? current
-        : choice === 'previous'
-          ? previous
-          : null
-      : null;
+    options && !reporting && !roster.isError ? (choice === 'auto' ? current : null) : null;
   const from = selectedShift?.from ?? customFrom,
     until = selectedShift?.to ?? customUntil;
   const timed = !!selectedShift || choice === 'times';
@@ -159,8 +185,7 @@ export function SummaryReport({
   const timeError = shift && (!from || !until || from === until);
   const invalid =
     (options && !reporting && choice === 'auto' && roster.isLoading) ||
-    (options && choice === 'previous' && !selectedShift) ||
-    (dates && !!o && !!error) ||
+    (!last && dates && !!o && !!error) ||
     timeError;
   const title = shift
     ? 'Shift summary'
@@ -171,7 +196,12 @@ export function SummaryReport({
     site: o?.id ?? '',
     print: '1',
     mode,
-    ...(dates ? { start: start || o?.today || '', end: end || start || o?.today || '' } : {}),
+    ...(last
+      ? { lastShift: pinned ?? 'latest' }
+      : dates
+        ? { start: start || o?.today || '', end: end || start || o?.today || '' }
+        : {}),
+    ...(dates ? rangeTimes(selection) : {}),
     ...(reporting ? { reporting: '1' } : {}),
     ...(shift ? { startTime: from, endTime: until } : {}),
     ...(mode === 'archive' ? { id: id || o?.archive[0]?.id || '' } : {}),
@@ -179,37 +209,60 @@ export function SummaryReport({
   const q = useQuery({
     queryKey: [path, operator, params.toString()],
     enabled: !!o && !invalid,
-    queryFn: () => api<Report>(path + '?' + params),
+    queryFn: async () => {
+      const report = await api<Report>(path + '?' + params);
+      if (last && (!report.lastShiftId || !report.timed))
+        throw new Error('The server could not confirm your last shift.');
+      return report;
+    },
     gcTime: 0,
     retry: false,
   });
   const [detail, expand] = useState(true);
   const r = invalid ? undefined : q.data;
-  const units = itemCounts(r?.items ?? []).totals;
+
   const bills = new Map(r?.bills.map((b) => [b.number, b]));
   const [tab, view] = useState('overview');
+  const unpaid = r?.bills.filter((bill) => (bill.due ?? 0) > 0) ?? [];
+  const missingBalances = r?.bills.some((bill) => bill.due === undefined);
+
   const money = (n: number) =>
     (n / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   async function output(format: 'pdf' | 'xlsx' | 'print', variant: ReportType = 'full') {
     if (!r || busy) return;
+    const preview = r;
     setBusy(true);
     note('');
     try {
-      const r = await api<Report>(path + '?' + params + '&issue=' + format + '&variant=' + variant);
+      const issue = new URLSearchParams(params);
+      if (variant === 'items') issue.set('movementDetail', '1');
+      if (last) issue.set('lastShift', preview.lastShiftId!);
+      const r = await api<Report>(path + '?' + issue + '&issue=' + format + '&variant=' + variant);
+      if (
+        last &&
+        (r.lastShiftId !== preview.lastShiftId || r.from !== preview.from || r.to !== preview.to)
+      )
+        throw new Error('Shift changed. Refresh the preview before printing.');
       if ((shift || reporting) && !r.timed)
         throw new Error('Shift reporting requires the updated server.');
       if (dates) r.title = title;
       const bytes =
         format === 'xlsx'
           ? await sheet(r)
-          : await documentPdf(r, variant, format === 'pdf' ? 'a4' : r.paper);
-      const filename = dates
-        ? title.replaceAll(' ', '-') +
-          '-' +
-          start +
-          '-' +
-          (shift ? from.replace(':', '') + '-' + until.replace(':', '') : end)
-        : undefined;
+          : await documentPdf(r, variant, format === 'pdf' ? 'a4' : r.paper, format === 'print');
+      const filename = last
+        ? 'My-Last-Shift-' + r.from.slice(0, 10)
+        : dates
+          ? title.replaceAll(' ', '-') +
+            '-' +
+            start +
+            '-' +
+            (shift
+              ? from.replace(':', '') + '-' + until.replace(':', '')
+              : [end, ...Object.values(rangeTimes(selection)).map((t) => t.replace(':', ''))].join(
+                  '-',
+                ))
+          : undefined;
       const ref =
         r.id ??
         [
@@ -217,8 +270,11 @@ export function SummaryReport({
           r.scope,
           r.from.slice(0, 10),
           r.to.slice(0, 10),
+          ...(dates && selection.kind === 'range'
+            ? [selection.fromTime || 'start', selection.untilTime || 'end']
+            : []),
           ...(shift ? [from.replace(':', ''), until.replace(':', '')] : []),
-          ...(reporting ? [r.from, r.to] : []),
+          ...(last ? [r.lastShiftId] : reporting ? [r.from, r.to] : []),
           operator,
         ].join('-');
       if (!pos) {
@@ -245,6 +301,11 @@ export function SummaryReport({
               operator,
               undefined,
               r.zone,
+              {
+                kind: summaryPrintKind(variant),
+                repeat: r.marked,
+                embedded: r.style?.copies,
+              },
             )) ?? 'Could not confirm the hotel time zone. Retry the reprint.')
           : await pos.saveSummary(bytes, format, operator, filename),
       );
@@ -292,6 +353,7 @@ export function SummaryReport({
               value={o.id}
               onChange={(e) => {
                 choose(e.target.value);
+                pin(undefined);
                 if (
                   mode !== 'mine_all' ||
                   opts.data?.find((x) => x.id === e.target.value)?.propertyId !== o.propertyId
@@ -299,7 +361,7 @@ export function SummaryReport({
                   scope('mine');
                 pick('');
                 setChoice('auto');
-                selectPeriod({ kind: 'day' });
+                if (!last) selectPeriod({ kind: 'day' });
               }}
             >
               {opts.data?.map((x) => (
@@ -315,12 +377,17 @@ export function SummaryReport({
               value={mode}
               onChange={(e) => {
                 scope(e.target.value);
+                if (last && !['mine', 'mine_all'].includes(e.target.value)) {
+                  pin(undefined);
+                  selectPeriod({ kind: 'day' });
+                }
                 setChoice('auto');
                 pick('');
               }}
             >
               <option value="mine">My activity</option>
-              {(opts.data?.filter((x) => x.propertyId === o.propertyId).length ?? 0) > 1 && (
+              {(mode === 'mine_all' ||
+                (opts.data?.filter((x) => x.propertyId === o.propertyId).length ?? 0) > 1) && (
                 <option value="mine_all">All my outlets</option>
               )}
               {o.shift && <option value="shift">My open till</option>}
@@ -331,12 +398,18 @@ export function SummaryReport({
           </label>
           {dates && (
             <PeriodPicker
+              times
               label="Summary"
               value={shown}
               today={roster.data?.today ?? o.today}
               limit={31}
-              options={['day', 'week', 'month', 'range']}
+              options={
+                personal
+                  ? ['last_shift', 'day', 'week', 'month', 'range']
+                  : ['day', 'week', 'month', 'range']
+              }
               change={(s) => {
+                pin(undefined);
                 selectPeriod(s);
                 setChoice(s.kind === 'day' && personal && o.reportingDay ? 'reporting' : 'day');
               }}
@@ -357,6 +430,12 @@ export function SummaryReport({
                           : 'day'
                   }
                   onChange={(e) => {
+                    if (e.target.value === 'last_shift') {
+                      pin(undefined);
+                      selectPeriod({ kind: 'last_shift' });
+                      setChoice('day');
+                      return;
+                    }
                     if (reporting) selectPeriod(shown);
                     if (selectedShift) {
                       selectPeriod(shown);
@@ -372,9 +451,7 @@ export function SummaryReport({
                   {options && !o.reportingDay && current && !roster.isError && (
                     <option value="auto">My current shift</option>
                   )}
-                  {options && previous && !roster.isError && (
-                    <option value="previous">Previous shift</option>
-                  )}
+                  {options && <option value="last_shift">My Last Shift</option>}
                   <option value="day">Full day</option>
                   <option value="times">Choose shift times</option>
                 </select>
@@ -437,7 +514,9 @@ export function SummaryReport({
       <nav className="report-view" aria-label="Report sections">
         {Object.entries({
           overview: 'Overview',
+          pending: 'Pending payment / Not paid',
           items: 'Items sold',
+          unsold: 'Items not sold',
           transactions: 'Orders & payments',
         }).map(([key, label]) => (
           <button key={key} type="button" aria-pressed={tab === key} onClick={() => view(key)}>
@@ -471,21 +550,8 @@ export function SummaryReport({
             </p>
             {tab === 'overview' && (
               <>
-                <dl>
-                  {[
-                    ['Orders', String(r.totals.orders)],
-                    ['Regular units', String(units.regular)],
-                    ['Executive units', String(units.executive)],
-                    ['Total units', String(units.total)],
-                    ['Cancelled / void', String(r.totals.cancelled)],
-                    ...fields(r).map(([k, v]) => [k, money(v)]),
-                  ].map(([k, v]) => (
-                    <div key={k}>
-                      <dt>{k}</dt>
-                      <dd>{v}</dd>
-                    </div>
-                  ))}
-                </dl>
+                {!r.daily && <SplitTotals bills={r.bills} money={money} />}
+                <SummaryGroups report={r} money={money} />
                 <p>
                   {r.operator
                     ? 'Your orders and the payments you recorded are counted separately. '
@@ -500,7 +566,83 @@ export function SummaryReport({
                 </p>
               </>
             )}
-            {tab === 'items' && <ItemCountTable items={r.items} money={money} />}
+            {tab === 'pending' &&
+              (missingBalances ? (
+                <p role="status">
+                  This earlier report has no saved balances. Run a fresh summary for this period.
+                </p>
+              ) : !unpaid.length ? (
+                <p role="status">No outstanding payments in this period.</p>
+              ) : (
+                <>
+                  <div className="pending-total">
+                    <strong>
+                      {unpaid.length} unpaid {unpaid.length === 1 ? 'order' : 'orders'}
+                    </strong>
+                    <strong>
+                      Balance due · {r.currency}{' '}
+                      {money(unpaid.reduce((sum, b) => sum + (b.due ?? 0), 0))}
+                    </strong>
+                  </div>
+                  <table aria-label="Pending payments">
+                    <thead>
+                      <tr>
+                        <th>Order / record ID</th>
+                        <th>Destination</th>
+                        <th>Time</th>
+                        <th>Order total</th>
+                        <th>Balance due</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {unpaid.map((b) => (
+                        <tr key={b.number}>
+                          <td>
+                            <strong>{b.number}</strong>
+                            {b.dailyNumber && <small>Record ID: {b.dailyNumber}</small>}
+                            {b.split && (
+                              <small>
+                                From {b.splitSource || 'unknown origin'}
+                                {b.orderedBy && ' · Ordered by ' + b.orderedBy}
+                              </small>
+                            )}
+                          </td>
+                          <td>{b.destination || b.outlet || '—'}</td>
+                          <td>
+                            <OrderTimes order={{ ...b, placedAt: b.at }} zone={r.zone} />
+                          </td>
+                          <td>{money(b.amount)}</td>
+                          <td>
+                            <strong>{money(b.due ?? 0)}</strong>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </>
+              ))}
+            {tab === 'items' && (
+              <ItemCountTable
+                zone={r.zone}
+                key={JSON.stringify([r.id, r.outletId, r.from, r.to, r.operator, r.issued])}
+                items={r.items}
+                money={money}
+              />
+            )}
+            {tab === 'unsold' &&
+              (!r.unsoldItems ? (
+                <p>Stock verification is unavailable for this saved report.</p>
+              ) : !r.unsoldItems.length ? (
+                <p>No unsold stock recorded for this selection.</p>
+              ) : (
+                <ItemCountTable
+                  zone={r.zone}
+                  key={JSON.stringify([r.id, r.outletId, r.from, r.to, r.operator, r.issued])}
+                  unsold
+                  items={r.unsoldItems}
+                  money={money}
+                />
+              ))}
             {tab === 'transactions' && (
               <>
                 {!r.bills.length && !r.receipts.length ? (
@@ -551,7 +693,12 @@ export function SummaryReport({
                               <div className="summary-labels">
                                 <span data-label={type}>{type}</span>
                                 {state && <span data-label={state}>{state}</span>}
-                                {bill?.split && <span data-label="Split">Split</span>}
+                                {bill?.split && (
+                                  <span data-label="Split">
+                                    Split from {bill.splitSource || 'unknown origin'}
+                                    {bill.orderedBy && ' · Ordered by ' + bill.orderedBy}
+                                  </span>
+                                )}
                                 {bill?.breakfast && <span data-label="Breakfast">Breakfast</span>}
                               </div>
                               {'status' in c && !!c.due && <small>Due {money(c.due)}</small>}
@@ -604,7 +751,8 @@ export function SummaryReport({
                 !r ||
                 q.isError ||
                 q.isFetching ||
-                (variant === 'pending' && r.bills.some((b) => b.due === undefined))
+                (variant === 'unsold' && !r.unsoldItems) ||
+                (variant === 'pending' && missingBalances)
               }
               onClick={() => void output('print', variant)}
             >
@@ -657,5 +805,76 @@ export function SummaryReport({
       {content}
     </dialog>,
     document.body,
+  );
+}
+
+function SummaryGroups({ report, money }: { report: Report; money: (n: number) => string }) {
+  const units = itemCounts(report.items).totals;
+  const groups = new Map<string, [string, string][]>();
+  let title = 'Combined sales';
+  const heads = new Map<string, string>();
+  const footers = new Map<string, string>();
+  for (const b of dailyBlocks(report)) {
+    groups.set(
+      b.title,
+      b.lines.length ? b.lines.map(([n, v]) => [n, money(v)]) : [['No orders', '']],
+    );
+    if (b.total !== undefined) {
+      heads.set(b.title, b.next ? money(b.total) : report.currency);
+      if (!b.next) footers.set(b.title, money(b.total));
+    }
+  }
+  const entries = fields(report);
+  for (const [label, value] of report.daily
+    ? entries.slice(entries.findIndex(([n]) => n === 'Cash collected'))
+    : entries) {
+    if (label.startsWith('Executive ')) title = 'Executive';
+    if (label === 'Cash collected') title = 'Collections';
+    if (label === 'Opening float') title = 'Till';
+    const rows = groups.get(title) ?? [];
+    rows.push([label, money(value)]);
+    groups.set(title, rows);
+  }
+  groups.set('Order activity', [
+    ['Orders', String(report.totals.orders)],
+    ['Regular units', String(units.regular)],
+    ['Executive units', String(units.executive)],
+    ['Total units', String(units.total)],
+    ['Cancelled / void', String(report.totals.cancelled)],
+  ]);
+  return (
+    <div className="summary-groups">
+      {[...groups].map(([name, rows]) => (
+        <section className="summary-group" key={name}>
+          <h3 style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+            {name}
+            <span>{heads.get(name)}</span>
+          </h3>
+          <dl>
+            {rows.map(([label, value]) => (
+              <div
+                key={label}
+                data-total={[
+                  'Total sales',
+                  'Outstanding',
+                  'Net collected',
+                  'Total units',
+                  'Variance',
+                ].includes(label)}
+              >
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+            {footers.has(name) && (
+              <div className="summary-box-total">
+                <dt>TOTAL</dt>
+                <dd>{footers.get(name)}</dd>
+              </div>
+            )}
+          </dl>
+        </section>
+      ))}
+    </div>
   );
 }

@@ -1,3 +1,6 @@
+import { OrderTimes } from '../features/order-times';
+import { RepeatAlert } from '../features/repeat-alert.js';
+import { StockPrint } from './stock-print.js';
 import { cashierAccess } from '@hotelqr/contracts';
 import { ArrowLeftRight, WalletCards } from 'lucide-react';
 import { OrderSearchHints } from '../features/assisted-orders/order-label-search.js';
@@ -11,6 +14,7 @@ import { SupportOrderActions } from '../features/staff-support.js';
 import { OrderTransactionButton } from '../features/transactions.js';
 import { BulkOutletMove } from '../features/assisted-orders/bulk-outlet-move.js';
 import { MoveOutlet } from '../features/assisted-orders/move-outlet.js';
+import { BillDetails, OutletAmounts, type SharedBill } from '../features/shared-bill.js';
 import { SplitSales } from '../features/split-sales.js';
 import { OrderBatch } from '../features/till/order-batch.js';
 import { createPortal } from 'react-dom';
@@ -18,7 +22,7 @@ import { BulkMove, AssignmentRow, type Assignment } from '../features/assisted-o
 import { OwnerRequest } from '@hotelqr/report-ui';
 import { CorrectRecordedPayment } from '../features/till/recorded-method.js';
 import { PaymentFilter, paymentLabels } from '../features/payment-filter.js';
-import { PeriodPicker, bounds, type Selection } from './report-period.js';
+import { PeriodPicker, rangeTimes, bounds, type Selection } from './report-period.js';
 import { OrderNotes } from '../features/assisted-orders/order-notes.js';
 import { EditUnpaid } from '../features/assisted-orders/edit-unpaid.js';
 import { SummaryButton } from './daily-summary.js';
@@ -44,6 +48,8 @@ import './my-orders.css';
 type Order = Assignment &
   OrderSavings & {
     portion?: string;
+    originOnly?: boolean;
+    bill?: SharedBill;
     masterTotal?: number;
     sourceOutlet?: string;
     breakfast?: boolean;
@@ -61,6 +67,9 @@ type Order = Assignment &
     table: string | null;
     room: string | null;
     placedAt: string;
+    paidAt?: string | null;
+    postedAt?: string | null;
+    clockState?: string;
     status: string;
     dueMinor: number;
     paymentState?: 'owner' | 'paid' | 'pending' | 'partial' | 'no_charge' | null;
@@ -158,7 +167,11 @@ export function MyOrders({
   const [dates, setDates] = useState<Selection>({ kind: 'shift' });
   const [today, updateToday] = useState('');
   const range = bounds(dates, today);
-  const fixed = dates.kind === 'shift' || dates.kind === 'today' || dates.kind === 'all';
+  const fixed =
+    dates.kind === 'shift' ||
+    dates.kind === 'last_shift' ||
+    dates.kind === 'today' ||
+    dates.kind === 'all';
   const day = fixed ? dates.kind : range.start;
   const invalid = !fixed && !!range.error;
   const [search, setSearch] = useState('');
@@ -183,6 +196,7 @@ export function MyOrders({
   }, [search, query]);
   const params = new URLSearchParams({ day, page: String(page) });
   if (['week', 'month', 'range'].includes(dates.kind)) params.set('through', range.end);
+  for (const [key, v] of Object.entries(rangeTimes(dates))) params.set(key, v);
   if (query) params.set('q', query);
   if (outlet) params.set('outletId', outlet);
   if (method) params.set('paymentMethod', method);
@@ -219,14 +233,7 @@ export function MyOrders({
     mutationFn: (o: Order) => printPosOrder(o.outletId, o.id),
     retry: false,
   });
-  const format = new Intl.DateTimeFormat('en-GB', {
-    timeZone: data?.timeZone,
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+
   const outletName = (o: Order) =>
     o.registerOutletName ?? data?.outlets.find((a) => a.id === o.outletId)?.name ?? 'Outlet';
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
@@ -259,12 +266,23 @@ export function MyOrders({
           <h2 id="history-title">My orders</h2>
           <small>Your assigned orders{data ? ' · ' + data.timeZone : ''}</small>
         </div>
-        <SummaryButton />
+        <SummaryButton
+          propertyId={propertyId}
+          outletId={outlet || undefined}
+          range={
+            dates.kind === 'range'
+              ? { ...dates, anchor: range.start, through: range.end }
+              : undefined
+          }
+          lastShift={day === 'last_shift' ? (data?.shifts?.[0]?.shiftId ?? 'latest') : undefined}
+        />
+        <StockPrint {...{ propertyId, userId, outlet, notify }} />
         <PeriodPicker
+          times
           label="Order"
           value={dates}
           today={today}
-          options={['shift', 'today', 'day', 'week', 'month', 'range', 'all']}
+          options={['shift', 'last_shift', 'today', 'day', 'week', 'month', 'range', 'all']}
           change={(v) => {
             setDates(v);
             reset();
@@ -281,7 +299,7 @@ export function MyOrders({
           <X size={20} />
         </button>
       </header>
-      {dates.kind === 'shift' && data?.shifts && (
+      {(dates.kind === 'shift' || dates.kind === 'last_shift') && data?.shifts && (
         <ShiftRanges ranges={data.shifts} zone={data.timeZone} />
       )}
       {notice &&
@@ -356,11 +374,17 @@ export function MyOrders({
         <div className="history-empty" role="status">
           <ReceiptText size={38} />
           <b>
-            {(day === 'today' || day === 'shift') && !query && !status && !method && !outlet
-              ? day === 'shift'
-                ? 'No sales credited to you in this shift range.'
-                : 'No sales credited to you today.'
-              : 'No matching orders'}
+            {day === 'last_shift' && !data?.shifts?.length
+              ? 'No previous shift recorded for this selection.'
+              : (day === 'today' || day === 'shift' || day === 'last_shift') &&
+                  !query &&
+                  !status &&
+                  !method &&
+                  !outlet
+                ? day === 'shift' || day === 'last_shift'
+                  ? 'No sales credited to you in this shift range.'
+                  : 'No sales credited to you today.'
+                : 'No matching orders'}
           </b>
           <button
             onClick={() => {
@@ -391,10 +415,12 @@ export function MyOrders({
                       <span className="desk-id">#{o.number}</span> ·{' '}
                       {paymentLabels[o.paymentMethod as Method] ?? label(o.paymentMethod)}
                     </small>
-                    <small>{format.format(new Date(o.placedAt))}</small>
+                    <OrderTimes order={o} zone={data?.timeZone} />
+                    <OutletAmounts bill={o.bill} money={(value) => price(o, value)} />
                   </span>
                   <span>
-                    <b>{price(o)}</b>
+                    {(o.bill || o.masterTotal != null) && <small>Order total</small>}
+                    <b>{price(o, o.bill?.total ?? o.masterTotal)}</b>
                     <small className="history-badge">{label(o.status)}</small>
                   </span>
                 </button>
@@ -462,12 +488,19 @@ export function MyOrders({
           <section key={order.id} className="history-detail" aria-label="Order details">
             <div className="history-lines">
               <small>
-                {outletName(order)} · {format.format(new Date(order.placedAt))}
+                {outletName(order)}
+                <OrderTimes order={order} zone={data?.timeZone} />
               </small>
               <h3>
                 {place(order)} <Indicators order={order} />{' '}
                 <span className="history-badge">{label(order.status)}</span>
               </h3>
+              <RepeatAlert
+                key={order.id}
+                property={propertyId}
+                id={order.id}
+                number={order.number}
+              />
               <strong className="desk-id">#{order.number}</strong>
               {order.portion && (
                 <small>
@@ -504,17 +537,21 @@ export function MyOrders({
                 disabled={search.trim() !== query || result.isFetching}
                 onSuccess={notify}
               />
-              <ul>
-                {order.items.map((item, i) => (
-                  <li key={i}>
-                    <span>
-                      {item.quantity} × {item.name}
-                      {item.status === 'voided' ? ' (voided)' : ''}
-                    </span>
-                    <b>{price(order, item.linePriceMinor)}</b>
-                  </li>
-                ))}
-              </ul>
+              {order.bill ? (
+                <BillDetails bill={order.bill} money={(v) => price(order, v)} />
+              ) : (
+                <ul>
+                  {order.items.map((item, i) => (
+                    <li key={i}>
+                      <span>
+                        {item.quantity} × {item.name}
+                        {item.status === 'voided' ? ' (voided)' : ''}
+                      </span>
+                      <b>{price(order, item.linePriceMinor)}</b>
+                    </li>
+                  ))}
+                </ul>
+              )}
               <dl>
                 {!!order.voidMinor && (
                   <>
@@ -560,7 +597,9 @@ export function MyOrders({
                 )}
                 <dt>
                   {order.portion
-                    ? 'My portion'
+                    ? order.originOnly
+                      ? 'Routed bill'
+                      : 'My portion'
                     : order.voidMinor
                       ? 'Adjusted order total'
                       : 'Order total'}
@@ -640,18 +679,18 @@ export function MyOrders({
                       <ArrowLeftRight size={18} aria-hidden />
                     </button>
                   )}
+                {!order.portion &&
+                  order.dueMinor === 0 &&
+                  ['manual_pos', 'manual_transfer'].includes(order.paymentMethod) &&
+                  !['cancelled', 'voided', 'expired'].includes(order.status) && (
+                    <CorrectRecordedPayment
+                      key={order.id}
+                      outletId={order.outletId}
+                      propertyId={propertyId}
+                      number={order.number}
+                    />
+                  )}
               </div>
-              {!order.portion &&
-                order.dueMinor === 0 &&
-                ['manual_pos', 'manual_transfer'].includes(order.paymentMethod) &&
-                !['cancelled', 'voided', 'expired'].includes(order.status) && (
-                  <CorrectRecordedPayment
-                    key={order.id}
-                    outletId={order.outletId}
-                    propertyId={propertyId}
-                    number={order.number}
-                  />
-                )}
               <div className="history-due">
                 <span>Balance due</span>
                 <strong>{price(order, order.dueMinor)}</strong>
@@ -665,7 +704,11 @@ export function MyOrders({
                 <SplitSales
                   key={order.id}
                   property={propertyId}
-                  label={cashier && order.dueMinor > 0 ? 'Split sales · Pay' : 'Split sales'}
+                  label={
+                    cashier && (order.bill?.remaining ?? order.dueMinor) > 0
+                      ? 'Pay / Request void'
+                      : 'Split order actions'
+                  }
                   order={order.id}
                   site={order.outletId}
                 />

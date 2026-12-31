@@ -147,7 +147,7 @@ function preparePrint() {
     void printers();
   } catch { /* A failed warm-up must never interrupt the till. */ }
 }
-async function print(bytes, ref, outlet, operator, eventId, timeZone) {
+async function print(bytes, ref, outlet, operator, eventId, timeZone, plan) {
   if (
     eventId !== undefined &&
     (typeof eventId !== 'string' || !/^[a-zA-Z0-9:-]{1,100}$/.test(eventId))
@@ -173,6 +173,7 @@ async function print(bytes, ref, outlet, operator, eventId, timeZone) {
           .digest('hex');
     if (eventKey && store('read', eventKey)) return 'Already sent. Check the printer.';
     const previous = !eventKey && store('read', key);
+    const rule = require('./printer.cjs').printPlan(plan, !!previous);
     let reason = '';
     if (previous) {
       // Only a repeat needs the outlet clock. Nothing has been queued or recorded yet.
@@ -193,12 +194,17 @@ async function print(bytes, ref, outlet, operator, eventId, timeZone) {
     printWindow = job = prepared.job;
     const [queues, loaded] = await Promise.all([printers(), prepared.ready]);
     if (!loaded || job.isDestroyed()) throw Error('Print window unavailable. Retry printing.');
-    const { printer, xp80, save } = receiptQueue(access.printer(), queues, !!eventKey);
+    const a4 = plan?.a4 === true && !eventId;
+    const { printer, xp80, save } = a4 ? { printer: 'A4 print dialog', xp80: false, save: false } : receiptQueue(rule.printer || access.printer(), queues, !!eventKey && !rule.printer);
     const at = Math.max(Date.now(), (jobs(operator)[0]?.at || 0) + 1);
     const stamp = previous ? reprintStamp(timeZone, at) : null;
     const rendered = await job.webContents.executeJavaScript(
-      "window.renderReceipt('" + data.toString('base64') + "'," + JSON.stringify(stamp) + ',' + save + ')',
-    );
+      "window.renderReceipt('" + data.toString('base64') + "'," + JSON.stringify(stamp) + ',' + save + ',' + JSON.stringify(rule) + ')',
+    ).catch((error) => {
+      if (a4 && /Receipt too long|Unsupported receipt dimensions|Invalid print page count/.test(error.message))
+        throw Error('Report exceeds the desktop print limit. Use Save full PDF and print from your PDF viewer.');
+      throw error;
+    });
     const verifyOperator = () => {
       if (job.isDestroyed() || access.operator() !== operator)
         throw Error('Sign in before printing.');
@@ -238,7 +244,7 @@ async function print(bytes, ref, outlet, operator, eventId, timeZone) {
       record('saved PDF');
       return 'PDF saved at receipt size.';
     }
-    const options = receiptOptions(printer, xp80, rendered);
+    const options = receiptOptions(printer, xp80, rendered, a4);
     record('check output');
     await submitJob(job.webContents, options);
     record('submitted');

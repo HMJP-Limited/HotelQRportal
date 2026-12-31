@@ -1,3 +1,8 @@
+import { BusinessApprovalsController } from '../auth/business-approvals.controller.js';
+import { PaymentModule } from '../payment/payment.module.js';
+import { ReceptionWorkspaceController } from './reception-workspace.js';
+import { BookingPricingController } from './booking-pricing.js';
+import { BookingInventoryController } from './booking-inventory.js';
 import { StaffPromotionsController } from '../promotion/staff.controller.js';
 import { PromotionAdminController } from '../promotion/admin.controller.js';
 import { SupplierReplyController } from '../catalog/supplier25.js';
@@ -7,6 +12,7 @@ import { PrintManagementController } from './print-management.js';
 import { HotelInformationController } from './hotel-information.js';
 import { GuestInformationController } from '../guest-cards/controller.js';
 import { StaffDirectoryOptionsController } from './staff-directory-options.controller.js';
+import { StocktakingController } from '../catalog/stocktaking.js';
 import { StoreController } from '../catalog/store.controller.js';
 import { Module } from '@nestjs/common';
 import { AdminController } from './admin.controller.js';
@@ -33,8 +39,11 @@ import { ProductWorkspaceController } from '../catalog/product-workspace.control
 import { ProductWorkspaceService } from '../catalog/product-workspace.service.js';
 
 @Module({
-  imports: [AuthModule, AuditModule],
+  imports: [AuthModule, AuditModule, PaymentModule],
   controllers: [
+    BookingInventoryController,
+    ReceptionWorkspaceController,
+    BookingPricingController,
     PromotionAdminController,
     StaffPromotionsController,
     BarcodeController,
@@ -43,6 +52,8 @@ import { ProductWorkspaceService } from '../catalog/product-workspace.service.js
     StaffDirectoryOptionsController,
     AdminController,
     CatalogController,
+    StocktakingController,
+    BusinessApprovalsController,
     StoreController,
     ProductImageController,
     BrandController,

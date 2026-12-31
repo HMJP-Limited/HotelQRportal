@@ -513,23 +513,47 @@ export class AdminLocationService {
     return this.prisma.room.create({ data });
   }
 
-  async updateRoom(id: string, data: UpdateRoom) {
-    const room = await this.prisma.room.findUnique({ where: { id } });
-    if (!room) throw new NotFoundException('Room not found');
-    return this.prisma.room.update({ where: { id }, data });
+  private changeRoom(id: string, data?: UpdateRoom) {
+    return this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<unknown[]>`select id from rooms where id=${id} for update`;
+      if (!locked.length) throw new NotFoundException('Room not found');
+      if (data) {
+        const current = await tx.room.findUniqueOrThrow({ where: { id } });
+        const unchanged = (['number', 'floor', 'wing', 'section'] as const).every(
+          (k) => data[k] === undefined || data[k] === (current[k] ?? ''),
+        );
+        if (unchanged)
+          return tx.room.update({
+            where: { id },
+            data: { directions: data.directions, mapUrl: data.mapUrl },
+          });
+      }
+      const blocked = await tx.$queryRaw<
+        unknown[]
+      >`select 1 where exists(select from booking_inventory where room=${id})
+        or exists(select from room_stays where "roomId"=${id} and "checkedOutAt" is null)
+        or exists(select from hotel_bookings where room=${id} and (state='Confirmed' or (state='Held' and expires>now())))`;
+      if (blocked.length)
+        throw new ConflictException(
+          'Review bookings and manage registered rooms in Booking & Room Management.',
+        );
+      if (data) return tx.room.update({ where: { id }, data });
+      if (await tx.guestSession.count({ where: { roomId: id } }))
+        throw new ConflictException({
+          error: {
+            code: 'ROOM_IN_USE',
+            message: 'Room has guest-session history and cannot be deleted',
+          },
+        });
+      return tx.room.delete({ where: { id } });
+    });
   }
 
+  async updateRoom(id: string, data: UpdateRoom) {
+    return this.changeRoom(id, data);
+  }
   async removeRoom(id: string) {
-    const sessions = await this.prisma.guestSession.count({ where: { roomId: id } });
-    if (sessions > 0) {
-      throw new ConflictException({
-        error: {
-          code: 'ROOM_IN_USE',
-          message: 'Room has guest-session history and cannot be deleted',
-        },
-      });
-    }
-    return this.prisma.room.delete({ where: { id } });
+    return this.changeRoom(id);
   }
 
   listTables(outletId: string) {
@@ -1303,8 +1327,8 @@ export class AdminUserService {
     if (!visiblePropertyIds.includes(data.propertyId)) {
       throw new ForbiddenException('The role property is outside your administration scope');
     }
-    if (data.role === 'group_admin' && !this.isGroupAdmin(actor)) {
-      throw new ForbiddenException('Only a group administrator can grant group administration');
+    if (['ceo', 'hotel_manager', 'group_admin'].includes(data.role) && !this.isGroupAdmin(actor)) {
+      throw new ForbiddenException('Only a Super Admin can grant this role');
     }
     const [user, property, outlet] = await Promise.all([
       this.prisma.user.findUnique({ where: { id: userId } }),
@@ -1403,7 +1427,7 @@ export class AdminUserService {
     },
     actor: StaffUserData,
   ) {
-    if (!this.isGroupAdmin(actor)) throw new ForbiddenException('Hotel owner access required');
+    if (!this.isGroupAdmin(actor)) throw new ForbiddenException('Super Admin access required');
     await this.assertCanAdministerUser(actor, userId);
     const { propertyId, role, outletId, expected } = data;
     if (!(await this.visiblePropertyIds(actor)).includes(propertyId))
@@ -1529,7 +1553,9 @@ export class AdminUserService {
     }
     if (
       !this.isGroupAdmin(actor) &&
-      target.roleAssignments.some((assignment) => assignment.role === 'group_admin')
+      target.roleAssignments.some((assignment) =>
+        ['group_admin', 'ceo', 'hotel_manager'].includes(assignment.role),
+      )
     ) {
       throw new ForbiddenException('Only a group administrator can administer this user');
     }

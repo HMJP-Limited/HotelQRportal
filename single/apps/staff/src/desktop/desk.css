@@ -932,3 +932,17 @@ html[data-pos] .pos-practice select {
 .pos-promotion summary { cursor: pointer; min-height: 26px; }
 .pos-promotion label { display: grid; gap: 4px; }
 .pos-promotion input { max-width: 100%; min-height: 38px; }
+
+/* Keep the full SKU label readable even at compact till sizes. */
+.pos-desk .pos-products .pos-product :is(.pos-name,strong) {
+  display:block; white-space:normal; text-overflow:clip; overflow:visible;
+  overflow-wrap:anywhere; -webkit-line-clamp:unset; line-height:1.16;
+}
+.pos-desk .pos-products article .pos-count {
+  left:6px; right:auto; top:6px; bottom:auto; height:22px; min-width:24px;
+  width:auto; padding:0 6px; font-size:12px; pointer-events:none;
+}
+.pos-desk .pos-products article .pos-count[data-empty=true] {background:#922c23;color:white}
+.pos-desk[data-text=true] .pos-products article .pos-count {top:4px;bottom:auto;left:4px;right:auto}
+.pos-desk[data-text=true] .pos-products article .pos-product {padding-top:30px}
+.pos-desk[data-text=true] .pos-products article .pos-product .pos-name {padding-right:0;display:block;-webkit-line-clamp:unset}

@@ -85,7 +85,12 @@ def save(state):
 
 
 def public(state):
-    return {**state,'database':database.status(),'providers':{name:{k:v for k,v in entry.items() if k!='secret'}
+    db=database.status()
+    latest=db.get('latest')
+    marker=None
+    if latest and state.get('replica'):
+        marker=Path('/var/lib/hotelqr-replica')/(state['replica']+'-'+latest['sha256']+'.verified')
+    return {**state,'mirrorVerified':bool(marker and marker.is_file() and marker.stat().st_mtime>time.time()-604800),'database':db,'providers':{name:{k:v for k,v in entry.items() if k!='secret'}
                                    for name,entry in state['providers'].items()}}
 
 
@@ -311,6 +316,13 @@ def dispatch(actor,command):
             except ValueError as err:
                 raise Invalid(str(err)) from err
             return public(state)
+        if action=='database_replica':
+            enabled=command.get('enabled')
+            require(type(enabled) is bool)
+            require(not enabled or state['providers'].get('hetzner-object',{}).get('tested'),'Test Object Storage first.')
+            state['replica']=secrets.token_hex(8) if enabled else ''
+            record(state,dict(action=action,actor=actor,provider='hetzner-object',started=now().isoformat()),True,'Database replication enabled' if enabled else 'Database replication paused')
+            return public(state)
         name=command.get('provider',state['active'])
         require(isinstance(name,str) and (name in TYPES or name=='local'))
         require(action in ('save','remove','test','activate','run','schedule') or (action=='scheduled' and actor=='scheduler'))
@@ -327,6 +339,7 @@ def dispatch(actor,command):
             state.update(schedule=sc,next=upcoming(sc,now()))
             record(state,job,True,('Schedule saved · '+sc['frequency']+' '+sc['time']) if sc['enabled'] else 'Schedule paused.')
         elif action in ('save','remove'):
+            require(name!='hetzner-object' or not state.get('replica'),'Pause replication before changing Object Storage.')
             require(name!=state['active'] and name!='local','Switch to another destination before editing.')
             if action=='remove':
                 require(entry)

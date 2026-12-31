@@ -45,6 +45,7 @@ export async function finishBalanced(
               operator: s.userId,
               scope: 'mine_all',
               timed: true,
+              shiftReport: true,
               completionIds: ids,
             });
             if (live.totals.outstanding !== 0) {
@@ -151,6 +152,9 @@ export async function finishBalanced(
                   method,
                   dailyNumber,
                   destination,
+                  split,
+                  splitSource,
+                  splitSourceId,
                 }) => ({
                   number,
                   at,
@@ -161,6 +165,9 @@ export async function finishBalanced(
                   method,
                   dailyNumber,
                   destination,
+                  split,
+                  splitSource,
+                  splitSourceId,
                 }),
               ),
               receipts: live.receipts.map(({ number, at, method, amount }) => ({

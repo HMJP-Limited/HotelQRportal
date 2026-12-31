@@ -50,6 +50,7 @@ const signature = crypto.sign('sha256', bytes, {
   passphrase: fs.readFileSync(path.join(key, 'manifest.pw'), 'utf8').trim(),
 });
 assert(crypto.verify('sha256', bytes, fs.readFileSync(path.join(key, 'manifest.pub')), signature));
+fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
 fs.copyFileSync(file, path.join(dest, sha256 + '.tmp'));
 fs.chmodSync(path.join(dest, sha256 + '.tmp'), 0o644);
 fs.renameSync(path.join(dest, sha256 + '.tmp'), path.join(dest, sha256 + '.exe'));

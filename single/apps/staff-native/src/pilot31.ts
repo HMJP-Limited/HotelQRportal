@@ -1,3 +1,4 @@
+import { nativeOrderTimes } from './order-times';
 export const paymentNames: Record<string, string> = {
   manual_pos: 'POS terminal',
   manual_transfer: 'Bank transfer',
@@ -90,6 +91,9 @@ export type SplitTicket = {
   issue?: string;
   delta?: string[];
   placedAt: string;
+  paidAt?: string | null;
+  clockState?: string;
+  postedAt?: string | null;
   lines: { qty: number; name: string; options: string[]; notes: string; allergens: string[] }[];
 };
 export function prepRows(t: SplitTicket, copy: boolean, zone = 'Africa/Lagos') {
@@ -102,7 +106,7 @@ export function prepRows(t: SplitTicket, copy: boolean, zone = 'Africa/Lagos') {
     t.location,
     t.number,
     ...(t.dailyNumber ? ['Record ID: ' + t.dailyNumber] : []),
-    new Date(t.placedAt).toLocaleString('en-GB', { timeZone: zone }),
+    nativeOrderTimes(t, zone),
     ...(t.delta?.length
       ? ['CHANGES', ...t.delta, ...(t.lines.length ? ['CURRENT TOTAL ITEMS'] : [])]
       : []),

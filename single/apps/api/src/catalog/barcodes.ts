@@ -1,4 +1,5 @@
-import { command, dutyRead, dutyWrite } from './duty-stock.js';
+import { stockAlerts } from './stock-alerts.js';
+import { stockOverview, command, dutyRead, dutyWrite } from './duty-stock.js';
 import { context as hotelScope } from '../foundation/model.js';
 import { overview as financeOverview } from '../foundation/finance.js';
 import {
@@ -419,6 +420,18 @@ export class BarcodeController {
               ['group_admin', 'property_admin', 'manager', 'accountant'].includes(r.role),
           ),
       }));
+  }
+
+  @Get(':property/stock-alerts')
+  @Header('Cache-Control', 'private, no-store')
+  alerts(@Param('property', ParseUUIDPipe) p: string, @CurrentUser() actor: StaffUserData) {
+    return stockAlerts(this.db, p, actor);
+  }
+
+  @Get(':property/stock-overview')
+  @Header('Cache-Control', 'private, no-store')
+  overview(@Param('property', ParseUUIDPipe) p: string, @CurrentUser() actor: StaffUserData) {
+    return stockOverview(this.db, p, actor);
   }
 
   @Get(':property/duty-stock')

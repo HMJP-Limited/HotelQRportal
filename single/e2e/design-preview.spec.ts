@@ -1,7 +1,7 @@
 import { signInOwner } from './support/owner-auth.js';
 import { test, expect as baseExpect } from '@playwright/test';
 import { PrismaClient } from '@prisma/client';
-import { signInStaff } from './support/staff-auth.js';
+import { approveFixtureAction, signInStaff } from './support/staff-auth.js';
 
 const expect = baseExpect.configure({ timeout: 20_000 });
 const designs = [
@@ -39,6 +39,7 @@ test('live design gallery preserves hotel settings through ten complete ordering
     const apply = editor.getByRole('button', { name: 'Apply guest design', exact: true });
     if (await apply.isEnabled()) {
       await apply.click();
+      await approveFixtureAction(page);
       await expect(editor.getByRole('status')).toContainText('Guest design saved');
     }
     await page.reload();
@@ -47,6 +48,7 @@ test('live design gallery preserves hotel settings through ten complete ordering
   await editor.locator('input[value="garden"]').check();
   await editor.getByLabel('Welcome heading', { exact: true }).fill('Welcome to the test kitchen');
   await editor.getByRole('button', { name: 'Apply guest design', exact: true }).click();
+  await approveFixtureAction(page);
   await expect(editor.getByRole('status')).toContainText('Guest design saved');
   await page.reload();
   await expect(editor.locator('input[value="garden"]')).toBeChecked();
@@ -68,6 +70,7 @@ test('live design gallery preserves hotel settings through ten complete ordering
   } else {
     await imageField.fill(photoUrl);
     await dialog.getByRole('button', { name: 'Save photo' }).click();
+    await approveFixtureAction(page);
   }
   await expect(dialog).toBeHidden();
   const saved = await prisma.menuItem.findUniqueOrThrow({ where: { id: item.id } });

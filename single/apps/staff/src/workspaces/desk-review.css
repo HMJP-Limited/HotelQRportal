@@ -1,0 +1,469 @@
+.rf,
+.tdx.desk {
+  --ws-action: var(--staff-brand, #304fc2);
+  --ws-line: var(--staff-line, #dae2ed);
+  --ws-paper: var(--staff-paper, white);
+  --ws-soft: var(--staff-bg, #f4f7fc);
+  --ws-muted: var(--staff-muted, #536683);
+  --ws-tint: color-mix(in srgb, var(--ws-action) 10%, var(--ws-paper));
+}
+.rf .rk[data-view],
+.tdx .desk-page[data-view] {
+  min-width: 0;
+}
+.tdx .desk-page[data-view] h1,
+.rf .rk[data-view] > h1 {
+  font-size: clamp(24px, 2.4cqw, 32px);
+  letter-spacing: -0.035em;
+}
+.tdx .desk-page[data-view] .desk-records {
+  padding: clamp(12px, 1.6cqw, 24px);
+  min-width: 0;
+}
+.tdx .desk-records h3,
+.ws-access h2 {
+  font-size: 16px;
+  margin: 20px 0 10px;
+}
+.tdx .desk-records .finder[type='search'] {
+  background: var(--ws-soft);
+  border-radius: 20px;
+  margin-bottom: 10px;
+}
+.ws-scroll,
+.mailbox,
+.rf .rk:is([data-view='transactions'], [data-view='access']) .rk-tools,
+.rf .rpt-library .rpt-controls {
+  min-width: 0;
+  max-width: 100%;
+  background: var(--ws-paper);
+  border: 1px solid var(--ws-line);
+  border-radius: 14px;
+  box-shadow: 0 2px 4px #182f5a06;
+}
+.ws-scroll {
+  overflow: auto;
+}
+.ws-scroll .ws-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 620px;
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: normal;
+}
+.ws-scroll .ws-table tr {
+  cursor: default;
+}
+.ws-scroll .ws-table :is(th, td) {
+  text-align: left;
+  padding: 13px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--ws-line);
+  vertical-align: middle;
+}
+.ws-scroll .ws-table th {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.045em;
+  color: var(--ws-muted);
+  background: var(--ws-soft);
+  white-space: nowrap;
+}
+.ws-scroll .ws-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ws-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.ws-table tbody tr:hover,
+.ws-table .ws-detail {
+  background: var(--ws-soft);
+}
+.ws-scroll .ws-table .ws-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: none;
+  border: 0;
+  padding: 4px 0;
+  color: var(--ws-action);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+}
+.ws-link:hover {
+  text-decoration: underline;
+}
+.ws-link[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.ws-detail p {
+  margin: 6px 0;
+}
+.ws-share {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.ws-share progress {
+  width: clamp(58px, 10cqw, 160px);
+  height: 10px;
+  accent-color: var(--ws-action);
+}
+.ws-tag,
+.ws-access h2 small {
+  font-size: 12px;
+  font-weight: 650;
+  display: inline-block;
+  background: var(--ws-tint);
+  color: var(--ws-action);
+  padding: 3px 9px;
+  border-radius: 20px;
+  white-space: nowrap;
+}
+.ws-tag.good {
+  background: #dcf7ec;
+  color: #106249;
+}
+.ws-tag.watch {
+  background: #fff1d8;
+  color: #884507;
+}
+.ws-metrics,
+.ws-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+.ws-metrics > div,
+.rf .rpt-library .rpt-metrics > section {
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: var(--ws-paper);
+  border: 1px solid var(--ws-line);
+}
+.ws-metrics > div:first-child {
+  background: var(--ws-tint);
+  border-color: transparent;
+  color: var(--ws-action);
+}
+.ws-metrics dt {
+  color: var(--ws-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.ws-metrics dd {
+  margin: 5px 0 0;
+  font-weight: 750;
+  font-size: clamp(19px, 1.8cqw, 25px);
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+.tdx .desk-records .ws-shortcuts .row {
+  border: 1px solid var(--ws-line);
+  border-radius: 11px;
+  padding: 12px;
+}
+.tdx .desk-records .ws-shortcuts .row:hover {
+  border-color: var(--ws-action);
+  background: var(--ws-tint);
+}
+.rf .rk:is([data-view='transactions'], [data-view='access']) .rk-tools,
+.rf .rpt-library .rpt-controls {
+  padding: 16px;
+}
+.rf .rk[data-view='access'] .rk-tools {
+  align-items: center;
+  text-transform: capitalize;
+}
+.ws-empty,
+.rf .shift-history .shift-list > p:only-of-type,
+.rf .rpt-library .rpt-library-empty {
+  padding: 38px 16px;
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  color: var(--ws-muted);
+  background: var(--ws-paper);
+}
+.rf .shift-history .shift-list,
+.rf .rpt-library .rpt-library-empty {
+  border-radius: 14px;
+  border: 1px solid var(--ws-line);
+  overflow: auto;
+}
+.rf .shift-history .shift-list > p:only-of-type {
+  margin: 0;
+  font-weight: 600;
+}
+.rf .rk[data-view='library'] .rpt-page {
+  padding: 0;
+}
+.rf .rpt-library .rpt-frequencies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rf .rpt-library .rpt-frequencies button {
+  border-radius: 24px;
+  padding: 9px 16px;
+  background: var(--ws-paper);
+}
+.rf .rpt-library .rpt-frequencies button[aria-pressed='true'] {
+  background: var(--ws-action);
+  color: white;
+  border-color: transparent;
+}
+.rf .rpt-library .rpt-results-heading {
+  margin: 12px 0;
+}
+.rf .rpt-library .rpt-library-empty svg {
+  color: var(--ws-action);
+}
+.mailbox {
+  overflow: hidden;
+}
+.mail-controls,
+.mail-bar,
+.mail-row,
+.mail-controls label,
+.mailbox button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mail-controls,
+.mail-bar {
+  flex-wrap: wrap;
+  padding: 14px 18px;
+}
+.mail-controls label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.mail-controls select,
+.mail-search {
+  border-radius: 9px;
+  background: var(--ws-paper);
+  border: 1px solid var(--ws-line);
+  padding: 0 12px;
+  color: inherit;
+  height: 42px;
+  max-width: 100%;
+  font: inherit;
+  font-size: 14px;
+}
+.mail-controls .mail-search {
+  flex: 1 1 270px;
+  background: var(--ws-soft);
+  border-radius: 30px;
+  border-color: transparent;
+  padding: 0 18px;
+}
+.mail-search:focus-within {
+  outline: 2px solid var(--ws-action);
+}
+.mailbox .mail-search input {
+  min-width: 0;
+  flex: 1;
+  font: inherit;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  outline: none;
+}
+.mail-bar {
+  padding-block: 8px;
+  gap: 6px;
+  color: var(--ws-muted);
+  font-size: 13px;
+}
+.mailbox input[type='checkbox'] {
+  accent-color: var(--ws-action);
+  width: 16px;
+  height: 16px;
+  flex: none;
+  cursor: pointer;
+  margin: 0 8px 0 0;
+}
+.mailbox button {
+  background: none;
+  color: inherit;
+  border: none;
+  cursor: pointer;
+  font: inherit;
+}
+.mail-bar button,
+.mail-thread article button {
+  padding: 9px 12px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.mail-bar button:hover,
+.mail-bar button[aria-pressed='true'],
+.mail-thread article button {
+  background: var(--ws-tint);
+  color: var(--ws-action);
+}
+.mail-bar button:last-child {
+  background: var(--ws-action);
+  color: white;
+  margin-left: auto;
+}
+.mail-bar button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.mail-bar span {
+  margin-left: 10px;
+}
+.mail-row {
+  padding: 0 18px;
+  gap: 6px;
+  border-top: 1px solid var(--ws-line);
+  background: var(--ws-soft);
+}
+.unread > .mail-row {
+  background: var(--ws-paper);
+  font-weight: 650;
+}
+.mail-thread.picked > .mail-row,
+.mail-row:hover {
+  background: var(--ws-tint);
+}
+.mailbox .mail-subject {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(105px, 18%) minmax(0, 1fr) auto 18px;
+  min-width: 0;
+  padding: 15px 0;
+  gap: 12px;
+  text-align: left;
+  font-size: 14px;
+}
+.mail-subject :is(strong, span) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mail-subject strong {
+  font-weight: inherit;
+}
+.mail-subject em {
+  font-weight: 400;
+  color: var(--ws-muted);
+  font-style: normal;
+}
+.mail-subject time {
+  font-size: 12px;
+}
+.mail-subject[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.mail-thread article {
+  border-top: 1px solid var(--ws-line);
+  padding: 18px 4%;
+  overflow-wrap: anywhere;
+}
+.mail-thread article small {
+  color: var(--ws-muted);
+}
+.mail-thread article h3 {
+  margin: 6px 0;
+  font-size: 16px;
+}
+.mail-thread article button {
+  display: inline-flex;
+  margin: 6px 8px 0 0;
+}
+@container staff-workspace (max-width:760px) {
+  .mailbox .mail-subject {
+    grid-template-columns: minmax(0, 1fr) auto 16px;
+    gap: 6px;
+  }
+  .mail-subject span {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .mail-row,
+  .mail-controls,
+  .mail-bar {
+    padding-inline: 10px;
+  }
+  .mail-controls .mail-search {
+    flex-basis: 100%;
+  }
+  .mail-bar button {
+    padding: 8px;
+  }
+  .ws-metrics {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .ws-metrics > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px;
+    gap: 10px;
+  }
+  .ws-metrics dd {
+    margin: 0;
+  }
+}
+.rf .shift-empty {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  font-weight: 400;
+}
+.rf .shift-empty strong {
+  font-size: 17px;
+  color: var(--staff-ink);
+}
+.rf .shift-empty svg {
+  color: var(--ws-action);
+}
+.rf .shift-history .shift-list footer {
+  border-top: 1px solid var(--ws-line);
+  background: var(--ws-soft);
+}
+.rf .workbar-tools label,
+.mail-controls label {
+  white-space: nowrap;
+}
+.rf .mailbox {
+  margin-top: 14px;
+}
+.mail-controls label:not(.mail-search) select {
+  width: auto;
+  min-width: 0;
+}
+.ws-share progress {
+  appearance: none;
+  border: none;
+  overflow: hidden;
+  background: var(--ws-tint);
+  border-radius: 10px;
+  height: 7px;
+}
+.ws-share progress::-webkit-progress-bar {
+  background: var(--ws-tint);
+}
+.ws-share progress::-webkit-progress-value {
+  background: var(--ws-action);
+  border-radius: 10px;
+}
+.ws-share progress::-moz-progress-bar {
+  background: var(--ws-action);
+  border-radius: 10px;
+}

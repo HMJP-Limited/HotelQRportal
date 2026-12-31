@@ -724,7 +724,7 @@ export function SystemOverviewPanel({
         </Card>
       </div>
       <p className="sys-report-note">
-        Scope: every property and outlet available to your hotel owner account. Financial and order
+        Scope: every property and outlet available to your Super Admin account. Financial and order
         totals use the selected rolling period; service, access, stock and queue counts show the
         current snapshot. Test orders are excluded from orders, payments, printing, invoice and
         room-charge totals. Guest sessions represent browsing activity, not occupancy.

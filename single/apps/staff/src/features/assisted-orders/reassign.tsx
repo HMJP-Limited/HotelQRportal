@@ -2,7 +2,7 @@ import { ReasonField } from '@hotelqr/report-ui';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, UserRoundCheck, X } from 'lucide-react';
+import { ArrowRight, CalendarClock, UserRoundCheck, X } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { currentUser } from '../../lib/auth.js';
 import './reassign.css';
@@ -45,6 +45,63 @@ function allowed({ propertyId, order }: Props) {
     )
   );
 }
+type Shift = { id: string; userId: string; startsAt: string; endsAt: string; updatedAt: string };
+type Options = {
+  staff: Staff[];
+  timeZone?: string;
+  shifts?: Shift[];
+  previous?: { id: string; starts: string | null; ends: string | null }[];
+};
+function ShiftMove({
+  propertyId,
+  orders,
+  onSuccess,
+  disabled,
+  bulk,
+}: Pick<Props, 'propertyId' | 'onSuccess' | 'disabled'> & { orders: Row[]; bulk?: boolean }) {
+  const [batch, set] = useState<Row[]>([]);
+  const user = currentUser();
+  const owner = user?.roles.some(
+    (r) => r.role === 'group_admin' && !r.outletId && r.propertyId === propertyId,
+  );
+  const eligible = orders.filter(
+    ({ order: o }) =>
+      o.assignmentVersion != null &&
+      o.outletId &&
+      (owner ||
+        user?.grants?.some(
+          (g) =>
+            g.propertyId === propertyId &&
+            (!g.outletId || g.outletId === o.outletId) &&
+            g.tasks.includes('orders.move_shift'),
+        )),
+  );
+  if (!eligible.length && !batch.length) return null;
+  return (
+    <>
+      <button
+        type="button"
+        className={bulk ? 'ops-button bulk-order-action bulk-order-staff' : 'ops-button'}
+        disabled={disabled}
+        onClick={() => set(eligible)}
+      >
+        <CalendarClock size={16} aria-hidden /> Move to Shift
+      </button>
+      {batch.length > 0 &&
+        createPortal(
+          <Transfer
+            propertyId={propertyId}
+            rows={batch}
+            shiftMode
+            bulk={bulk}
+            onSuccess={onSuccess}
+            close={() => set([])}
+          />,
+          document.body,
+        )}
+    </>
+  );
+}
 export function BulkMove({
   propertyId,
   orders,
@@ -54,9 +111,19 @@ export function BulkMove({
 }: Omit<Props, 'order' | 'amount' | 'location'> & { orders: Row[] }) {
   const [batch, set] = useState<Row[]>([]);
   const eligible = orders.filter((row) => allowed({ propertyId, mine, ...row }));
-  if (!eligible.length && !batch.length) return null;
+  const shiftAction = (
+    <ShiftMove
+      propertyId={propertyId}
+      orders={orders}
+      onSuccess={onSuccess}
+      disabled={disabled}
+      bulk
+    />
+  );
+  if (!eligible.length && !batch.length) return shiftAction;
   return (
     <>
+      {shiftAction}
       <button
         type="button"
         className="ops-button bulk-order-action bulk-order-staff"
@@ -84,7 +151,8 @@ export function AssignmentRow(props: Props) {
   const { order } = props;
   const [open, setOpen] = useState(false);
   const canMove = allowed(props);
-  if (!canMove && !order.staffName) return null;
+  const shiftAction = <ShiftMove {...props} orders={[props]} />;
+  if (!canMove && !order.staffName) return shiftAction;
   return (
     <div className="order-credit">
       <span
@@ -109,6 +177,7 @@ export function AssignmentRow(props: Props) {
           <UserRoundCheck size={16} aria-hidden /> {!props.compact && 'Reassign'}
         </button>
       )}
+      {shiftAction}
       {open &&
         canMove &&
         createPortal(
@@ -127,12 +196,14 @@ export function AssignmentRow(props: Props) {
 function Transfer({
   propertyId,
   rows,
+  shiftMode,
   bulk,
   onSuccess,
   close,
 }: {
   propertyId: string;
   rows: Row[];
+  shiftMode?: boolean;
   bulk?: boolean;
   onSuccess?: Props['onSuccess'];
   close: () => void;
@@ -158,6 +229,7 @@ function Transfer({
   const ref = useRef<HTMLDialogElement>(null);
   const client = useQueryClient();
   const [selected, select] = useState('');
+  const [shiftId, chooseShift] = useState('');
   const [reason, write] = useState('');
   const [saving, save] = useState(false);
   const [error, tell] = useState('');
@@ -165,13 +237,35 @@ function Transfer({
   const path = '/api/v1/staff/assisted-orders/assignment/' + propertyId;
   const options = useQuery({
     enabled: !picking && orders.length > 0,
-    queryKey: ['order-recipients', currentUser()?.id, propertyId, orders],
+    queryKey: ['order-recipients', currentUser()?.id, propertyId, orders, shiftMode],
     queryFn: ({ signal }) =>
-      api<{ staff: Staff[] }>(path, { method: 'POST', body: JSON.stringify({ orders }), signal }),
+      api<Options>(path, {
+        method: 'POST',
+        body: JSON.stringify({ orders, moveShift: shiftMode }),
+        signal,
+      }),
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     gcTime: 0,
     retry: false,
   });
   const recipient = options.data?.staff.find((s) => s.id === selected);
+  const shifts = options.data?.shifts?.filter((s) => s.userId === selected) ?? [];
+  const dest = shifts.find((s) => s.id === shiftId);
+  const range = (a: string, b: string) =>
+    [a, b]
+      .map((v) =>
+        new Date(v).toLocaleString('en-GB', {
+          timeZone: options.data?.timeZone,
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        }),
+      )
+      .join(' – ');
+  function previous(id: string) {
+    const row = options.data?.previous?.find((r) => r.id === id);
+    return row?.starts && row.ends ? range(row.starts, row.ends) : 'No matching shift';
+  }
   const stale = options.isError || !!error;
   useEffect(() => {
     const d = ref.current!;
@@ -179,6 +273,8 @@ function Transfer({
     return () => d.close();
   }, []);
   async function refresh() {
+    if (shiftMode)
+      return client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'order-recipients' });
     await client.invalidateQueries({
       predicate: ({ queryKey: [key] }) =>
         [
@@ -191,7 +287,15 @@ function Transfer({
     });
   }
   async function submit() {
-    if (saving || !recipient || stale || options.isError || reason.trim().length < 3) return;
+    if (
+      (shiftMode && !dest) ||
+      saving ||
+      !recipient ||
+      stale ||
+      options.isError ||
+      reason.trim().length < 3
+    )
+      return;
     if (!review) {
       confirm(true);
       return;
@@ -200,13 +304,21 @@ function Transfer({
     try {
       const result = await api<{ count: number; staffName: string; unchanged?: number }>(path, {
         method: 'POST',
-        body: JSON.stringify({ orders, change: { staffId: selected, reason: reason.trim() } }),
+        body: JSON.stringify({
+          orders,
+          moveShift: shiftMode,
+          change: {
+            staffId: selected,
+            reason: reason.trim(),
+            ...(shiftMode && { shiftId, updatedAt: dest?.updatedAt }),
+          },
+        }),
       });
       onSuccess?.(
         (chosen.length === 1
           ? 'Order ' + chosen[0]!.order.number
           : result.count + (result.count === 1 ? ' order' : ' orders')) +
-          ' reassigned to ' +
+          (shiftMode ? ' moved to shift for ' : ' reassigned to ') +
           result.staffName +
           (result.unchanged ? ' · ' + result.unchanged + ' already assigned' : '') +
           '.',
@@ -230,7 +342,15 @@ function Transfer({
     >
       <header>
         <h2 id="reassign-title">
-          {review ? 'Confirm reassignment' : bulk ? 'Reassign staff' : 'Reassign order'}
+          {shiftMode
+            ? review
+              ? 'Confirm shift move'
+              : 'Move to Shift'
+            : review
+              ? 'Confirm reassignment'
+              : bulk
+                ? 'Reassign staff'
+                : 'Reassign order'}
         </h2>
         <button
           type="button"
@@ -300,15 +420,23 @@ function Transfer({
                 <div key={o.id}>
                   #{o.number}
                   {chosen.length > 1 ? ' · ' + location + ' · ' + o.staffName : ''}
+                  {shiftMode && options.data && <small> · {previous(o.id)}</small>}
                 </div>
               ))}
             </div>
           </div>
-          <p>
-            Orders will appear in the recipient’s My Orders and sales totals. Original entries and
-            payments stay unchanged.{' '}
-            {chosen.length > 1 && 'Orders already assigned to that person will be skipped.'}
-          </p>
+          {shiftMode ? (
+            <p>
+              Sales and tracked stock follow the selected shift. Order times, receipts and payment
+              collectors stay unchanged.
+            </p>
+          ) : (
+            <p>
+              Orders will appear in the recipient’s My Orders and sales totals. Original entries and
+              payments stay unchanged.{' '}
+              {chosen.length > 1 && 'Orders already assigned to that person will be skipped.'}
+            </p>
+          )}
           {review ? (
             <>
               <div className="reassign-confirm">
@@ -318,6 +446,11 @@ function Transfer({
                   {recipient?.name} {recipient?.employeeNumber}
                 </b>
               </div>
+              {shiftMode && dest && (
+                <p>
+                  <strong>{range(dest.startsAt, dest.endsAt)}</strong> · {options.data?.timeZone}
+                </p>
+              )}
               <p>{reason}</p>
             </>
           ) : (
@@ -326,7 +459,10 @@ function Transfer({
                 Assign to
                 <select
                   value={selected}
-                  onChange={(e) => select(e.target.value)}
+                  onChange={(e) => {
+                    select(e.target.value);
+                    chooseShift('');
+                  }}
                   disabled={!options.data?.staff.length || !!stale}
                 >
                   <option value="">
@@ -334,7 +470,9 @@ function Transfer({
                       ? 'Loading staff…'
                       : options.data?.staff.length
                         ? 'Choose a staff member'
-                        : 'No other staff cover all selected orders'}
+                        : shiftMode
+                          ? 'No eligible shifts for this selection'
+                          : 'No other staff cover all selected orders'}
                   </option>
                   {options.data?.staff.map((s) => (
                     <option key={s.id} value={s.id}>
@@ -344,16 +482,47 @@ function Transfer({
                   ))}
                 </select>
               </label>
-              <label>
-                Reason
-                <ReasonField
-                  category="order"
-                  placeholder="For example, entered on behalf of a waiter"
-                  value={reason}
-                  onValueChange={(reasonText) => write(reasonText)}
-                  maxLength={240}
-                />
-              </label>
+              {shiftMode && (
+                <>
+                  <label>
+                    Destination shift · {options.data?.timeZone}
+                    <select
+                      disabled={!selected || stale}
+                      value={shiftId}
+                      onChange={(e) => chooseShift(e.target.value)}
+                    >
+                      <option value="">Choose a shift</option>
+                      {shifts.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {range(s.startsAt, s.endsAt)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Reason for correction
+                    <textarea
+                      rows={2}
+                      maxLength={240}
+                      value={reason}
+                      onChange={(e) => write(e.target.value)}
+                      placeholder="Explain why the original shift was incorrect"
+                    />
+                  </label>
+                </>
+              )}
+              {!shiftMode && (
+                <label>
+                  Reason
+                  <ReasonField
+                    category="reassignment"
+                    placeholder="For example, entered on behalf of a waiter"
+                    value={reason}
+                    onValueChange={(reasonText) => write(reasonText)}
+                    maxLength={240}
+                  />
+                </label>
+              )}
             </>
           )}
           {(error || options.error || stale) && (
@@ -386,10 +555,26 @@ function Transfer({
               <button
                 type="button"
                 className="ops-button"
-                disabled={!recipient || options.isError || saving || reason.trim().length < 3}
+                disabled={
+                  (shiftMode && !dest) ||
+                  !recipient ||
+                  options.isError ||
+                  saving ||
+                  reason.trim().length < 3
+                }
                 onClick={() => void submit()}
               >
-                {saving ? 'Reassigning…' : review ? 'Confirm reassignment' : 'Review transfer'}
+                {shiftMode
+                  ? saving
+                    ? 'Moving…'
+                    : review
+                      ? 'Confirm shift move'
+                      : 'Review move'
+                  : saving
+                    ? 'Reassigning…'
+                    : review
+                      ? 'Confirm reassignment'
+                      : 'Review transfer'}
               </button>
             )}
           </footer>

@@ -110,6 +110,7 @@ export class NotificationLedgerService {
     variants: string[],
     status: string,
     addressHash?: string,
+    smtpDetail?: string,
   ) {
     const row = await this.db.notificationDelivery.findFirst({
       where: {
@@ -138,7 +139,10 @@ export class NotificationLedgerService {
           where: { id: row.id, propertyId, status: { in: states } },
           data: {
             status,
-            lastError: status === 'delivered' ? null : 'The email provider reported ' + status,
+            lastError:
+              status === 'delivered'
+                ? null
+                : 'The email provider reported ' + (smtpDetail ?? status),
             leaseToken: null,
             leaseUntil: null,
           },

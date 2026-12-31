@@ -22,6 +22,9 @@ export interface OperationsOrder {
   outletId: string;
   status: string;
   placedAt: string;
+  paidAt?: string | null;
+  postedAt?: string | null;
+  clockState?: string;
   scheduledFor: string | null;
   releaseAt: string | null;
   acceptedAt: string | null;

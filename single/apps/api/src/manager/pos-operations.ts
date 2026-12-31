@@ -1,3 +1,6 @@
+import { timedBill, orderClock } from '../finance/bill-balance.js';
+import { printRule } from '@hotelqr/contracts';
+import { outletRules } from '../printer/profiles.js';
 import { code, slipReference } from '../payment/terminal-evidence.js';
 import type { evidence } from '../payment/terminal-evidence.js';
 export { evidence, bankRef, slipReference } from '../payment/terminal-evidence.js';
@@ -556,7 +559,24 @@ export async function prepBoard(
  t.archived_at is null and (o.status in ('placed','accepted','preparing','ready') or (o.status in ('cancelled','voided','expired') and t.updated>now()-interval '8 hours'))
  else (o."placedAt" at time zone 'UTC' at time zone (select "timeZone" from properties where id=o."propertyId"))::date=${day || null}::date end)
  order by t.updated asc`;
-  const print = rows.length ? automatic(await profiles(tx, p)) : null;
+  const clocks = new Map(
+    (rows.length
+      ? await tx.order.findMany({
+          where: { propertyId: p, id: { in: [...new Set(rows.map((t) => t.order_id))] } },
+          select: {
+            id: true,
+            ...timedBill,
+            currency: true,
+            totalMinor: true,
+            paymentMethod: true,
+            status: true,
+          },
+        })
+      : []
+    ).map((o) => [o.id, orderClock(o)]),
+  );
+  const rowsPrint = rows.length ? await profiles(tx, p) : [];
+  const print = automatic(rowsPrint);
   const tickets = rows.flatMap((t) => {
     const work =
       right(user, p, t.destination, t.section) || permitted(w, user, p, t.destination, t.section);
@@ -591,6 +611,11 @@ export async function prepBoard(
         ));
     if (!work && !monitor && !receiving) return [];
     const { prior, ...publicTicket } = t;
+    const rule = printRule(
+      outletRules(rowsPrint, t.destination),
+      t.section === 'drinks' ? 'bot' : 'kot',
+      'automatic',
+    );
     const delta: string[] = [];
     if (prior) {
       // Reductions replace an order item ID to preserve the old stock ledger.
@@ -617,13 +642,14 @@ export async function prepBoard(
     return [
       {
         ...publicTicket,
+        ...clocks.get(t.order_id),
         level,
         late: level >= 2,
         managedPrint: !!assigned,
         auto:
           (!assigned || bound === t.destination) &&
           t.auto &&
-          print?.[t.section === 'drinks' ? 'bar' : 'kitchen'] === true,
+          (rule ? rule.copies > 0 : print[t.section === 'drinks' ? 'bar' : 'kitchen']),
         delta,
         incoming: !day && receiving && t.source !== t.destination && t.destination === listening,
         work,
@@ -684,11 +710,17 @@ export async function ticketAction(
         throw new ForbiddenException('Use the assigned receiving terminal.');
       const [source] = await tx.$queryRaw<{ auto: boolean; source: string }[]>`
         SELECT source,(rule->>'autoPrint')::boolean AS auto FROM prep_orders WHERE order_id=${order.id}`;
-      const print = automatic(await profiles(tx, p));
+      const rowsPrint = await profiles(tx, p);
+      const print = automatic(rowsPrint);
+      const rule = printRule(
+        outletRules(rowsPrint, ticket.destination),
+        ticket.section === 'drinks' ? 'bot' : 'kot',
+        'automatic',
+      );
       if (
         !source?.auto ||
         source.source === ticket.destination ||
-        !print[ticket.section === 'drinks' ? 'bar' : 'kitchen']
+        !(rule ? rule.copies > 0 : print[ticket.section === 'drinks' ? 'bar' : 'kitchen'])
       )
         throw new ConflictException('Automatic printing is disabled for this ticket.');
     }

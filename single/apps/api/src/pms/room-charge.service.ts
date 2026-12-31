@@ -1,4 +1,5 @@
-import { billPayments, dueOnBill } from '../finance/bill-balance.js';
+import { checkoutOrders, dirtyRoom, checkoutRight } from '../foundation/checkout.js';
+import { stayStatement } from './folio-pdf.js';
 import {
   ForbiddenException,
   ConflictException,
@@ -13,15 +14,7 @@ import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { AuditService } from '../audit/audit.service.js';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 
-export async function guardDiary(tx: Prisma.TransactionClient, roomId: string) {
-  const blocked = await tx.$queryRaw<
-    unknown[]
-  >`select 1 from rooms r join properties p on p.id=r."propertyId" where r.id=${roomId} and
- (exists(select from hotel_bookings b where b.room=r.id and b.property_id=p.id and b.departure>(now() at time zone p."timeZone")::date and (b.state='Confirmed' or (b.state='Held' and b.expires>now())))
- or exists(select from hotel_controls h where h.property_id=p.id and h.kind='RoomBlock' and h.code=r.id and h.data->>'condition'='Maintenance'))`;
-  if (blocked?.length)
-    throw new ConflictException('Review the reservation diary or maintenance block first.');
-}
+import { expectedDeparture, guardDiary, saveWindow } from './stay-window.js';
 @Injectable()
 export class RoomChargeService {
   constructor(
@@ -36,6 +29,7 @@ export class RoomChargeService {
       !user.roles.some(
         (r) =>
           r.propertyId === propertyId &&
+          !r.outletId &&
           ['front_desk', 'manager', 'property_admin', 'group_admin'].includes(r.role),
       )
     )
@@ -48,69 +42,130 @@ export class RoomChargeService {
     if (stay.source === 'desk_pilot')
       throw new ConflictException('Check out the registered booking in Reservations.');
     const root = stay.folioGroupId ?? stay.id;
-    const orders = await tx.order.findMany({
-      where: {
-        roomStay: { OR: [{ id: root }, { folioGroupId: root }] },
-        paymentMethod: 'room_charge',
-        isSynthetic: false,
-        status: { notIn: ['cancelled', 'voided', 'expired'] },
-      },
-      include: billPayments,
+    const room = await tx.room.findUniqueOrThrow({
+      where: { id: roomId },
+      include: { property: { select: { baseCurrency: true } } },
     });
-    if (orders.some((o) => dueOnBill(o) > 0))
+    const p = room.propertyId;
+    const posted = await checkoutOrders(tx, p, root);
+    const first = await tx.roomStay.findUniqueOrThrow({ where: { id: root } });
+    const base = first.stayCharges ? stayStatement.parse(first.stayCharges) : null;
+    if (!base) throw new ConflictException('Confirm the accommodation statement before checkout.');
+    const [credit] = await tx.$queryRaw<
+      { amount: number }[]
+    >`select coalesce(sum((data->>'total')::numeric*100),0)::float8 amount from store_documents where property_id=${p} and kind='CompanyBill' and state='Closed' and data->>'rootStay'=${root}`;
+    if (
+      base.currency !== room.property.baseCurrency ||
+      posted + base.accommodation + base.other - base.paid !== credit.amount
+    )
       throw new ConflictException(
-        'Resolve outstanding room postings before checking out or replacing the stay.',
+        'Settle the full stay balance or approve company billing before checkout.',
       );
+    return { root, segment: stay.id, base, posted, company: credit.amount };
   }
 
-  /** Replace the active occupancy record without persisting the guest name itself. */
+  /** Register a vacant room without persisting the guest name itself. */
   async syncStay(input: SyncRoomStay, user: StaffUserData) {
     const room = await this.prisma.room.findUnique({ where: { id: input.roomId } });
     if (!room) throw new NotFoundException('Room not found');
     this.permit(room.propertyId, user);
-    const now = new Date();
     const stay = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM rooms WHERE id=${room.id} FOR UPDATE`;
-      await guardDiary(tx, room.id);
-      await this.unresolved(tx, room.id);
-      await tx.roomStay.updateMany({
+      const [controlled] = await tx.$queryRaw<
+        unknown[]
+      >`select 1 from hotel_controls where property_id=${room.propertyId} and kind='GuestPolicy' and code='arrival' and (data->>'json')::jsonb->>'enabled'='true'`;
+      if (controlled)
+        throw new ConflictException('Use the controlled reservation check-in for this hotel.');
+      const now = new Date(),
+        start = input.checkedInAt ? new Date(input.checkedInAt) : now;
+      if (start > now) throw new ConflictException('Use Reservations for future arrivals.');
+      const end = input.expectedDeparture
+        ? await expectedDeparture(tx, user, room.propertyId, input.expectedDeparture)
+        : null;
+      // Legacy sync may acknowledge the same active segment. A different
+      // identity, folio or interval requires an explicit checkout or change.
+      const active = await tx.roomStay.findFirst({
         where: { roomId: room.id, checkedOutAt: null },
-        data: { checkedOutAt: now },
       });
-      return tx.roomStay.create({
+      if (active) {
+        const [window] = await tx.$queryRaw<
+          { at: Date }[]
+        >`select expected_at as at from booking_stay_windows where stay=${active.id}`;
+        if (
+          active.source === 'local_ledger' &&
+          active.folioRef === input.folioRef &&
+          active.guestNameDigest ===
+            this.encryption.blindIndex('room-charge-guest-name', input.guestName) &&
+          (!input.checkedInAt || active.checkedInAt.getTime() === start.getTime()) &&
+          window?.at.getTime() === end?.getTime()
+        )
+          return active;
+        throw new ConflictException(
+          'An active guest already occupies this room. Refresh and check out the current stay explicitly.',
+        );
+      }
+      await guardDiary(tx, room.propertyId, room.id, start, end);
+      const registered = await tx.roomStay.create({
         data: {
           roomId: room.id,
           guestNameDigest: this.encryption.blindIndex('room-charge-guest-name', input.guestName),
           folioRef: input.folioRef,
           source: 'local_ledger',
-          checkedInAt: input.checkedInAt ? new Date(input.checkedInAt) : now,
+          checkedInAt: start,
         },
       });
-    });
-    await this.audit.log({
-      actorId: user.id,
-      actorType: 'staff',
-      propertyId: room.propertyId,
-      action: 'room_stay.synced',
-      targetType: 'room_stay',
-      targetId: stay.id,
-      after: { roomId: room.id, folioRef: input.folioRef, source: stay.source },
+      if (end) await saveWindow(tx, registered.id, end);
+      await tx.auditLog.create({
+        data: {
+          actorId: user.id,
+          actorType: 'staff',
+          propertyId: room.propertyId,
+          action: 'room_stay.synced',
+          targetType: 'room_stay',
+          targetId: registered.id,
+          after: {
+            roomId: room.id,
+            folioRef: registered.folioRef,
+            source: registered.source,
+            expectedDeparture: end?.toISOString() ?? null,
+          },
+        },
+      });
+      return registered;
     });
     return this.publicStay(stay);
   }
 
-  async checkout(roomId: string, user: StaffUserData) {
+  async checkout(roomId: string, user: StaffUserData, expectedStay?: string) {
     const room = await this.prisma.room.findUnique({ where: { id: roomId } });
     if (!room) throw new NotFoundException('Room not found');
     this.permit(room.propertyId, user);
     const now = new Date();
     const result = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM rooms WHERE id=${room.id} FOR UPDATE`;
-      await this.unresolved(tx, room.id);
-      return tx.roomStay.updateMany({
+      if (
+        expectedStay &&
+        !(await tx.roomStay.findFirst({ where: { id: expectedStay, roomId, checkedOutAt: null } }))
+      )
+        throw new ConflictException('Room occupancy changed. Refresh before checkout.');
+      await checkoutRight(tx, room.propertyId, user.id);
+      const cleared = await this.unresolved(tx, room.id);
+      const changed = await tx.roomStay.updateMany({
         where: { roomId, checkedOutAt: null },
-        data: { checkedOutAt: now },
+        data: { checkedOutAt: now, canCharge: false },
       });
+      if (changed.count && cleared)
+        await dirtyRoom(
+          tx,
+          room.propertyId,
+          cleared.root,
+          room.id,
+          cleared.segment,
+          user.id,
+          now,
+          cleared,
+        );
+      return changed;
     });
     await this.audit.log({
       actorId: user.id,

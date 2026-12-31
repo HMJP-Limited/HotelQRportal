@@ -24,16 +24,19 @@ const user = {
   roles: [role('waiter'), role('cashier', 'elsewhere')],
 };
 describe('Access boundary', () => {
-  it.each(STAFF_ACCESS_GROUPS)('matches staff page policy for $role', ({ role: r }) => {
-    const u = { ...user, roles: [role(r, null)] };
-    expect(scope(u, outlet).pages).toEqual(
-      STAFF_PORTAL_PAGES.filter(
-        (p) => canOpenStaffPage(u, p) || (r === 'manager' && p.to === '/restaurant'),
-      ),
-    );
-    if (r !== 'group_admin')
-      expect(scope(u, { ...outlet, propertyId: 'another' }).pages).toHaveLength(0);
-  });
+  it.each([...STAFF_ACCESS_GROUPS, { role: 'manager' }])(
+    'matches staff page policy for $role',
+    ({ role: r }) => {
+      const u = { ...user, roles: [role(r, null)] };
+      expect(scope(u, outlet).pages).toEqual(
+        STAFF_PORTAL_PAGES.filter(
+          (p) => canOpenStaffPage(u, p) || (r === 'manager' && p.to === '/restaurant'),
+        ),
+      );
+      if (r !== 'group_admin')
+        expect(scope(u, { ...outlet, propertyId: 'another' }).pages).toHaveLength(0);
+    },
+  );
   it('keeps cashier access within its outlet and honours the hotel owner override', () => {
     expect(scope(user, outlet).has('cashier')).toBe(false);
     expect(scope(user, { ...outlet, id: 'elsewhere' }).has('cashier')).toBe(true);

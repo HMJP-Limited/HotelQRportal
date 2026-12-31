@@ -356,3 +356,29 @@ section.pos-history.history-page {
   background: var(--staff-soft);
   color: var(--staff-brand);
 }
+.pos-history .history-detail .order-tools,
+.pos-history .history-detail .order-tools .support-order-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+.pos-history .history-detail .order-tools button.ops-button {
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #235791;
+  background: #edf5ff;
+  border-color: #bfd4f0;
+}
+.pos-history
+  .history-detail
+  .order-tools
+  .support-order-actions
+  button:first-child:has(.lucide-file-x-2) {
+  color: #a12b36;
+  background: #fff1ef;
+  border-color: #eccac7;
+}

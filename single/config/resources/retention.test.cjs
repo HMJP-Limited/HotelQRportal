@@ -108,3 +108,12 @@ test(
     assert(!fs.existsSync(file));
   },
 );
+test('volume samples count available blocks, replace today and cap history', () => {
+  const { capacity } = require('./retention.cjs');
+  let s = {};
+  for (let d = 0; d < 101; d++)
+    s = capacity(s, { blocks: 500, bavail: d, bsize: 4096 }, d * 86400000);
+  s = capacity(s, { blocks: 500, bavail: 51, bsize: 4096 }, 100 * 86400000);
+  assert.equal(s.history.length, 90);
+  assert.equal(s.history.at(-1).free, 51 * 4096);
+});

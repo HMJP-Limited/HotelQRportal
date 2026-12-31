@@ -1,3 +1,4 @@
+import { OrderTimes } from './order-times';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BadgeCheck, ChartColumn, Clock, Receipt, RefreshCw, Wallet } from 'lucide-react';
@@ -5,7 +6,7 @@ import { api } from '../lib/api.js';
 import { currentUser } from '../lib/auth.js';
 import { pos } from '../desktop/bridge.js';
 import './shift-balances.css';
-import { bounds, PeriodPicker, type Selection } from '../desktop/report-period.js';
+import { bounds, PeriodPicker, rangeTimes, type Selection } from '../desktop/report-period.js';
 
 export const balancePages = [
   ['my-balances', 'My outstanding balances', Wallet, 'mine'],
@@ -97,7 +98,11 @@ export function ShiftBalances({
   const base = '/api/v1/staff/shift-balances/' + property;
   const query = new URLSearchParams({
     view,
-    ...(sales ? { from, to } : {}),
+    ...(period.kind === 'last_shift'
+      ? { period: 'last_shift' }
+      : sales
+        ? { from, to, ...rangeTimes(period) }
+        : {}),
     ...(outlet && { outlet }),
   });
   const client = useQueryClient();
@@ -217,12 +222,29 @@ export function ShiftBalances({
               : 'Your unpaid orders across shifts. Ask Accounts or a manager to verify any payment after shift end.'}
       </p>
       <div className="sb-filters">
+        {!sales && (
+          <label>
+            Order period
+            <select
+              value={period.kind === 'last_shift' ? 'last_shift' : 'all'}
+              onChange={(e) => {
+                setPeriod({ kind: e.target.value === 'last_shift' ? 'last_shift' : 'all' });
+                pick(null);
+                open(null);
+              }}
+            >
+              <option value="all">All shifts</option>
+              <option value="last_shift">My Last Shift</option>
+            </select>
+          </label>
+        )}
         {sales ? (
           <PeriodPicker
+            times
             label="Staff sales"
             value={period}
             today={today}
-            options={['today', 'day', 'week', 'month', 'quarter', 'year', 'range']}
+            options={['last_shift', 'today', 'day', 'week', 'month', 'quarter', 'year', 'range']}
             change={(v) => {
               setPeriod(v);
               pick(null);
@@ -278,7 +300,7 @@ export function ShiftBalances({
           <small>
             {sales && (
               <>
-                {from} – {to}
+                {from} {period.fromTime} – {to} {period.untilTime}
                 <br />
               </>
             )}
@@ -471,7 +493,8 @@ export function ShiftBalances({
                         <td>
                           <strong>{r.number}</strong>
                           <small>
-                            {stamp(r.placed)} · {method(r.method)}
+                            <OrderTimes order={{ ...r, placedAt: r.placed }} zone={data?.zone} />{' '}
+                            {method(r.method)}
                           </small>
                         </td>
                         <td>

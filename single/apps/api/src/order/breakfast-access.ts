@@ -1,3 +1,4 @@
+import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { managementOnly } from '@hotelqr/contracts';
 import { ForbiddenException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
@@ -210,4 +211,36 @@ export function breakfastRoleRights(
   for (const key of constraints) rights[key] = false;
   if (!rights.view) for (const key of capabilities) rights[key] = false;
   return { superAdmin, approveLimit, constraints, rights, defaults, overrides };
+}
+
+export function breakfastTask(
+  actor: StaffUserData,
+  p: string,
+  task: 'breakfast.record' | 'breakfast.supervise',
+) {
+  return !!actor.grants?.some((g) => g.propertyId === p && !g.outletId && g.tasks.includes(task));
+}
+export async function registerAccess(
+  db: Prisma.TransactionClient,
+  p: string,
+  actor: StaffUserData,
+) {
+  if (actor.lockedStation) throw new ForbiddenException();
+  const { rights, roomOutlet, settings, approveLimit, policyRevision, managesBreakfast } =
+    await breakfastAccess(db, p, actor.id, actor.roles);
+  const observer = managementOnly(actor, p);
+  const delegated = !observer && breakfastTask(actor, p, 'breakfast.record');
+  const lead =
+    !observer &&
+    breakfastLead(managesBreakfast, rights, breakfastTask(actor, p, 'breakfast.supervise'));
+  const dated = lead || delegated;
+  if (dated) rights.view = true;
+  if (!observer && (managesBreakfast || breakfastTask(actor, p, 'breakfast.supervise'))) {
+    Object.assign(rights, { reports: true, audit: true, financial: true });
+  }
+  if (observer)
+    for (const key of Object.keys(rights) as (keyof typeof rights)[])
+      if (!['view', 'reports', 'identity', 'financial', 'audit'].includes(key)) rights[key] = false;
+  if (!rights.view) throw new ForbiddenException('Breakfast access required.');
+  return { rights, roomOutlet, settings, approveLimit, policyRevision, lead, dated };
 }

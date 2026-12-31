@@ -1,8 +1,17 @@
+import { evidence as authorizeReview } from '../auth/business-policy.js';
+import { step } from './night-review.js';
+import { calendar, prepareNight, lockNight, finishNight, nightRight } from './lodging-date.js';
+import { drawerForms, drawerCommand } from './drawers.js';
+import { repair, exceptionForm, repairForms } from './repairs.js';
+import { workRights } from './turnover.js';
+import { reviewDeparture } from './desk.js';
+import { allowPosting, checkoutRight } from '../foundation/checkout.js';
+import { rule } from './registration-gate.js';
 import { pilotChecks } from './deployment-health.js';
 import { deskFolios, night } from './desk.js';
 import { expenseDetails, expenseRelease } from './expenses.js';
 import { createHash } from 'node:crypto';
-import { forms, choices, validate } from './forms.js';
+import { forms, choices, validate, roomChecks } from './forms.js';
 import {
   type Ctx,
   type Data,
@@ -37,10 +46,17 @@ async function tickets(c: Ctx, id?: string) {
     Ticket[]
   >`select id,kind,author,data,note,state,endorser,policy,due::text,due<now() overdue,reviewer,decision from hotel_requests where property_id=${c.p} and (${id ?? ''}='' or id=${id ?? ''}) order by (state in ('Pending','Endorsed')) desc, due desc`;
 }
-function canDecide(c: Ctx, t: Ticket) {
+function canDecide(c: Ctx, t: Ticket, display = false) {
+  if (
+    ['Pending', 'Endorsed'].includes(t.state) &&
+    (c.access.owner ||
+      ((c.authorization || (display && c.approvalConfigured)) && qualified(c, c.who, t.kind)))
+  )
+    return true;
   if (
     !['Pending', 'Endorsed'].includes(t.state) ||
     [t.author, t.endorser].includes(c.who) ||
+    (['Night', 'NightCarry'].includes(t.kind) && !nightRight(c, c.who, 'approve')) ||
     !qualified(c, c.who, t.kind)
   )
     return false;
@@ -49,6 +65,7 @@ function canDecide(c: Ctx, t: Ticket) {
   const primaryBlocked =
     t.policy.blocked?.split(',').includes(reviewer) ||
     [t.author, t.endorser].includes(reviewer) ||
+    (['Night', 'NightCarry'].includes(t.kind) && !nightRight(c, reviewer, 'approve')) ||
     !qualified(c, reviewer, t.kind);
   return (
     !reviewer ||
@@ -78,6 +95,9 @@ function revision(c: Ctx, k: string, v: Data) {
             (x) =>
               (x.kind === 'Policy' && x.code === forms[k].area) ||
               (x.kind === 'Mapping' && x.code === v.ledger) ||
+              (k === 'ResolveIssue' && x.kind === 'CloseIssue' && x.code === v.caseCode) ||
+              (k === 'FiscalDecision' && x.kind === 'FiscalStatus' && x.code === v.code) ||
+              (k === 'CreditBill' && x.kind === 'GuestPolicy' && x.code === 'fiscal') ||
               (x.kind === 'Centre' && x.data.code === v.code),
           )
           .map((x) => [x.id, x.revision])
@@ -113,6 +133,9 @@ async function execute(c: Ctx, k: string, v: Data, id: string) {
       id,
     );
   }
+  if (k === 'NightPost' || k === 'NightCarry') return step(c, v, k);
+  if (forms[k].access.startsWith('drawer')) return drawerCommand(c, k, v, id);
+  if (forms[k].access.startsWith('repair')) return repair(c, k, v, id);
   if (k === 'Expense') return expenseRelease(c, v, id);
   if (k === 'Enforce' || k === 'Recovery' || forms[k].area === 'Accounts')
     return finance(c, k, v, id);
@@ -160,10 +183,27 @@ export async function command(c: Ctx, request: Input) {
         ? 'Rejected'
         : k === 'Withdraw'
           ? 'Withdrawn'
-          : t.policy.two === 'yes' && !t.endorser
+          : !c.authorization && t.policy.two === 'yes' && !t.endorser
             ? 'Endorsed'
             : 'Approved';
+    if (k !== 'Withdraw' && [t.author, t.endorser].includes(who)) {
+      await authorizeReview(tx, p, who, 'hotel_requests', t.id, c.authorization);
+      if (
+        k === 'Approve' &&
+        t.kind === 'Night' &&
+        t.author === who &&
+        rule(c, 'business-date').enabled
+      ) {
+        for (const dest of ['lodging_reports', 'lodging_runs'])
+          await authorizeReview(tx, p, who, dest, t.id, c.authorization);
+      }
+    }
     if (k === 'Approve') {
+      if (t.kind === 'Departure') {
+        await checkoutRight(tx, p, t.author);
+        await checkoutRight(tx, p, who, true);
+        if (t.endorser) await checkoutRight(tx, p, t.endorser, true);
+      }
       requireThat(
         qualified(c, t.author, t.kind),
         'The submitter no longer has access. Reject and resubmit with an authorised employee.',
@@ -177,8 +217,12 @@ export async function command(c: Ctx, request: Input) {
           'The closing snapshot changed. Reject this request and submit the new period.',
         );
       }
+      if (t.kind === 'NightCarry') permit(nightRight(c, t.author, 'prepare'));
+      if (t.kind === 'Night' && state === 'Approved') await lockNight(c, t.data.day, t.id);
       if (state === 'Approved') result = await execute(c, t.kind, t.data, t.id);
     }
+    if (t.kind === 'Night' && state !== 'Endorsed')
+      await finishNight(c, t.data.day, t.id, state === 'Approved');
     if (state === 'Endorsed')
       await tx.$executeRaw`update hotel_requests set endorser=${who},state='Endorsed' where property_id=${p} and id=${t.id}`;
     else
@@ -195,6 +239,20 @@ export async function command(c: Ctx, request: Input) {
     message = state;
   } else {
     const f = validate(c, k, v);
+    if (k === 'Deposit') {
+      await allowPosting(tx, p, v.booking);
+      if (rule(c, 'receipts').enabled)
+        requireThat(v.direction === 'Refund', 'Use the guest folio to request payment.');
+      const booking = (await bookings(c)).find((b) => b.id === v.booking);
+      requireThat(
+        booking && ['Confirmed', 'In house'].includes(booking.state),
+        'Select a confirmed reservation or open stay for finance review.',
+      );
+    }
+    if (k === 'NightCarry') {
+      permit(nightRight(c, who, 'prepare'));
+      await step(c, v, k);
+    }
     if (f.review) {
       const policy = lookup(c, 'Policy', f.area)?.data ?? {};
       const expense = k === 'Expense' ? await expenseDetails(c, v) : null;
@@ -212,19 +270,28 @@ export async function command(c: Ctx, request: Input) {
         v.total ||
         (v.salary ? String((amount(v.salary) + amount(v.allowance)) / 100) : v.actual) ||
         '0';
-      const two = Number(policy.limit) > 0 && Math.abs(amount(size, true)) > amount(policy.limit);
+      const exposure =
+        k === 'AccrualPlan'
+          ? amount(size) *
+            (1 +
+              (Number(v.end.slice(0, 4)) - Number(v.start.slice(0, 4))) * 12 +
+              Number(v.end.slice(5, 7)) -
+              Number(v.start.slice(5, 7)))
+          : Math.abs(amount(size, true));
+      const two = Number(policy.limit) > 0 && exposure > amount(policy.limit);
       const eligible = new Set(
         c.staff
           .filter(
             (s) =>
               !blocked.includes(s.id) &&
               qualified(c, s.id, k) &&
+              (!['Night', 'NightCarry'].includes(k) || nightRight(c, s.id, 'approve')) &&
               (!policy.reviewer || [policy.reviewer, policy.substitute].includes(s.id)),
           )
           .map((s) => s.id),
       );
       requireThat(
-        eligible.size >= (two ? 2 : 1),
+        c.authorization || eligible.size >= (two ? 2 : 1),
         'Assign enough independent eligible reviewers before submitting',
       );
       const snapshot =
@@ -236,13 +303,26 @@ export async function command(c: Ctx, request: Input) {
           'This closing snapshot is already certified',
         );
         requireThat(
-          c.staff.some(
-            (s) => s.role === 'accountant' && !s.outlet && (s.id === who || eligible.has(s.id)),
-          ),
+          c.authorization ||
+            c.staff.some(
+              (s) => s.role === 'accountant' && !s.outlet && (s.id === who || eligible.has(s.id)),
+            ),
           'Assign a property accountant as submitter or independent reviewer',
         );
       }
+      if (k === 'Departure') {
+        await checkoutRight(tx, p, who);
+        await allowPosting(tx, p, v.booking);
+        const [stay] = await tx.$queryRaw<
+          { room: string; deposit: number }[]
+        >`select room,deposit::int from hotel_bookings where property_id=${p} and id=${v.booking}`;
+        requireThat(stay, 'Select an active stay.');
+        await reviewDeparture(c, v, stay.deposit, stay.room);
+      }
       const rules = {
+        ...(k === 'NightCarry' && {
+          resolutionHours: String(rule(c, 'night-audit-exceptions').resolveHours),
+        }),
         ...(snapshot && { period: snapshot.document, snapshot: snapshot.fingerprint }),
         ...policy,
         two: two ? 'yes' : 'no',
@@ -250,9 +330,14 @@ export async function command(c: Ctx, request: Input) {
         revision: revision(c, k, v),
       };
       await tx.$executeRaw`insert into hotel_requests(property_id,id,kind,data,note,author,due,policy,state) values(${p},${id},${k},${JSON.stringify(v)}::jsonb,${reason},${who},now()+${Number(policy.hours ?? 24)}*interval '1 hour',${JSON.stringify(rules)}::jsonb,'Pending')`;
+      if (k === 'Night') await prepareNight(c, v.day, id);
       result = { state: 'Pending', policy: rules };
       message = two ? 'Sent for two independent reviews' : 'Sent for independent review';
-    } else result = await execute(c, k, v, id);
+    } else {
+      result = await execute(c, k, v, id);
+      if ((k === 'Clean' || k === 'Inspect') && 'after' in result && result.after === 'Rework')
+        message = 'Rework recorded. The assigned cleaner is responsible for follow-up.';
+    }
   }
   await tx.$executeRaw`insert into hotel_evidence(property_id,id,actor,operation,request,result) values(${p},${id},${who},${k},${evidence}::jsonb,${JSON.stringify(result)}::jsonb)`;
   // Sensitive personnel information stays in the restricted evidence register.
@@ -274,22 +359,102 @@ export async function command(c: Ctx, request: Input) {
 export async function read(c: Ctx, date?: string) {
   const { tx, p, who, access } = c,
     financial = access.finance || access.audit,
-    rooms = access.front || access.inspector || access.cleaner;
+    rooms = access.front || access.inspector || access.cleaner || access.repairBlock;
   const day = date || c.today;
+  const rights = await workRights(c);
   const visible = Object.fromEntries(
     Object.entries(forms).filter(
       ([key, form]) =>
-        access[form.access] && (key !== 'Expense' || lookup(c, 'Policy', 'Expenses')),
+        access[form.access] &&
+        (!Object.hasOwn(rights, key) || rights[key as keyof typeof rights]) &&
+        (key !== 'Expense' || lookup(c, 'Policy', 'Expenses')),
     ),
   );
   const queue = (await tickets(c))
     .filter((t) => canSee(c, t.kind))
     .map((t) => ({
       ...t,
-      canDecide: canDecide(c, t),
+      canDecide: canDecide(c, t, true),
       canWithdraw: t.author === who && ['Pending', 'Endorsed'].includes(t.state),
     }));
-  const work = rooms ? await roomWork(c) : [];
+  const work = rooms && rights.queue ? await roomWork(c) : [];
+  const fieldChoices = { ...choices };
+  const report = financial ? await night(c, day) : null;
+  if (
+    !report?.audit?.posting ||
+    !report.audit.missing.length ||
+    report.signed ||
+    !nightRight(c, who, 'prepare')
+  )
+    delete visible.NightPost;
+  if (
+    !report?.audit?.pending.some((q) => q.eligible && !q.carried) ||
+    report.signed ||
+    !nightRight(c, who, 'prepare')
+  )
+    delete visible.NightCarry;
+  if (visible.Night && report) {
+    const active = await calendar(tx, p);
+    if (!nightRight(c, who, 'prepare')) delete visible.Night;
+    else {
+      fieldChoices.fingerprint = [report.key];
+      visible.Night = {
+        ...visible.Night,
+        hint: [
+          visible.Night.hint,
+          active
+            ? 'Lodging date ' +
+              active.day +
+              ' · ' +
+              active.status +
+              ' · ' +
+              (active.due ? 'Cutoff passed' : 'Cutoff ' + active.cutoff + ' Lagos next day') +
+              '. Select the lodging date before submitting.'
+            : '',
+          'Selected ' +
+            day +
+            ' · cash ' +
+            (report.cash / 100).toFixed(2) +
+            ' · bank ' +
+            (report.bank / 100).toFixed(2) +
+            ' · room ' +
+            (report.room / 100).toFixed(2) +
+            ' · POS ' +
+            (report.pos / 100).toFixed(2),
+        ]
+          .filter(Boolean)
+          .join(' '),
+      };
+    }
+  }
+  for (const kind of ['Clean', 'Inspect']) {
+    const form = visible[kind];
+    if (!form) continue;
+    const checks = roomChecks(c, kind);
+    Object.assign(fieldChoices, checks);
+    const corrections =
+      kind === 'Clean'
+        ? work
+            .filter((w) => w.worker === who && w.faults.length)
+            .map((w) => 'Room ' + w.number + ' · ' + w.faults.join(', '))
+        : [];
+    visible[kind] = {
+      ...form,
+      fields: [form.fields, ...Object.keys(checks)].join(' '),
+      hint: [
+        form.hint,
+        ...(Object.keys(checks).length
+          ? [
+              'Record every check. Describe faults in the reason without guest details. Faults require rework by the assigned cleaner.',
+            ]
+          : []),
+        ...corrections,
+      ].join(' '),
+    };
+  }
+  drawerForms(c, visible, fieldChoices, day);
+  await repairForms(c, visible, fieldChoices);
+  await exceptionForm(c, visible, fieldChoices, day);
   const auditor = access.audit;
   const people = access.owner || access.hr || access.pay || access.admin || auditor;
   const staff = c.staff
@@ -308,7 +473,9 @@ export async function read(c: Ctx, date?: string) {
     ? await tx.room.findMany({
         where: {
           propertyId: p,
-          ...(!access.front && !access.inspector ? { id: { in: work.map((x) => x.room) } } : {}),
+          ...(!access.front && !access.inspector && !access.repairBlock
+            ? { id: { in: work.map((x) => x.room) } }
+            : {}),
         },
         select: {
           id: true,
@@ -340,6 +507,16 @@ export async function read(c: Ctx, date?: string) {
       })
     : [];
   return {
+    reporting: {
+      view: access.reportView && rule(c, 'reports').enabled,
+      download:
+        access.reportView &&
+        access.reportExport &&
+        rule(c, 'reports').enabled &&
+        rule(c, 'reports').downloads,
+      register: access.reportPrepare && rule(c, 'register-reports').enabled,
+      notice: access.reportPrepare && rule(c, 'register-reports').allowNotice,
+    },
     expenses,
     day,
     today: c.today,
@@ -347,7 +524,7 @@ export async function read(c: Ctx, date?: string) {
     access,
     devices: access.admin ? await pilotChecks(tx, p) : [],
     forms: visible,
-    choices,
+    choices: fieldChoices,
     staff,
     departments: access.admin
       ? await tx.staffDepartment.findMany({
@@ -361,9 +538,24 @@ export async function read(c: Ctx, date?: string) {
     rooms: roomList.map((r) => ({ id: r.id, number: r.number, occupied: !!r.stays.length })),
     work,
     folios: access.front || access.finance ? await deskFolios(c) : [],
-    night: financial ? await night(c, day) : null,
+    night: report,
     bookings: access.front || access.finance ? await bookings(c) : [],
-    controls: c.controls.filter((x) => canSee(c, x.kind)),
+    controls: c.controls
+      .filter((x) => canSee(c, x.kind))
+      .map((x) =>
+        x.kind === 'Rate' && x.data.tariff
+          ? {
+              ...x,
+              data: {
+                code: x.code,
+                type: x.data.type,
+                start: x.data.start,
+                end: x.data.end,
+                nightly: 'Variable · review quote',
+              },
+            }
+          : x,
+      ),
     queue,
     evidence: evidence.filter((e) => canSee(c, e.result.source ?? e.operation)),
     retention:
@@ -376,6 +568,9 @@ export async function read(c: Ctx, date?: string) {
           }
         : null,
     periods: financial ? await periods(tx, p) : [],
+    caseOwners: access.finance
+      ? Array.from(new Map(c.staff.map((s) => [s.id, { id: s.id, name: s.name }])).values())
+      : [],
     finance: financial ? await overview(c, day) : null,
   };
 }

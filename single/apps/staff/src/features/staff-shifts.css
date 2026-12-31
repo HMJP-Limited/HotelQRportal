@@ -335,3 +335,33 @@
     min-height: 44px;
   }
 }
+.staff-shifts .ss-impact {
+  margin: 1rem 0;
+  overflow-x: auto;
+}
+.staff-shifts .ss-impact table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+}
+.staff-shifts .ss-impact :is(th, td) {
+  text-align: right;
+  padding: 0.55rem 0.35rem;
+  border-bottom: 1px solid #8296ae55;
+  white-space: nowrap;
+}
+.staff-shifts .ss-impact th:first-child {
+  text-align: left;
+}
+.staff-shifts .ss-impact thead {
+  background: #6689b71a;
+}
+.staff-shifts .ss-impact details {
+  padding: 0.8rem 0;
+}
+.staff-shifts .ss-impact p {
+  font-size: 0.9rem;
+  line-height: 1.5;
+  margin: 0.5rem 0;
+}

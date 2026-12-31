@@ -42,15 +42,18 @@ const groups: Record<string, string> = {
   documents: 'Procurement',
   'stock-requests': 'Procurement',
   controls: 'Administration',
+  guides: 'My account',
+  people: 'My account',
   setup: 'Administration',
   sku: 'Catalogue',
-  'my-balances': 'Shifts & team',
+  'my-balances': 'My shift',
   'payment-verification': 'Shifts & team',
   'balance-ranking': 'Shifts & team',
   'sales-ranking': 'Shifts & team',
   'staff-shifts': 'Shifts & team',
-  'my-shifts': 'Shifts & team',
-  'shift-handover': 'Shifts & team',
+  'director-reports': 'Shifts & team',
+  'my-shifts': 'My shift',
+  'shift-handover': 'My shift',
   approvals: 'Shifts & team',
   'service-dispatch': 'Shifts & team',
   library: 'Reports & analytics',
@@ -70,13 +73,98 @@ export const section = (id: string, finance: boolean, director = false) =>
     ? 'God View'
     : ((id === 'setup' && finance ? 'Administration' : groups[id]) ??
       (finance ? 'Ledger & reports' : 'Stock operations'));
-export function groupPages(nav: Nav[], finance: boolean, director = false) {
+// Keep the same order on the sidebar and desktop, even when grants load asynchronously.
+const sequence = [
+  'File',
+  'God View',
+  'Workspace',
+  'Operations',
+  'Orders',
+  'Orders & payments',
+  'Orders & adjustments',
+  'Split Orders',
+  'Sales & collections',
+  'Transaction Centre',
+  'Executive Orders',
+  'Breakfast',
+  'Store & Inventory',
+  'Stock operations',
+  'Outlet stock',
+  'Procurement',
+  'Product Catalogue',
+  'Catalogue',
+  'Expenditure',
+  'Shifts & team',
+  'Team & service',
+  'My shift',
+  'Finance',
+  'Accounting',
+  'Finance & reports',
+  'Ledger & reports',
+  'Reports & analytics',
+  'Tax & Compliance',
+  'Promotion & Discount',
+  'Management',
+  'Go-live controls',
+  'Administration',
+  'Credentials',
+  'Support & AI',
+  'My account',
+  'View',
+  'Help',
+];
+export function menuOrder(names: string[], role = '') {
+  const primary: Record<string, string[]> = {
+    'Director oversight': [
+      'God View',
+      'Sales & collections',
+      'Transaction Centre',
+      'Reports & analytics',
+    ],
+    Storekeeping: [
+      'Stock operations',
+      'Store & Inventory',
+      'Outlet stock',
+      'Procurement',
+      'Catalogue',
+    ],
+    'Shift Supervisor': [
+      'Duty',
+      'Shifts & team',
+      'My shift',
+      'Split Orders',
+      'Transaction Centre',
+      'Outlet stock',
+      'Team & service',
+      'Operations',
+      'Orders & payments',
+    ],
+    'Hotel Manager': ['Operations', 'Sales & collections', 'Shifts & team'],
+    Accounting: [
+      'Sales & collections',
+      'Transaction Centre',
+      'Accounting',
+      'Ledger & reports',
+      'Tax & Compliance',
+    ],
+  };
+  const order = [...new Set(['File', 'Workspace', ...(primary[role] ?? []), ...sequence])];
+  const rank = (name: string) =>
+    order.includes(name) ? order.indexOf(name) : order.indexOf('Management');
+  return [...new Set(names)].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+}
+export function groupPages(
+  nav: Nav[],
+  finance: boolean,
+  director = false,
+  sections?: Map<string, string>,
+) {
   const result = new Map<string, Nav[]>();
   for (const item of nav) {
-    const key = section(item[0], finance, director);
+    const key = sections?.get(item[0]) ?? section(item[0], finance, director);
     result.set(key, [...(result.get(key) ?? []), item]);
   }
-  return result;
+  return new Map(menuOrder([...result.keys()]).map((name) => [name, result.get(name)!]));
 }
 
 // The label is presentation only. Access remains scoped by the authorised page list.
@@ -89,5 +177,22 @@ export function workspaceLabel(
   if (director) return 'Director oversight';
   if (!finance) return 'Storekeeping';
   const has = (role: string) => roles.some((r) => r.propertyId === propertyId && r.role === role);
-  return has('manager') && !has('accountant') ? 'Management' : 'Accounting';
+  return (has('manager') || has('hotel_manager')) && !has('accountant')
+    ? 'Hotel Manager'
+    : 'Accounting';
+}
+
+// Keep mixed operational and administrative identities in their existing workspace.
+export function sharedPortal(roles: StaffIdentity['roles'], property: string) {
+  const local = roles.filter((r) => r.propertyId === property);
+  const labels = {
+    hotel_manager: 'Hotel Manager',
+    supervisor: 'Shift Supervisor',
+    stock_keeper: 'Storekeeping',
+    accountant: 'Accounting',
+  } as const;
+  if (!local.length || local.some((r) => !Object.hasOwn(labels, r.role))) return;
+  for (const role of Object.keys(labels) as (keyof typeof labels)[]) {
+    if (local.some((r) => r.role === role)) return { role, label: labels[role] };
+  }
 }

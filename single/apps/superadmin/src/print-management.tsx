@@ -1,3 +1,4 @@
+import { OutletPrintRules } from './outlet-print-rules.js';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import {
   Check,
@@ -320,7 +321,14 @@ function Records({ base, kind }: { base: string; kind?: PrintKind }) {
     </article>
   );
 }
-export function PrintManagement({
+export function PrintManagement(props: Parameters<typeof TemplatePanel>[0]) {
+  return props.page === 'printing/rules' ? (
+    <OutletPrintRules propertyId={props.propertyId} />
+  ) : (
+    <TemplatePanel {...props} />
+  );
+}
+function TemplatePanel({
   propertyId,
   page,
   navigate,

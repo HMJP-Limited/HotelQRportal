@@ -939,7 +939,7 @@ export function SystemFinancePage({
             </div>
           </FinanceCard>
           <p className="sys-report-note">
-            Scope includes only properties and outlets authorized to your hotel owner account.
+            Scope includes only properties and outlets authorized to your Super Admin account.
             Monetary totals stay in {currency}; no exchange-rate conversion or mixed-currency total
             is applied. UTC dates are inclusive. Completed order value can include taxes, service
             charges and tips; it is not net sales or profit. Test orders and their linked payment

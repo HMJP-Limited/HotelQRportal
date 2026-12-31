@@ -1,3 +1,4 @@
+import { lastStaffShift } from '../finance/order-shift.js';
 import { teamAccess } from '../auth/team-scope.js';
 import { AllowTask } from '../staff/tasks.js';
 import { transactionLabel } from '@hotelqr/contracts';
@@ -124,7 +125,7 @@ export class OversightController {
       sites.filter((s) =>
         roles.some((r) => (!r.outletId || r.outletId === s.id) && permits(r.role, config, key)),
       );
-    return { sites, allowed, full, roles };
+    return { sites, allowed, full, roles, config };
   }
   @Get('permissions/:user')
   async permissions(
@@ -227,7 +228,7 @@ export class OversightController {
     @Param('area') key: Area,
   ) {
     guard(['transactions', 'god', 'tax'].includes(key));
-    const { allowed, full } = await this.scope(a, p);
+    const { allowed, full, roles, config } = await this.scope(a, p);
     const sites = allowed(key);
     guard(sites.length);
     const ids = sites.map((s) => s.id);
@@ -255,7 +256,22 @@ export class OversightController {
       take: 300,
       select: { id: true, userId: true, startsAt: true, endsAt: true, outletId: true },
     });
+    const last =
+      key !== 'tax' && staff.some((s) => s.user.id === a.id)
+        ? await lastStaffShift(this.db, p, a.id, ids)
+        : null;
+    if (last && !shifts.some((s) => s.id === last.id)) shifts.push(last);
     return {
+      lastShiftId: last?.id,
+      canPrint:
+        config.profile === 'default' &&
+        sites.every((site) =>
+          roles.some(
+            (role) =>
+              (!role.outletId || role.outletId === site.id) &&
+              ['hotel_manager', 'property_admin'].includes(role.role),
+          ),
+        ),
       zone: sites[0]!.property.timeZone,
       staff: staff.map((s) => s.user),
       shifts: key === 'tax' ? [] : shifts,
@@ -659,6 +675,7 @@ export class OversightController {
       end,
       scope: 'hotel',
       operator: b.staff,
+      staffShiftId: b.shift,
       timed: true,
       oversight: true,
       historyOutlets,

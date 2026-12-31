@@ -1,7 +1,7 @@
 import { OrderNotes } from './order-notes.js';
 import { EditUnpaid } from './edit-unpaid.js';
 import { currentUser } from '../../lib/auth.js';
-import { pos, usesXp80 } from '../../desktop/bridge.js';
+import { pos } from '../../desktop/bridge.js';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api.js';
 export function useEquipment(outletId: string) {
@@ -31,13 +31,25 @@ export async function automaticReceipt(outletId: string, reference: string, even
       ).sales
     )
       return '';
-    if (!usesXp80()) return ' Print the receipt manually for this printer.';
+
     const operator = currentUser()?.id;
     if (!operator) throw Error();
-    const { blob, name } = await orderDocument(outletId, reference, 'print=1');
+    const { blob, name, copies, zone } = await orderDocument(outletId, reference, 'print=1');
     if (!name?.startsWith('receipt-')) throw Error();
     return (
-      ' ' + (await submitDocument(blob, name, outletId, operator, reference, 'sales', eventId))
+      ' ' +
+      (await submitDocument(
+        blob,
+        name,
+        outletId,
+        operator,
+        reference,
+        'sales',
+        eventId,
+        false,
+        zone,
+        copies,
+      ))
     );
   } catch {
     return ' Receipt unconfirmed. Check printer before reprinting. Do not collect again.';

@@ -296,6 +296,12 @@ export class CollectionsService {
     @Optional() private realtime?: RealtimeGateway,
   ) {}
   private log = new Logger('Collections');
+  async folioGateway(p: string) {
+    // Only the approved property credential may establish the receiving merchant.
+    const saved = await this.keys.credentials(p, 'paystack');
+    if (!saved?.secretKey?.startsWith('sk_live_')) return;
+    return new CollectionGateway(saved);
+  }
   async gateway(p: string) {
     const saved = await this.keys.credentials(p, 'paystack');
     return new CollectionGateway(saved ?? deploymentGatewayFields(this.config, 'paystack'));

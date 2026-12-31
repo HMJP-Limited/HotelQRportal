@@ -1,3 +1,5 @@
+import { drawerCorrection } from './drawers.js';
+import { manage, managementBook, monthEnds } from './management-accounts.js';
 import { closedPeriodChanges } from './closed-period-changes.js';
 import { closeBlocks } from './close-blocks.js';
 import { tradingCalendar } from './trading-calendar.js';
@@ -97,6 +99,9 @@ export async function activity(c: Scope, end: string) {
     const clear =
       outlets.length > 0 &&
       !holds.some((h) => h.day === day) &&
+      !c.controls.some(
+        (x) => x.kind === 'CloseIssue' && x.data.day === day && x.data.state === 'Open',
+      ) &&
       outlets.every(
         (r) =>
           ['closed', 'No trading'].includes(r.status) &&
@@ -170,6 +175,7 @@ export async function overview(c: Scope, day: string) {
     verified: lookup(c, 'Balance', day + '/' + a.account)?.data.key === a.fingerprint,
   }));
   return {
+    management: await managementBook(c, day, names),
     days,
     names,
     ledger,
@@ -229,6 +235,101 @@ export async function periodGuard(tx: Tx, p: string, k: string, day: string, zon
 }
 export async function finance(c: Ctx, k: string, v: Data, id: string) {
   const { tx, p } = c;
+  if (
+    [
+      'OperatingBudget',
+      'TradeBill',
+      'Prepay',
+      'RecognisePrepay',
+      'ApplyBill',
+      'CreditBill',
+      'CashPlan',
+      'AccrualPlan',
+      'StopAccrual',
+    ].includes(k)
+  )
+    return manage(c, k, v, id, await ledgerNames(tx, p));
+  if (k === 'FiscalDecision') {
+    const original = lookup(c, 'FiscalStatus', v.code);
+    requireThat(
+      original && original.data.status !== 'Acknowledged',
+      'Choose a pending or failed company document.',
+    );
+    return save(
+      c,
+      'FiscalStatus',
+      v.code,
+      { ...original.data, status: v.outcomeFiscal, evidence: v.reference },
+      id,
+    );
+  }
+  if (k === 'YearEnd') {
+    requireThat(v.day.endsWith('-12-31') && v.day < c.today, 'Choose a completed calendar year');
+    const closed = await periods(tx, p);
+    const certs = monthEnds(v.day.slice(0, 4)).map((day) => {
+      const cert = lookup(c, 'CertifyMonth', day);
+      requireThat(
+        cert &&
+          closed.some(
+            (x) =>
+              x.day === day && x.document === cert.data.document && x.fingerprint === cert.data.key,
+          ),
+        'Certify every month against the current closed ledger',
+      );
+      return cert.data.key;
+    });
+    const key = digest(certs);
+    requireThat(lookup(c, k, v.day)?.data.key !== key, 'Year already certified');
+    const [drift] = await tx.$queryRaw<
+      unknown[]
+    >`select from store_periods22 where property_id=${p} and through_day<=${v.day}::date and opened_by is not null and not exists(select from store_periods22 s where s.property_id=${p} and s.through_day=store_periods22.through_day and s.opened_by is null)`;
+    requireThat(!drift, 'Resolve reopened periods');
+    return save(
+      c,
+      k,
+      v.day,
+      {
+        ...v,
+        key,
+        rollForward: dayOffset(v.day, 1),
+        basis: 'Opening balances use the certified cumulative ledger',
+      },
+      id,
+    );
+  }
+
+  if (k === 'CloseIssue') {
+    const code = v.reference.trim().toLowerCase();
+    const owner = c.staff.find((s) => s.id === v.caseOwner);
+    requireThat(
+      owner &&
+        code &&
+        !lookup(c, k, code) &&
+        v.day <= c.today &&
+        v.deadline >= c.today &&
+        v.evidence.trim().length >= 5,
+      'Check owner, unique reference, date and supporting details',
+    );
+    requireThat(
+      !lookup(c, 'Daily', v.day),
+      'Date already signed. Log the issue against an open day.',
+    );
+    return save(c, k, code, { ...v, owner: owner.name, state: 'Open' }, id);
+  }
+  if (k === 'ResolveIssue') {
+    const record = lookup(c, 'CloseIssue', v.caseCode);
+    requireThat(
+      record?.data.state === 'Open' && v.evidence.trim().length >= 5,
+      'Select an open issue and include resolution evidence',
+    );
+    return save(
+      c,
+      'CloseIssue',
+      record.code,
+      { ...record.data, state: 'Closed', resolution: v.evidence, resolved: c.today },
+      id,
+    );
+  }
   if (k === 'BankIssue' || k === 'ClearBank') {
     const code = v.reference.trim().toLowerCase(),
       old = lookup(c, 'BankIssue', code);
@@ -296,6 +397,7 @@ export async function finance(c: Ctx, k: string, v: Data, id: string) {
     >`select 1 from store_postings where property_id=${p} and starts_with(event,'correction/') and reference=${v.reference}`;
     requireThat(!duplicate, 'Correction reference already posted');
     await tx.$executeRaw`insert into store_postings(property_id,location,event,reference,debit,credit,amount) values(${p},${original.location},${event},${v.reference},${original.credit},${original.debit},${n})`;
+    await drawerCorrection(c, v.event, event, n, v.reference);
     return {
       original: v.event,
       before: original,
@@ -353,10 +455,11 @@ export async function finance(c: Ctx, k: string, v: Data, id: string) {
     >`select author from hotel_requests where property_id=${p} and id=${id} and kind='CertifyMonth'`;
     requireThat(
       request &&
-        request.author !== c.who &&
-        c.staff.some(
-          (s) => s.role === 'accountant' && !s.outlet && [request.author, c.who].includes(s.id),
-        ),
+        (c.authorization ||
+          (request.author !== c.who &&
+            c.staff.some(
+              (s) => s.role === 'accountant' && !s.outlet && [request.author, c.who].includes(s.id),
+            ))),
       'An assigned property accountant must submit or approve independently',
     );
     const state = await overview(c, day);

@@ -42,6 +42,12 @@ export default defineConfig({
   },
   preview: { port: 3002, proxy },
   build: {
+    rollupOptions: {
+      input: {
+        main: resolve(__dirname, 'index.html'),
+        station: resolve(__dirname, 'attendance/index.html'),
+      },
+    },
     outDir: 'dist',
     sourcemap: true,
   },

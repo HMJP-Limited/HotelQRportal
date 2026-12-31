@@ -1,3 +1,6 @@
+import { OrderTimes } from './order-times';
+import { RepeatAlert } from './repeat-alert.js';
+import { PaidReversals } from './paid-reversals.js';
 import { OrderSearchHints } from './assisted-orders/order-label-search.js';
 import { ModifiedOrderLabel, OrderChangeHistory } from './assisted-orders/order-change-history.js';
 import { OrderTransactionButton } from './transactions.js';
@@ -33,7 +36,7 @@ import { api, ApiError } from '../lib/api.js';
 import { currentUser, type StaffIdentity } from '../lib/auth.js';
 import { type Results, label, place, price } from '../desktop/my-orders.js';
 import { PaymentFilter, paymentLabels } from './payment-filter.js';
-import { PeriodPicker, bounds, type Selection } from '../desktop/report-period.js';
+import { PeriodPicker, rangeTimes, bounds, type Selection } from '../desktop/report-period.js';
 import './all-orders.css';
 
 export function managedProperties(user: StaffIdentity | null | undefined) {
@@ -42,14 +45,21 @@ export function managedProperties(user: StaffIdentity | null | undefined) {
       [
         ...(user?.roles ?? []),
         ...(user?.grants ?? [])
-          .filter((g) => g.tasks.includes('orders.read') || g.tasks.includes('orders.move_outlet'))
+          .filter(
+            (g) =>
+              g.tasks.includes('orders.read') ||
+              g.tasks.includes('orders.move_outlet') ||
+              g.tasks.includes('orders.move_shift') ||
+              g.tasks.includes('orders.reverse_request') ||
+              g.tasks.includes('orders.reverse_approve'),
+          )
           .map((g) => ({ role: 'manager', propertyId: g.propertyId, outletId: g.outletId })),
       ]
         .filter(
           (r) =>
             r.role === 'manager' ||
             r.role === 'property_admin' ||
-            (r.role === 'group_admin' && !r.outletId),
+            (['director', 'group_admin'].includes(r.role) && !r.outletId),
         )
         .map((r) => r.propertyId),
     ),
@@ -158,6 +168,7 @@ function Register({
   if (outlet) params.set('outletId', outlet);
   if (status) params.set('status', status);
   if (['range', 'week', 'month'].includes(dates.kind)) params.set('through', range.end);
+  for (const [key, v] of Object.entries(rangeTimes(dates))) params.set(key, v);
   const key = params.toString();
   const transferFilters = Object.fromEntries(
     [...params].filter(([name]) => name !== 'page' && name !== 'pageSize'),
@@ -229,14 +240,17 @@ function Register({
   };
   const review =
     active && data ? (
-      <OrderDetails
-        order={active}
-        property={property}
-        outlet={outletName(active)}
-        timeZone={data.timeZone}
-        manage={() => manageOrder(active)}
-        onSuccess={reportMove}
-      />
+      <>
+        <RepeatAlert key={active.id} property={property} id={active.id} number={active.number} />
+        <OrderDetails
+          order={active}
+          property={property}
+          outlet={outletName(active)}
+          timeZone={data.timeZone}
+          manage={() => manageOrder(active)}
+          onSuccess={reportMove}
+        />
+      </>
     ) : null;
 
   return (
@@ -254,6 +268,7 @@ function Register({
         </div>
         <div className="register-header-actions">
           {propertyPicker}
+          <PaidReversals property={property} onSuccess={reportMove} />
           <button
             type="button"
             className="ops-button register-button register-refresh"
@@ -308,6 +323,7 @@ function Register({
           <div className="register-field" role="group" aria-label="Order date">
             <span>Order date</span>
             <PeriodPicker
+              times
               label="Order"
               value={dates}
               today={options?.today ?? ''}
@@ -542,7 +558,7 @@ function Register({
                               Record ID <b>{order.dailyNumber}</b>
                             </span>
                           )}
-                          <time dateTime={order.placedAt}>{orderTime(order, data.timeZone)}</time>
+                          <OrderTimes order={order} zone={data.timeZone} />
                         </span>
                       </span>
                       <span className="register-order-state">
@@ -614,17 +630,6 @@ function Register({
       )}
     </>
   );
-}
-
-function orderTime(order: Order, timeZone: string) {
-  return new Intl.DateTimeFormat('en-GB', {
-    timeZone,
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(order.placedAt));
 }
 
 function paymentName(order: Order) {
@@ -703,7 +708,7 @@ function OrderDetails({
         </div>
         <div>
           <h2>#{order.number}</h2>
-          <time dateTime={order.placedAt}>{orderTime(order, timeZone)}</time>
+          <OrderTimes order={order} zone={timeZone} />
         </div>
         <OrderStatus status={order.status} />
       </header>
@@ -743,6 +748,12 @@ function OrderDetails({
           view="all"
         />
       )}
+      <PaidReversals
+        key={'reverse' + order.id}
+        property={property}
+        order={order}
+        onSuccess={onSuccess}
+      />
       <MoveOutlet
         key={order.id + (order.registerOutletId ?? order.outletId)}
         propertyId={property}

@@ -361,15 +361,35 @@ test('Switch identifies an unpinned workspace and preserves the manager shortcut
     });
     Object.assign(window, { ReactNativeWebView: { postMessage: () => undefined } });
   });
+  const now = new Date().toISOString();
+  await page.route('**/api/v1/staff/hotel-operations/**', (route) =>
+    route.fulfill({
+      json: {
+        label: 'Operating shift',
+        hotel: { name: 'Test Hotel', timeZone: 'Africa/Lagos', baseCurrency: 'NGN' },
+        now,
+        today: now.slice(0, 10),
+        day: now.slice(0, 10),
+        start: now,
+        end: now,
+        rights: ['coordinate'],
+        queue: [],
+        limits: [],
+        people: [],
+        rooms: [],
+        breakfast: [],
+        stock: [],
+        terminals: [],
+      },
+    }),
+  );
   await page.goto('/assisted-orders');
-  await expect(page).toHaveURL(/\/accounts/);
+  await expect(page).toHaveURL('/hotel-operations?propertyId=' + propertyId);
   await expect(page.getByRole('button', { name: 'Place an order' })).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Management overview' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Hotel Operations Dashboard' })).toBeVisible();
   const menu = page.getByRole('button', { name: 'Open menu', exact: true });
   if (await menu.isVisible()) await menu.click();
-  await expect(
-    page.getByRole('button', { name: 'Management dashboard', exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Hotel operations', exact: true })).toBeVisible();
 });
 
 test('Switch opens unpinned reports and preserves the administrator shortcuts', async ({

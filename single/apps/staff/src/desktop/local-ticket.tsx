@@ -35,6 +35,8 @@ export async function localTicket(
       number: offlineNumber(row),
       badge,
       at: new Date(row.at),
+      paidAt: record?.tendered != null ? new Date(record.at) : undefined,
+      paymentStatus: record ? 'Pending verification' : 'Not paid',
       notices: ['OFFLINE / ' + badge.toUpperCase(), 'Record ID: pending sync', terminal],
       items: lines.map((l) => ({
         name: l.name,
@@ -86,8 +88,11 @@ export function LocalPrint({ row, user }: { row: Entry; user: string }) {
       const paper = template.documents.find((d) => d.kind === (kitchen ? 'kot' : 'check'))!.paper;
       const ref = 'LOCAL-' + row.body.requestId + (kitchen ? '-KOT' : '-CHECK') + '-' + paper;
       notify(
-        (await pos!.print(pdf, ref, row.body.outletId, user, undefined, template.zone)) ??
-          'Check the print queue.',
+        (await pos!.print(pdf, ref, row.body.outletId, user, undefined, template.zone, {
+          kind: kitchen ? 'kot' : 'check',
+          rules: template.rules ?? [],
+          embedded: template.documents.find((d) => d.kind === (kitchen ? 'kot' : 'check'))?.copies,
+        })) ?? 'Check the print queue.',
       );
     } catch (e) {
       if (e instanceof Error && e.message.startsWith('Reconnect')) notify(e.message);

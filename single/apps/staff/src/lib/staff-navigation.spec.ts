@@ -19,7 +19,12 @@ it('limits team pages to authorised roles and matching hotel grants', () => {
     staffNavigation(user(role))
       .filter((p) => p.group === 'Team & service')
       .map((p) => p.to);
-  expect(desk('manager')).toHaveLength(6);
+  expect(desk('supervisor')).toEqual([
+    '/my-shifts',
+    '/shift-handover',
+    '/notifications',
+    '/stock-requests',
+  ]);
   expect(desk('kitchen')).toEqual([
     '/my-shifts',
     '/shift-handover',
@@ -38,7 +43,17 @@ it('limits team pages to authorised roles and matching hotel grants', () => {
 });
 describe('staff navigation access policy', () => {
   it.each([
-    ['front_desk', ['/', '/assisted-orders', '/assisted-orders/table-checks', '/security']],
+    [
+      'front_desk',
+      [
+        '/',
+        '/assisted-orders',
+        '/assisted-orders/table-checks',
+        '/greetings',
+        '/security',
+        '/reception',
+      ],
+    ],
     ['kitchen', ['/', '/kds', '/security']],
     ['bar', ['/', '/kds', '/security']],
     ['waiter', ['/', '/assisted-orders', '/assisted-orders/table-checks', '/runner', '/security']],
@@ -65,6 +80,7 @@ describe('staff navigation access policy', () => {
         '/manager',
         '/finance',
         '/restaurant',
+        '/greetings',
         '/reports',
         '/security',
       ],
@@ -80,7 +96,10 @@ describe('staff navigation access policy', () => {
     expect(visible).not.toContain('/runner');
   });
   it('whole owners can open every page including assisted ordering', () => {
-    expect(paths(user('group_admin'))).toEqual(STAFF_PORTAL_PAGES.map((page) => page.to));
+    expect(paths(user('group_admin'))).toEqual([
+      ...STAFF_PORTAL_PAGES.map((page) => page.to),
+      '/reception',
+    ]);
     expect(paths(user('group_admin', 'outlet'))).toEqual(['/', '/security']);
     expect(isHotelOwner(user('group_admin', 'outlet'))).toBe(false);
     expect(paths(user('unknown'))).toEqual(['/', '/security']);
@@ -158,4 +177,14 @@ it('management blocks order taking even with a second operational assignment or 
   };
   for (const path of ['/my-balances', '/assisted-orders'])
     expect(canSee(owner, path, 'property')).toBe(true);
+});
+it('protects the reception URL by hotel, assignment scope and live task grants', () => {
+  expect(canSee(user('front_desk'), '/reception', 'property')).toBe(true);
+  expect(canSee(user('front_desk'), '/reception', 'foreign')).toBe(false);
+  expect(canSee(user('front_desk', 'bar'), '/reception')).toBe(false);
+  const delegate = user('runner');
+  delegate.grants = [{ propertyId: 'property', tasks: ['reception.view'] }];
+  expect(canSee(delegate, '/reception', 'property')).toBe(true);
+  delegate.grants = [];
+  expect(canSee(delegate, '/reception', 'property')).toBe(false);
 });

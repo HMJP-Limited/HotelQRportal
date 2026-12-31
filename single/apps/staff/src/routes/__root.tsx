@@ -21,20 +21,57 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       ['/activate', '/login', '/setup', '/sso/callback'].includes(location.pathname)
     )
       return;
+    if (['/stocktaking', '/business-approvals'].includes(location.pathname)) return;
     if (isReportingDirector(user)) {
       if (
+        user.roles.some((r) => r.role === 'director' && !r.outletId) &&
+        (location.pathname.startsWith('/management/stock-') ||
+          [
+            '/management/inventory',
+            '/management/hotel-controls',
+            '/management/catalogue/sku',
+            '/hotel-operations',
+            '/approvals',
+            '/promotions',
+            '/management/stock-purchasing',
+            '/management/stock-movements',
+            '/management/stock-setup',
+            '/service-dispatch',
+            '/sales-archive',
+            '/management/outlet-menu',
+            '/management/dishes',
+            '/management/outlets',
+            '/management/qr-cards',
+            '/management/destinations',
+            '/management/guest-information',
+            '/order-discounts',
+            '/my-shifts',
+            '/duty-stock',
+            '/all-orders',
+            '/finance',
+            '/reception',
+            '/reports',
+            '/people',
+          ].includes(location.pathname))
+      )
+        return;
+      if (
         ![
+          '/greetings',
           '/breakfast',
           '/breakfast-receipts',
           '/payment-verification',
           '/balance-ranking',
           '/sales-ranking',
+          '/staff-shifts',
           '/shift-reports',
           '/god-view',
           '/transactions',
           '/tax-compliance',
           '/security',
           '/my-access',
+          '/guides',
+          '/executive-orders',
           '/executive-analytics',
           '/outlet-comparison',
           '/performance-targets',
@@ -73,8 +110,30 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       !location.searchStr.includes('operations=1') &&
       user.roles.length
     ) {
-      if (user.roles.every((r) => r.role === 'stock_keeper'))
-        throw redirect({ to: '/stores', replace: true });
+      const gm = user.roles.find(
+        (r) =>
+          r.role === 'hotel_manager' &&
+          !r.outletId &&
+          (!(location.search as { propertyId?: string }).propertyId ||
+            (location.search as { propertyId?: string }).propertyId === r.propertyId),
+      );
+      if (gm)
+        throw redirect({
+          to: '/hotel-operations',
+          search: { propertyId: gm.propertyId },
+          replace: true,
+        });
+      if (user.roles.every((r) => ['stock_keeper', 'supervisor'].includes(r.role)))
+        throw redirect({
+          to: '/hotel-operations',
+          search: {
+            propertyId:
+              user.roles.find(
+                (r) => r.propertyId === (location.search as { propertyId?: string }).propertyId,
+              )?.propertyId ?? user.roles[0]!.propertyId,
+          },
+          replace: true,
+        });
       if (user.roles.every((r) => ['accountant', 'manager'].includes(r.role)))
         throw redirect({ to: '/accounts', replace: true });
       if (
@@ -116,6 +175,45 @@ function RootLayout() {
   if (publicPage) return <Outlet />;
   return (
     <StaffShell key={user.id} user={user}>
+      {!assistance && pathname !== '/business-approvals' && !window.hotelPOS?.practice && (
+        <a
+          href="/business-approvals"
+          style={{
+            display: 'inline-block',
+            padding: '8px 16px',
+            color: 'inherit',
+            fontWeight: 650,
+          }}
+        >
+          Business approvals ↗
+        </a>
+      )}
+      {pathname !== '/stocktaking' &&
+        !assistance &&
+        user.roles.some(
+          (r) =>
+            !r.outletId &&
+            [
+              'director',
+              'group_admin',
+              'property_admin',
+              'stock_keeper',
+              'hotel_manager',
+              'accountant',
+            ].includes(r.role),
+        ) && (
+          <a
+            href="/stocktaking"
+            style={{
+              display: 'inline-block',
+              padding: '8px 16px',
+              color: 'inherit',
+              fontWeight: 650,
+            }}
+          >
+            Stocktaking & approvals ↗
+          </a>
+        )}
       <Outlet />
     </StaffShell>
   );

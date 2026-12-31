@@ -140,7 +140,7 @@ export class RolesGuard implements CanActivate {
     );
   }
 
-  private async resolveScope(request: any): Promise<{
+  async resolveScope(request: any): Promise<{
     propertyId: string;
     outletId?: string;
   } | null> {

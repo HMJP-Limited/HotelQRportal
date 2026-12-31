@@ -19,6 +19,7 @@ import { Route as AuditRouteImport } from './routes/audit'
 import { Route as BalanceRankingRouteImport } from './routes/balance-ranking'
 import { Route as BreakfastRouteImport } from './routes/breakfast'
 import { Route as BreakfastReceiptsRouteImport } from './routes/breakfast-receipts'
+import { Route as BusinessApprovalsRouteImport } from './routes/business-approvals'
 import { Route as CatalogRouteImport } from './routes/catalog'
 import { Route as CredentialsRouteImport } from './routes/credentials'
 import { Route as DutyStockRouteImport } from './routes/duty-stock'
@@ -26,6 +27,9 @@ import { Route as ExecutiveAnalyticsRouteImport } from './routes/executive-analy
 import { Route as ExecutiveOrdersRouteImport } from './routes/executive-orders'
 import { Route as FinanceRouteImport } from './routes/finance'
 import { Route as GodViewRouteImport } from './routes/god-view'
+import { Route as GreetingsRouteImport } from './routes/greetings'
+import { Route as GuidesRouteImport } from './routes/guides'
+import { Route as HotelOperationsRouteImport } from './routes/hotel-operations'
 import { Route as KdsRouteImport } from './routes/kds'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ManagerRouteImport } from './routes/manager'
@@ -37,9 +41,11 @@ import { Route as NotificationsRouteImport } from './routes/notifications'
 import { Route as OrderDiscountsRouteImport } from './routes/order-discounts'
 import { Route as OutletComparisonRouteImport } from './routes/outlet-comparison'
 import { Route as PaymentVerificationRouteImport } from './routes/payment-verification'
+import { Route as PeopleRouteImport } from './routes/people'
 import { Route as PerformanceTargetsRouteImport } from './routes/performance-targets'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as PromotionsRouteImport } from './routes/promotions'
+import { Route as ReceptionRouteImport } from './routes/reception'
 import { Route as ReportsRouteImport } from './routes/reports'
 import { Route as RestaurantRouteImport } from './routes/restaurant'
 import { Route as RunnerRouteImport } from './routes/runner'
@@ -62,6 +68,7 @@ import { Route as SplitSalesRouteImport } from './routes/split-sales'
 import { Route as SplitUnassignedRouteImport } from './routes/split-unassigned'
 import { Route as StaffShiftsRouteImport } from './routes/staff-shifts'
 import { Route as StockRequestsRouteImport } from './routes/stock-requests'
+import { Route as StocktakingRouteImport } from './routes/stocktaking'
 import { Route as StoresRouteImport } from './routes/stores'
 import { Route as SummaryRouteImport } from './routes/summary'
 import { Route as SupportRouteImport } from './routes/support'
@@ -154,6 +161,11 @@ const BreakfastReceiptsRoute = BreakfastReceiptsRouteImport.update({
   path: '/breakfast-receipts',
   getParentRoute: () => rootRouteImport,
 } as any)
+const BusinessApprovalsRoute = BusinessApprovalsRouteImport.update({
+  id: '/business-approvals',
+  path: '/business-approvals',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CatalogRoute = CatalogRouteImport.update({
   id: '/catalog',
   path: '/catalog',
@@ -187,6 +199,21 @@ const FinanceRoute = FinanceRouteImport.update({
 const GodViewRoute = GodViewRouteImport.update({
   id: '/god-view',
   path: '/god-view',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GreetingsRoute = GreetingsRouteImport.update({
+  id: '/greetings',
+  path: '/greetings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GuidesRoute = GuidesRouteImport.update({
+  id: '/guides',
+  path: '/guides',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HotelOperationsRoute = HotelOperationsRouteImport.update({
+  id: '/hotel-operations',
+  path: '/hotel-operations',
   getParentRoute: () => rootRouteImport,
 } as any)
 const KdsRoute = KdsRouteImport.update({
@@ -244,6 +271,11 @@ const PaymentVerificationRoute = PaymentVerificationRouteImport.update({
   path: '/payment-verification',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PeopleRoute = PeopleRouteImport.update({
+  id: '/people',
+  path: '/people',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PerformanceTargetsRoute = PerformanceTargetsRouteImport.update({
   id: '/performance-targets',
   path: '/performance-targets',
@@ -257,6 +289,11 @@ const PrivacyRoute = PrivacyRouteImport.update({
 const PromotionsRoute = PromotionsRouteImport.update({
   id: '/promotions',
   path: '/promotions',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReceptionRoute = ReceptionRouteImport.update({
+  id: '/reception',
+  path: '/reception',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ReportsRoute = ReportsRouteImport.update({
@@ -367,6 +404,11 @@ const StaffShiftsRoute = StaffShiftsRouteImport.update({
 const StockRequestsRoute = StockRequestsRouteImport.update({
   id: '/stock-requests',
   path: '/stock-requests',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StocktakingRoute = StocktakingRouteImport.update({
+  id: '/stocktaking',
+  path: '/stocktaking',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StoresRoute = StoresRouteImport.update({
@@ -593,6 +635,7 @@ export interface FileRoutesByFullPath {
   '/balance-ranking': typeof BalanceRankingRoute
   '/breakfast': typeof BreakfastRoute
   '/breakfast-receipts': typeof BreakfastReceiptsRoute
+  '/business-approvals': typeof BusinessApprovalsRoute
   '/catalog': typeof CatalogRoute
   '/credentials': typeof CredentialsRoute
   '/duty-stock': typeof DutyStockRoute
@@ -600,6 +643,9 @@ export interface FileRoutesByFullPath {
   '/executive-orders': typeof ExecutiveOrdersRoute
   '/finance': typeof FinanceRoute
   '/god-view': typeof GodViewRoute
+  '/greetings': typeof GreetingsRoute
+  '/guides': typeof GuidesRoute
+  '/hotel-operations': typeof HotelOperationsRoute
   '/kds': typeof KdsRoute
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
@@ -611,9 +657,11 @@ export interface FileRoutesByFullPath {
   '/order-discounts': typeof OrderDiscountsRoute
   '/outlet-comparison': typeof OutletComparisonRoute
   '/payment-verification': typeof PaymentVerificationRoute
+  '/people': typeof PeopleRoute
   '/performance-targets': typeof PerformanceTargetsRoute
   '/privacy': typeof PrivacyRoute
   '/promotions': typeof PromotionsRoute
+  '/reception': typeof ReceptionRoute
   '/reports': typeof ReportsRoute
   '/restaurant': typeof RestaurantRoute
   '/runner': typeof RunnerRoute
@@ -636,6 +684,7 @@ export interface FileRoutesByFullPath {
   '/split-unassigned': typeof SplitUnassignedRoute
   '/staff-shifts': typeof StaffShiftsRoute
   '/stock-requests': typeof StockRequestsRoute
+  '/stocktaking': typeof StocktakingRoute
   '/stores': typeof StoresRoute
   '/summary': typeof SummaryRoute
   '/support': typeof SupportRoute
@@ -689,6 +738,7 @@ export interface FileRoutesByTo {
   '/balance-ranking': typeof BalanceRankingRoute
   '/breakfast': typeof BreakfastRoute
   '/breakfast-receipts': typeof BreakfastReceiptsRoute
+  '/business-approvals': typeof BusinessApprovalsRoute
   '/catalog': typeof CatalogRoute
   '/credentials': typeof CredentialsRoute
   '/duty-stock': typeof DutyStockRoute
@@ -696,6 +746,9 @@ export interface FileRoutesByTo {
   '/executive-orders': typeof ExecutiveOrdersRoute
   '/finance': typeof FinanceRoute
   '/god-view': typeof GodViewRoute
+  '/greetings': typeof GreetingsRoute
+  '/guides': typeof GuidesRoute
+  '/hotel-operations': typeof HotelOperationsRoute
   '/kds': typeof KdsRoute
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
@@ -707,9 +760,11 @@ export interface FileRoutesByTo {
   '/order-discounts': typeof OrderDiscountsRoute
   '/outlet-comparison': typeof OutletComparisonRoute
   '/payment-verification': typeof PaymentVerificationRoute
+  '/people': typeof PeopleRoute
   '/performance-targets': typeof PerformanceTargetsRoute
   '/privacy': typeof PrivacyRoute
   '/promotions': typeof PromotionsRoute
+  '/reception': typeof ReceptionRoute
   '/reports': typeof ReportsRoute
   '/restaurant': typeof RestaurantRoute
   '/runner': typeof RunnerRoute
@@ -732,6 +787,7 @@ export interface FileRoutesByTo {
   '/split-unassigned': typeof SplitUnassignedRoute
   '/staff-shifts': typeof StaffShiftsRoute
   '/stock-requests': typeof StockRequestsRoute
+  '/stocktaking': typeof StocktakingRoute
   '/stores': typeof StoresRoute
   '/summary': typeof SummaryRoute
   '/support': typeof SupportRoute
@@ -786,6 +842,7 @@ export interface FileRoutesById {
   '/balance-ranking': typeof BalanceRankingRoute
   '/breakfast': typeof BreakfastRoute
   '/breakfast-receipts': typeof BreakfastReceiptsRoute
+  '/business-approvals': typeof BusinessApprovalsRoute
   '/catalog': typeof CatalogRoute
   '/credentials': typeof CredentialsRoute
   '/duty-stock': typeof DutyStockRoute
@@ -793,6 +850,9 @@ export interface FileRoutesById {
   '/executive-orders': typeof ExecutiveOrdersRoute
   '/finance': typeof FinanceRoute
   '/god-view': typeof GodViewRoute
+  '/greetings': typeof GreetingsRoute
+  '/guides': typeof GuidesRoute
+  '/hotel-operations': typeof HotelOperationsRoute
   '/kds': typeof KdsRoute
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
@@ -804,9 +864,11 @@ export interface FileRoutesById {
   '/order-discounts': typeof OrderDiscountsRoute
   '/outlet-comparison': typeof OutletComparisonRoute
   '/payment-verification': typeof PaymentVerificationRoute
+  '/people': typeof PeopleRoute
   '/performance-targets': typeof PerformanceTargetsRoute
   '/privacy': typeof PrivacyRoute
   '/promotions': typeof PromotionsRoute
+  '/reception': typeof ReceptionRoute
   '/reports': typeof ReportsRoute
   '/restaurant': typeof RestaurantRoute
   '/runner': typeof RunnerRoute
@@ -829,6 +891,7 @@ export interface FileRoutesById {
   '/split-unassigned': typeof SplitUnassignedRoute
   '/staff-shifts': typeof StaffShiftsRoute
   '/stock-requests': typeof StockRequestsRoute
+  '/stocktaking': typeof StocktakingRoute
   '/stores': typeof StoresRoute
   '/summary': typeof SummaryRoute
   '/support': typeof SupportRoute
@@ -884,6 +947,7 @@ export interface FileRouteTypes {
     | '/balance-ranking'
     | '/breakfast'
     | '/breakfast-receipts'
+    | '/business-approvals'
     | '/catalog'
     | '/credentials'
     | '/duty-stock'
@@ -891,6 +955,9 @@ export interface FileRouteTypes {
     | '/executive-orders'
     | '/finance'
     | '/god-view'
+    | '/greetings'
+    | '/guides'
+    | '/hotel-operations'
     | '/kds'
     | '/login'
     | '/manager'
@@ -902,9 +969,11 @@ export interface FileRouteTypes {
     | '/order-discounts'
     | '/outlet-comparison'
     | '/payment-verification'
+    | '/people'
     | '/performance-targets'
     | '/privacy'
     | '/promotions'
+    | '/reception'
     | '/reports'
     | '/restaurant'
     | '/runner'
@@ -927,6 +996,7 @@ export interface FileRouteTypes {
     | '/split-unassigned'
     | '/staff-shifts'
     | '/stock-requests'
+    | '/stocktaking'
     | '/stores'
     | '/summary'
     | '/support'
@@ -980,6 +1050,7 @@ export interface FileRouteTypes {
     | '/balance-ranking'
     | '/breakfast'
     | '/breakfast-receipts'
+    | '/business-approvals'
     | '/catalog'
     | '/credentials'
     | '/duty-stock'
@@ -987,6 +1058,9 @@ export interface FileRouteTypes {
     | '/executive-orders'
     | '/finance'
     | '/god-view'
+    | '/greetings'
+    | '/guides'
+    | '/hotel-operations'
     | '/kds'
     | '/login'
     | '/manager'
@@ -998,9 +1072,11 @@ export interface FileRouteTypes {
     | '/order-discounts'
     | '/outlet-comparison'
     | '/payment-verification'
+    | '/people'
     | '/performance-targets'
     | '/privacy'
     | '/promotions'
+    | '/reception'
     | '/reports'
     | '/restaurant'
     | '/runner'
@@ -1023,6 +1099,7 @@ export interface FileRouteTypes {
     | '/split-unassigned'
     | '/staff-shifts'
     | '/stock-requests'
+    | '/stocktaking'
     | '/stores'
     | '/summary'
     | '/support'
@@ -1076,6 +1153,7 @@ export interface FileRouteTypes {
     | '/balance-ranking'
     | '/breakfast'
     | '/breakfast-receipts'
+    | '/business-approvals'
     | '/catalog'
     | '/credentials'
     | '/duty-stock'
@@ -1083,6 +1161,9 @@ export interface FileRouteTypes {
     | '/executive-orders'
     | '/finance'
     | '/god-view'
+    | '/greetings'
+    | '/guides'
+    | '/hotel-operations'
     | '/kds'
     | '/login'
     | '/manager'
@@ -1094,9 +1175,11 @@ export interface FileRouteTypes {
     | '/order-discounts'
     | '/outlet-comparison'
     | '/payment-verification'
+    | '/people'
     | '/performance-targets'
     | '/privacy'
     | '/promotions'
+    | '/reception'
     | '/reports'
     | '/restaurant'
     | '/runner'
@@ -1119,6 +1202,7 @@ export interface FileRouteTypes {
     | '/split-unassigned'
     | '/staff-shifts'
     | '/stock-requests'
+    | '/stocktaking'
     | '/stores'
     | '/summary'
     | '/support'
@@ -1173,6 +1257,7 @@ export interface RootRouteChildren {
   BalanceRankingRoute: typeof BalanceRankingRoute
   BreakfastRoute: typeof BreakfastRoute
   BreakfastReceiptsRoute: typeof BreakfastReceiptsRoute
+  BusinessApprovalsRoute: typeof BusinessApprovalsRoute
   CatalogRoute: typeof CatalogRoute
   CredentialsRoute: typeof CredentialsRoute
   DutyStockRoute: typeof DutyStockRoute
@@ -1180,6 +1265,9 @@ export interface RootRouteChildren {
   ExecutiveOrdersRoute: typeof ExecutiveOrdersRoute
   FinanceRoute: typeof FinanceRoute
   GodViewRoute: typeof GodViewRoute
+  GreetingsRoute: typeof GreetingsRoute
+  GuidesRoute: typeof GuidesRoute
+  HotelOperationsRoute: typeof HotelOperationsRoute
   KdsRoute: typeof KdsRoute
   LoginRoute: typeof LoginRoute
   ManagerRoute: typeof ManagerRoute
@@ -1191,9 +1279,11 @@ export interface RootRouteChildren {
   OrderDiscountsRoute: typeof OrderDiscountsRoute
   OutletComparisonRoute: typeof OutletComparisonRoute
   PaymentVerificationRoute: typeof PaymentVerificationRoute
+  PeopleRoute: typeof PeopleRoute
   PerformanceTargetsRoute: typeof PerformanceTargetsRoute
   PrivacyRoute: typeof PrivacyRoute
   PromotionsRoute: typeof PromotionsRoute
+  ReceptionRoute: typeof ReceptionRoute
   ReportsRoute: typeof ReportsRoute
   RestaurantRoute: typeof RestaurantRoute
   RunnerRoute: typeof RunnerRoute
@@ -1216,6 +1306,7 @@ export interface RootRouteChildren {
   SplitUnassignedRoute: typeof SplitUnassignedRoute
   StaffShiftsRoute: typeof StaffShiftsRoute
   StockRequestsRoute: typeof StockRequestsRoute
+  StocktakingRoute: typeof StocktakingRoute
   StoresRoute: typeof StoresRoute
   SummaryRoute: typeof SummaryRoute
   SupportRoute: typeof SupportRoute
@@ -1329,6 +1420,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BreakfastReceiptsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/business-approvals': {
+      id: '/business-approvals'
+      path: '/business-approvals'
+      fullPath: '/business-approvals'
+      preLoaderRoute: typeof BusinessApprovalsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/catalog': {
       id: '/catalog'
       path: '/catalog'
@@ -1376,6 +1474,27 @@ declare module '@tanstack/react-router' {
       path: '/god-view'
       fullPath: '/god-view'
       preLoaderRoute: typeof GodViewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/greetings': {
+      id: '/greetings'
+      path: '/greetings'
+      fullPath: '/greetings'
+      preLoaderRoute: typeof GreetingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/guides': {
+      id: '/guides'
+      path: '/guides'
+      fullPath: '/guides'
+      preLoaderRoute: typeof GuidesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/hotel-operations': {
+      id: '/hotel-operations'
+      path: '/hotel-operations'
+      fullPath: '/hotel-operations'
+      preLoaderRoute: typeof HotelOperationsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/kds': {
@@ -1455,6 +1574,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PaymentVerificationRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/people': {
+      id: '/people'
+      path: '/people'
+      fullPath: '/people'
+      preLoaderRoute: typeof PeopleRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/performance-targets': {
       id: '/performance-targets'
       path: '/performance-targets'
@@ -1474,6 +1600,13 @@ declare module '@tanstack/react-router' {
       path: '/promotions'
       fullPath: '/promotions'
       preLoaderRoute: typeof PromotionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reception': {
+      id: '/reception'
+      path: '/reception'
+      fullPath: '/reception'
+      preLoaderRoute: typeof ReceptionRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/reports': {
@@ -1628,6 +1761,13 @@ declare module '@tanstack/react-router' {
       path: '/stock-requests'
       fullPath: '/stock-requests'
       preLoaderRoute: typeof StockRequestsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/stocktaking': {
+      id: '/stocktaking'
+      path: '/stocktaking'
+      fullPath: '/stocktaking'
+      preLoaderRoute: typeof StocktakingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/stores': {
@@ -1945,6 +2085,7 @@ const rootRouteChildren: RootRouteChildren = {
   BalanceRankingRoute: BalanceRankingRoute,
   BreakfastRoute: BreakfastRoute,
   BreakfastReceiptsRoute: BreakfastReceiptsRoute,
+  BusinessApprovalsRoute: BusinessApprovalsRoute,
   CatalogRoute: CatalogRoute,
   CredentialsRoute: CredentialsRoute,
   DutyStockRoute: DutyStockRoute,
@@ -1952,6 +2093,9 @@ const rootRouteChildren: RootRouteChildren = {
   ExecutiveOrdersRoute: ExecutiveOrdersRoute,
   FinanceRoute: FinanceRoute,
   GodViewRoute: GodViewRoute,
+  GreetingsRoute: GreetingsRoute,
+  GuidesRoute: GuidesRoute,
+  HotelOperationsRoute: HotelOperationsRoute,
   KdsRoute: KdsRoute,
   LoginRoute: LoginRoute,
   ManagerRoute: ManagerRoute,
@@ -1963,9 +2107,11 @@ const rootRouteChildren: RootRouteChildren = {
   OrderDiscountsRoute: OrderDiscountsRoute,
   OutletComparisonRoute: OutletComparisonRoute,
   PaymentVerificationRoute: PaymentVerificationRoute,
+  PeopleRoute: PeopleRoute,
   PerformanceTargetsRoute: PerformanceTargetsRoute,
   PrivacyRoute: PrivacyRoute,
   PromotionsRoute: PromotionsRoute,
+  ReceptionRoute: ReceptionRoute,
   ReportsRoute: ReportsRoute,
   RestaurantRoute: RestaurantRoute,
   RunnerRoute: RunnerRoute,
@@ -1988,6 +2134,7 @@ const rootRouteChildren: RootRouteChildren = {
   SplitUnassignedRoute: SplitUnassignedRoute,
   StaffShiftsRoute: StaffShiftsRoute,
   StockRequestsRoute: StockRequestsRoute,
+  StocktakingRoute: StocktakingRoute,
   StoresRoute: StoresRoute,
   SummaryRoute: SummaryRoute,
   SupportRoute: SupportRoute,

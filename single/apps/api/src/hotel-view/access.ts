@@ -49,7 +49,7 @@ export function parse<T extends z.ZodType>(schema: T, body: unknown): z.output<T
 const digest = (s: string) => createHash('sha256').update(s).digest('hex');
 export async function owned(db: PrismaClient, user: StaffUserData) {
   const owners = user.roles.filter((r) => r.role === 'group_admin' && !r.outletId);
-  if (!owners.length) throw new ForbiddenException('Hotel owner access required.');
+  if (!owners.length) throw new ForbiddenException('Super Admin access required.');
   return [...(await resolveStaffTenantScope(db, owners)).propertyIds];
 }
 export async function check(db: PrismaClient, user: StaffUserData, p: string, admin = false) {
@@ -81,7 +81,7 @@ export class ViewGuard implements CanActivate {
         !claims.fid ||
         !session.user.roles.some((r) => r.role === 'group_admin' && !r.outletId)
       )
-        throw new ForbiddenException('Hotel owner access required.');
+        throw new ForbiddenException('Super Admin access required.');
       const id = session.user.id,
         token = randomBytes(32).toString('hex');
       const user = await this.db.user.findUniqueOrThrow({

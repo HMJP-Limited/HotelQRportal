@@ -1,10 +1,11 @@
+import { BusinessInterceptor } from './auth/business-policy.js';
 import { HotelViewModule } from './hotel-view/view.module.js';
 import { StaffMcpModule } from './mcp/mcp.module.js';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { LoggerModule } from 'nestjs-pino';
 import { privateLogPaths, privateRequestSerializer } from './common/private-logging.js';
-import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { HealthModule } from './health/health.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { AuthModule } from './auth/auth.module.js';
@@ -115,6 +116,7 @@ import { CORRELATION_HEADER, resolveCorrelationId } from './telemetry/correlatio
     ReportsModule,
   ],
   providers: [
+    { provide: APP_INTERCEPTOR, useClass: BusinessInterceptor },
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },
     { provide: APP_GUARD, useClass: AbuseThrottlerGuard },
   ],

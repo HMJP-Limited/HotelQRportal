@@ -309,7 +309,13 @@ function ScanDialog({
   );
 }
 
-function CameraReader({ read }: { read: (code: string) => void }) {
+export function CameraReader({
+  read,
+  slip = false,
+}: {
+  read: (code: string) => void;
+  slip?: boolean;
+}) {
   const video = useRef<HTMLVideoElement>(null);
   const [error, fail] = useState(false);
   const cb = useRef(read);
@@ -338,9 +344,11 @@ function CameraReader({ read }: { read: (code: string) => void }) {
         v.srcObject = stream;
         await v.play();
         // Local decoder works on Windows even without a native BarcodeDetector.
-        const { BrowserMultiFormatReader, BarcodeFormat } = await import('@zxing/library');
+        const { BrowserMultiFormatReader, BarcodeFormat, DecodeHintType } =
+          await import('@zxing/library');
         if (!active) return;
-        const reader = new BrowserMultiFormatReader();
+        const hints = slip ? new Map([[DecodeHintType.TRY_HARDER, true]]) : undefined;
+        const reader = new BrowserMultiFormatReader(hints);
         function loop() {
           if (!active) return;
           let code = '';
@@ -370,15 +378,25 @@ function CameraReader({ read }: { read: (code: string) => void }) {
     }
     void start();
     return stop;
-  }, []);
+  }, [slip]);
   return error ? (
     <p role="alert">
-      Camera unavailable. Check camera access or use a USB scanner or product search.
+      Camera unavailable. Check camera access or use a USB scanner or enter the code manually.
     </p>
   ) : (
     <>
-      <p>Centre one product barcode in the frame.</p>
-      <video muted playsInline ref={video} aria-label="Product camera preview" />
+      <p>
+        {slip
+          ? 'Centre the slip barcode or QR code in the frame.'
+          : 'Centre one product barcode in the frame.'}
+      </p>
+      <video
+        muted
+        playsInline
+        ref={video}
+        style={slip ? { width: '100%', maxWidth: 420 } : undefined}
+        aria-label={slip ? 'Slip camera preview' : 'Product camera preview'}
+      />
     </>
   );
 }

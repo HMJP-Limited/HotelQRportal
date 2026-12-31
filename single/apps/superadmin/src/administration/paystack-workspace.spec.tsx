@@ -33,6 +33,9 @@ describe('Paystack workspaces', () => {
       </QueryClientProvider>,
     );
     expect(html).toContain('Gateway key required');
+    expect(html).toContain('Guest Check and Sales Receipt');
+    expect(html).toContain('<option value="barcode" selected="">Barcode (Code 128)');
+    expect(html).toContain('<option value="qr">QR code</option>');
     expect(html).toContain('2 <em>/ 100</em>');
     expect(html).toContain('<strong>1</strong><small>Ready to assign</small>');
     expect(html).toContain('₦125.00');

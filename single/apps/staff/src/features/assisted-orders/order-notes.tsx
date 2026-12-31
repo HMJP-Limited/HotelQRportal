@@ -1,3 +1,4 @@
+import { OrderTimes } from '../order-times';
 import { ReasonField } from '@hotelqr/report-ui';
 import { NotebookPen } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -9,6 +10,7 @@ import './order-notes.css';
 
 type Props = { outletId: string; reference: string };
 type Details = {
+  placedAt: string;
   number: string;
   outlet: string;
   timeZone: string;
@@ -129,6 +131,7 @@ function NotesDialog({ outletId, reference, close }: Props & { close: () => void
         <section>
           <strong>
             {data.outlet} · {data.number}
+            <OrderTimes order={data} zone={data.timeZone} />
           </strong>
           {done && (
             <strong role="status">
@@ -167,7 +170,7 @@ function NotesDialog({ outletId, reference, close }: Props & { close: () => void
                 <label>
                   Reason for linking
                   <ReasonField
-                    category="order"
+                    category="link"
                     required
                     minLength={5}
                     maxLength={300}
@@ -192,9 +195,7 @@ function NotesDialog({ outletId, reference, close }: Props & { close: () => void
                               {b.outlet} · {b.number}
                             </p>
                             <small>
-                              {new Date(b.placedAt).toLocaleString('en-GB', {
-                                timeZone: data.timeZone,
-                              })}
+                              <OrderTimes order={b} zone={data.timeZone} />
                             </small>
                             {b.items.map((i, index) => (
                               <p key={index}>

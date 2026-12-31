@@ -5,17 +5,42 @@
 }
 .item-count-table table {
   width: 100%;
-  min-width: 560px;
+  min-width: 420px;
+  border-collapse: collapse;
+  table-layout: fixed;
 }
-.item-count-table table tr > :first-child {
+.item-count-table table :is(th, td) {
+  padding: 5px 2px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.item-count-table thead th {
+  font-size: 12px;
+  background: var(--staff-ink);
+  color: var(--staff-paper);
+}
+.item-count-table thead th:last-child {
+  width: 20%;
+}
+.item-count-table tbody {
+  border-bottom: 1px solid var(--staff-line);
+}
+.item-count-table .item-sale {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 6px 0;
   text-align: left;
 }
-.item-count-table table tr > :nth-child(n + 2) {
-  text-align: right;
+.item-count-table .item-sale span:last-child {
   white-space: nowrap;
 }
-.item-count-table table tr > :is(:nth-child(2), :nth-child(3), :nth-child(4)) {
-  text-align: center;
+.item-count-table input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  vertical-align: middle;
+  cursor: pointer;
 }
 .item-count-table tfoot {
   font-weight: bold;
@@ -38,4 +63,50 @@
   background: #452f10;
   color: #ffe4a4;
   border-color: #e1b35a;
+}
+.item-count-table table td.stock-trace {
+  text-align: left;
+  padding: 6px 10px;
+  line-height: 1.55;
+  font-size: 0.875rem;
+  background: color-mix(in srgb, var(--staff-ink) 4%, transparent);
+}
+.stock-trace summary {
+  font-weight: 650;
+  cursor: pointer;
+  padding-block: 4px;
+}
+.stock-trace ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.stock-trace li,
+.stock-check,
+.stock-check label {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+}
+.stock-trace li {
+  border-top: 1px solid var(--staff-line);
+  padding: 6px 0;
+}
+.stock-check {
+  justify-content: space-between;
+  padding: 4px 8px;
+  font-size: 0.875rem;
+}
+.stock-check input {
+  width: 7em;
+  min-height: 36px;
+  text-align: right;
+}
+.stock-check output[data-difference='true'] {
+  font-weight: 700;
+  background: #fff0da;
+  padding: 4px 9px;
+  color: #733a0a;
+  border-radius: 5px;
 }

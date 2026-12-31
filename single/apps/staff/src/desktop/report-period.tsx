@@ -2,6 +2,7 @@ import './report-period.css';
 
 export const titles = {
   shift: 'My shift',
+  last_shift: 'My Last Shift',
   today: 'Today',
   day: 'Daily',
   week: 'Weekly',
@@ -12,7 +13,21 @@ export const titles = {
   all: 'All dates',
 };
 type Kind = keyof typeof titles;
-export type Selection = { kind: Kind; anchor?: string; through?: string };
+export type Selection = {
+  kind: Kind;
+  anchor?: string;
+  through?: string;
+  fromTime?: string;
+  untilTime?: string;
+};
+export function rangeTimes(v: Selection) {
+  return v.kind === 'range'
+    ? {
+        ...(v.fromTime ? { fromTime: v.fromTime } : {}),
+        ...(v.untilTime ? { untilTime: v.untilTime } : {}),
+      }
+    : {};
+}
 
 // Do date-only arithmetic in UTC. The API supplies the hotel date and maps the
 // inclusive bounds to local midnights, including across clock changes.
@@ -47,9 +62,14 @@ export function bounds(value: Selection, today: string, limit = 370) {
         ? 'Choose today or an earlier date.'
         : start > end
           ? 'End date must be on or after the start date.'
-          : Date.parse(end) - Date.parse(start) >= limit * 86400000
-            ? 'Choose up to ' + limit + ' calendar days.'
-            : '';
+          : value.kind === 'range' &&
+              start === end &&
+              value.untilTime &&
+              (value.fromTime || '00:00') >= value.untilTime
+            ? 'End time must follow start time. Choose the next date for overnight reports.'
+            : Date.parse(end) - Date.parse(start) >= limit * 86400000
+              ? 'Choose up to ' + limit + ' calendar days.'
+              : '';
   return { start, end, error };
 }
 
@@ -60,6 +80,7 @@ export function PeriodPicker({
   options,
   label,
   limit,
+  times,
 }: {
   today: string;
   value: Selection;
@@ -67,6 +88,7 @@ export function PeriodPicker({
   options: Kind[];
   label: string;
   limit?: number;
+  times?: boolean;
 }) {
   const { kind } = value;
   const { start, end, error } = bounds(value, today, limit);
@@ -79,7 +101,9 @@ export function PeriodPicker({
         disabled={!today}
         onChange={(e) => {
           const next = e.target.value as Kind;
-          const anchor = ['shift', 'today', 'all'].includes(next) ? undefined : value.anchor;
+          const anchor = ['shift', 'last_shift', 'today', 'all'].includes(next)
+            ? undefined
+            : value.anchor;
           change({ kind: next, anchor });
         }}
       >
@@ -89,7 +113,7 @@ export function PeriodPicker({
           </option>
         ))}
       </select>
-      {!['shift', 'today', 'all'].includes(kind) && (
+      {!['shift', 'last_shift', 'today', 'all'].includes(kind) && (
         <>
           <input
             type="date"
@@ -100,6 +124,14 @@ export function PeriodPicker({
           />
           {range && (
             <>
+              {times && (
+                <input
+                  type="time"
+                  aria-label={label + ' start time'}
+                  value={value.fromTime ?? ''}
+                  onChange={(e) => change({ ...value, fromTime: e.target.value })}
+                />
+              )}
               <span>to</span>
               <input
                 type="date"
@@ -109,6 +141,27 @@ export function PeriodPicker({
                 value={end}
                 onChange={(e) => change({ ...value, through: e.target.value })}
               />
+              {times && (
+                <>
+                  <input
+                    type="time"
+                    aria-label={label + ' end time'}
+                    value={value.untilTime ?? ''}
+                    onChange={(e) => change({ ...value, untilTime: e.target.value })}
+                  />
+                  <small>Hotel time · End time excluded · Leave times blank for full days</small>
+                  {(value.fromTime || value.untilTime) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        change({ ...value, fromTime: undefined, untilTime: undefined })
+                      }
+                    >
+                      Clear times
+                    </button>
+                  )}
+                </>
+              )}
             </>
           )}
           {error ? (

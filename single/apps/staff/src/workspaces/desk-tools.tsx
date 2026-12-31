@@ -1,3 +1,6 @@
+import { Oversight } from '../features/oversight.js';
+import { DeskTable } from './desk-table.js';
+import { GreetingsWorkspace } from '@hotelqr/report-ui/greetings';
 import { OutletStock, ProjectVault } from '@hotelqr/report-ui/operations';
 import { Boxes } from 'lucide-react';
 import { KeyRound } from 'lucide-react';
@@ -68,26 +71,39 @@ function Permissions({ p, user }: { p: string; user: string }) {
         </label>
         {[...new Set(hotel.roles.map((r) => r.role.replaceAll('_', ' ')))].join(' · ')}
       </div>
-      {[true, false].map((flag) => (
-        <section key={String(flag)} className="rk-card">
-          <h2>{flag ? 'Additional permissions' : 'Role access'}</h2>
-          {rows
-            .filter((r) => r.additional === flag)
-            .map((r, i) => (
-              <p key={i}>
-                <strong>{r.label}</strong> · {r.area} ·{' '}
-                {r.sites.has('*')
-                  ? 'All outlets'
-                  : hotel.outlets
-                      .filter((o) => r.sites.has(o.id))
-                      .map((o) => o.name)
-                      .join(', ')}{' '}
-                {r.note}
-              </p>
-            ))}
-          {!rows.some((r) => r.additional === flag) && <p>No matching permissions</p>}
-        </section>
-      ))}
+      {[true, false].map((flag) => {
+        const title = flag ? 'Additional permissions' : 'Role access';
+        const subset = rows.filter((r) => r.additional === flag);
+        return (
+          <section className="ws-access" key={title}>
+            <h2>
+              {title} <small>{subset.length}</small>
+            </h2>
+            {subset.length ? (
+              <DeskTable
+                label={title}
+                headers={['Permission', 'Area', 'Outlet access', 'Conditions']}
+                rows={subset.map((r, i) => ({
+                  key: String(i),
+                  cells: [
+                    r.label,
+                    r.area,
+                    r.sites.has('*')
+                      ? 'All outlets'
+                      : hotel.outlets
+                          .filter((o) => r.sites.has(o.id))
+                          .map((o) => o.name)
+                          .join(', '),
+                    r.note || '—',
+                  ],
+                }))}
+              />
+            ) : (
+              <p>No matching permissions</p>
+            )}
+          </section>
+        );
+      })}
     </>
   );
 }
@@ -157,6 +173,7 @@ export function useDeskTools(
   go: (id: string, record?: string, incurred?: string) => void,
   blind: boolean,
   day: string,
+  focus: string,
 ) {
   const visible = (path: string) => canSee(user, path, p, outlet || undefined);
   const inbox = useQueue(p, user.id, 'notifications', visible('/notifications'));
@@ -218,6 +235,7 @@ export function useDeskTools(
       (!blind || ['my-shifts', 'notifications', 'shift-handover'].includes(t.id)),
   );
   for (const t of team) pages.push([t.id, t.label, t.icon]);
+  if (visible('/greetings')) pages.push(['greetings', 'Greetings & Celebrations', BookText]);
   if (!blind && visible('/reports')) pages.push(['library', 'Shared reports', BookText]);
   if (!f && !blind && !sku.isError && sku.data?.some((x) => x.id === p && !x.storesOnly))
     pages.push(['sku', 'SKU & barcodes', ScanBarcode]);
@@ -225,6 +243,12 @@ export function useDeskTools(
     pages.push(['staff-directory', 'Staff directory', UsersRound]);
   if (!f && visible('/shift-reports')) pages.push(['staff-shifts', 'Shift history', Clock]);
   if (f && !reports.isError) {
+    if (
+      reports.data?.god ||
+      (reports.data?.transactions &&
+        user.roles.some((r) => r.propertyId === p && r.role === 'property_admin'))
+    )
+      pages.push(['god', 'Full reports & summaries', FileChartColumn]);
     if (reports.data?.transactions) pages.push(['transactions', 'Order reconciliation', Receipt]);
     if (reports.data?.tax) pages.push(['tax', 'Tax register', Stamp]);
     if (reports.data?.god && !outlet) pages.push(['comparison', 'Outlet comparison', ChartColumn]);
@@ -251,6 +275,7 @@ export function useDeskTools(
     if (item)
       body = (
         <TeamQueue
+          key={JSON.stringify([p, user.id, item.id, outlet])}
           p={p}
           user={user.id}
           id={item.id}
@@ -359,8 +384,21 @@ export function useDeskTools(
         case 'staff-shifts':
           body = <ShiftReports property={p} />;
           break;
+        case 'greetings':
+          body = <GreetingsWorkspace key={p} propertyId={p} request={api} userId={user.id} />;
+          break;
         case 'library':
           body = <Reports p={p} user={user.id} outlet={outlet} />;
+          break;
+        case 'god':
+          body = (
+            <Oversight
+              key={p + outlet}
+              area={reports.data?.god ? 'god' : 'transactions'}
+              property={p}
+              initialOutlet={outlet}
+            />
+          );
           break;
         case 'comparison':
           body = <OutletComparison property={p} />;
@@ -368,7 +406,15 @@ export function useDeskTools(
         case 'transactions':
         case 'tax':
           body = day ? (
-            <DeskLedger p={p} user={user.id} outlet={outlet} day={day} tax={page === 'tax'} />
+            <DeskLedger
+              key={focus + day + outlet}
+              initial={focus}
+              p={p}
+              user={user.id}
+              outlet={outlet}
+              day={day}
+              tax={page === 'tax'}
+            />
           ) : (
             <p>Report date unavailable</p>
           );
@@ -382,8 +428,8 @@ export function useDeskTools(
       page === 'staff-directory' ? (
         body
       ) : (
-        <main className="rk">
-          {!['comparison', 'staff-shifts', 'security', 'credentials', 'duty-stock'].includes(
+        <main className="rk" data-view={page}>
+          {!['god', 'comparison', 'staff-shifts', 'security', 'credentials', 'duty-stock'].includes(
             page,
           ) && <h1>{active[1]}</h1>}
           {item && (

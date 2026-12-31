@@ -1,3 +1,6 @@
+import { timedBill, orderClock } from '../finance/bill-balance.js';
+import { OutletRulesSchema } from '@hotelqr/contracts';
+import { outletRules } from '../printer/profiles.js';
 import { issuePdf } from '../printer/snapshot.js';
 import sharp from 'sharp';
 import {
@@ -45,6 +48,13 @@ import {
   type OrderDocument,
 } from '../order/receipt-pdf.js';
 
+const saveRules = z
+  .object({
+    outletId: z.string().uuid(),
+    revision: z.number().int().min(0),
+    rules: OutletRulesSchema,
+  })
+  .strict();
 const hotel = () => Param('propertyId', ParseUUIDPipe);
 const stock = ['receive', 'count', 'transfer', 'waste'];
 const dispatch = ['dispatch', 'room'];
@@ -66,6 +76,88 @@ export class PrintManagementController {
     private readonly receipts: ReceiptPrintingService,
     private readonly auth: AuthService,
   ) {}
+  @Get('rules')
+  async rules(@hotel() id: string, @CurrentUser() actor: StaffUserData) {
+    await this.receipts.read(id, actor);
+    const [locations, rows, devices] = await Promise.all([
+      this.db.outlet.findMany({
+        where: { propertyId: id },
+        select: { id: true, nameI18n: true },
+        orderBy: { id: 'asc' },
+      }),
+      profiles(this.db, id),
+      this.db.staffDevice.findMany({
+        where: { propertyId: id, status: 'approved', platform: 'windows' },
+        select: { terminal: true },
+      }),
+    ]);
+    const printers = [
+      ...new Set(
+        devices
+          .map((d) => (d.terminal as { printer?: string } | null)?.printer)
+          .filter((v): v is string => !!v && !/pdf|onenote|xps|fax/i.test(v)),
+      ),
+    ];
+    return {
+      printers,
+      outlets: locations
+        .map((o) => ({
+          id: o.id,
+          name: label(o.nameI18n),
+          rules: outletRules(rows, o.id),
+          revision: rows.find((r) => r.kind === 'rules:' + o.id)?.revision ?? 0,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    };
+  }
+  @Put('rules')
+  async updateRules(
+    @hotel() id: string,
+    @CurrentUser() actor: StaffUserData,
+    @Headers('x-step-up-token') token: string | undefined,
+    @Body(new ZodValidationPipe(saveRules)) body: z.infer<typeof saveRules>,
+  ) {
+    await this.receipts.read(id, actor);
+    if (!this.auth.verifyStepUp(token, actor.id))
+      throw new ForbiddenException({
+        error: {
+          code: 'STEP_UP_REQUIRED',
+          message: 'Verify your identity before changing outlet printing.',
+        },
+      });
+    const { revision, outletId, rules } = saveRules.parse(body);
+    const key = 'rules:' + outletId,
+      json = JSON.stringify(rules);
+    await this.db.$transaction(async (tx) => {
+      if (
+        !(await tx.outlet.findFirst({
+          where: { id: outletId, propertyId: id },
+          select: { id: true },
+        }))
+      )
+        throw new NotFoundException('Outlet unavailable');
+      const before = outletRules(await profiles(tx, id), outletId);
+      const count =
+        revision === 0
+          ? await tx.$executeRaw`INSERT INTO print_profiles ("propertyId",kind,settings) VALUES (${id},${key},${json}::jsonb) ON CONFLICT DO NOTHING`
+          : await tx.$executeRaw`UPDATE print_profiles SET settings=${json}::jsonb,revision=revision+1,"changedAt"=now() WHERE "propertyId"=${id} AND kind=${key} AND revision=${revision}`;
+      if (count !== 1)
+        throw new ConflictException('Printing rules changed. Reload before editing.');
+      await tx.auditLog.create({
+        data: {
+          propertyId: id,
+          actorId: actor.id,
+          actorType: 'staff',
+          action: 'admin.print_rules.updated',
+          targetType: 'outlet',
+          targetId: outletId,
+          before: { rules: before },
+          after: { revision: revision + 1, rules },
+        },
+      });
+    });
+    return this.rules(id, actor);
+  }
   @Get()
   async read(@hotel() id: string, @CurrentUser() actor: StaffUserData) {
     const settings = await this.receipts.read(id, actor),
@@ -409,7 +501,8 @@ export async function renderRecord(
   print = true,
 ) {
   const head = await letterhead(db, id),
-    style = profile(await profiles(db, id), kind),
+    settings = await profiles(db, id),
+    style = profile(settings, kind),
     rows: SheetRow[] = [];
   let title: string;
   let site: string | undefined;
@@ -472,6 +565,7 @@ export async function renderRecord(
         status: { notIn: ['cancelled', 'voided', 'expired', 'cart_pending'] },
       },
       include: {
+        ...timedBill,
         outlet: true,
         room: true,
         table: true,
@@ -481,6 +575,7 @@ export async function renderRecord(
     if (!o) throw new NotFoundException();
     site = o.outletId;
     title = o.number;
+    const clock = orderClock(o);
     internal = o.paymentMethod === 'owner_internal';
     if (o.dailyNumber) rows.push(['Record ID: ' + o.dailyNumber, undefined, 'heading']);
     rows.push(
@@ -493,7 +588,17 @@ export async function renderRecord(
             ? 'Table ' + o.table.label.replace(/^table\s+/i, '')
             : 'Pickup',
       ],
-      ['Ordered', stamp(o.placedAt, head.zone) ?? ''],
+      ['Order time', stamp(o.placedAt, head.zone) ?? 'Unavailable'],
+      [
+        'Paid time',
+        clock.paidAt
+          ? (clock.clockState === 'Partial' ? 'Partial · ' : '') + stamp(clock.paidAt, head.zone)
+          : clock.postedAt
+            ? 'Room posting'
+            : clock.clockState === 'Paid'
+              ? 'Unavailable'
+              : clock.clockState,
+      ],
       ['Items', 'Qty', 'heading'],
     );
     for (const item of o.items) {
@@ -519,5 +624,13 @@ export async function renderRecord(
     ? await issuePdf(reply, bytes, db, actor.id, id, site ?? 'property', kind, ref, content)
     : bytes;
   await recordDocument(db, id, actor.id, kind, title, issued !== bytes);
-  return pdf(reply, await copies(issued, print ? style.copies : 1), kind);
+  const target = site ?? outletId;
+  const rule =
+    print && target
+      ? outletRules(settings, target).find(
+          (r) => r.kind === kind && r.event === (issued === bytes ? 'manual' : 'reprint'),
+        )
+      : undefined;
+  if (rule?.copies === 0) throw new ForbiddenException('Printing disabled for this outlet.');
+  return pdf(reply, await copies(issued, print ? (rule?.copies ?? style.copies) : 1), kind);
 }

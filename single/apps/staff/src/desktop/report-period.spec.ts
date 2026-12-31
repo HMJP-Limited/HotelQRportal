@@ -45,3 +45,14 @@ it('uses only photos and counts in the current menu, including uncategorised ser
   expect(categoryTiles(menuView(menu, 'drinks').items)[0]?.photo.imageUrl).toBe('wine.webp');
   expect(categoryTiles(menuView(menu, 'services').items)[0]?.name).toBe('Laundry');
 });
+
+it('rejects reversed same-day times and permits exact overnight ranges', () => {
+  const range = {
+    kind: 'range' as const,
+    anchor: '2026-12-27',
+    fromTime: '23:30',
+    untilTime: '08:00',
+  };
+  expect(bounds(range, '2026-12-28').error).toContain('End time');
+  expect(bounds({ ...range, through: '2026-12-28' }, '2026-12-28').error).toBe('');
+});

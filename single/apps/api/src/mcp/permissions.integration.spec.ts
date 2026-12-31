@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
-import { staffTaskKeys } from '@hotelqr/contracts';
+import { staffTaskKeys, staffAssignment, hotelManagerTasks } from '@hotelqr/contracts';
 import { it, expect } from 'vitest';
 import { myTasks } from '../staff/tasks.js';
 
@@ -56,6 +56,17 @@ it('reloads every task on expiry, inherited membership, blocks, removal and role
         expect(await effective()).toEqual(all);
         await tx.roleAssignment.update({ where: { id: assignment }, data: { role: 'waiter' } });
         actor.roles[0]!.role = 'waiter';
+        expect(await effective()).toEqual([]);
+        await tx.roleAssignment.update({ where: { id: assignment }, data: { role: 'manager' } });
+        actor.roles[0] = staffAssignment({ role: 'manager', propertyId });
+        expect(await effective()).toEqual([...hotelManagerTasks].sort());
+        const extra = staffTaskKeys.find((k) => !hotelManagerTasks.some((t) => t === k))!;
+        await tx.$executeRaw`update staff_page_grants set role='manager',tasks=array[${extra}]::text[] where assignment_id=${assignment}`;
+        expect(await effective()).toEqual([...hotelManagerTasks, extra].sort());
+        await tx.roleAssignment.update({
+          where: { id: assignment },
+          data: { scope: 'unassigned' },
+        });
         expect(await effective()).toEqual([]);
         throw rollback;
       }),

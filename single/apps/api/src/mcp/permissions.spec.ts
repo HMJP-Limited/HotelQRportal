@@ -57,7 +57,8 @@ describe('MCP permission boundaries', () => {
     }
   });
   it('provides the full property directory to an owner', () => {
-    expect(roleNames).toHaveLength(12);
+    expect(roleNames).toHaveLength(15);
+    expect(roleNames).not.toContain('manager');
     expect(names(access('group_admin'))).toEqual(
       toolDirectory()
         .map((t) => t.name)
@@ -103,7 +104,31 @@ describe('MCP permission boundaries', () => {
   it.each(staffTaskKeys)('maps %s without crossing hotel, outlet or consent boundaries', (k) => {
     const a = access('fixture', [k]);
     const assigned = names(a);
-    expect(assigned.length).toBeGreaterThan(0);
+    // Interactive operational reviews and decisions are excluded from delegated MCP access.
+    if (
+      k.startsWith('greetings.') ||
+      k.startsWith('ops.') ||
+      k.startsWith('duty.') ||
+      k.startsWith('reception.') ||
+      k.startsWith('booking.') ||
+      k.startsWith('pricing.') ||
+      k === 'workspace.configure' ||
+      k.startsWith('correction.') ||
+      k.startsWith('night.') ||
+      k.startsWith('pilot.') ||
+      k.startsWith('report.') ||
+      k.startsWith('drawer.') ||
+      k.startsWith('repair.') ||
+      // Interactive shift reports and exports never confer delegated shift-management rights.
+      k === 'shifts.history' ||
+      k === 'shifts.print' ||
+      k === 'shifts.spreadsheet' ||
+      k === 'shifts.backdate' ||
+      k === 'shifts.create_missing' ||
+      k.startsWith('roomstock.')
+    )
+      expect(assigned).toEqual([]);
+    else expect(assigned.length).toBeGreaterThan(0);
     expect(names(access('fixture', [k], 'other'))).toEqual([]);
     const other = access('fixture', [k], 'p', 'other');
     other.grant.outletId = 'o';

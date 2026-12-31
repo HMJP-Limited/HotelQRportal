@@ -1,3 +1,13 @@
+import { GuestPolicies } from './administration/guest-policies.js';
+import { guestPages, type GuestPage } from '@hotelqr/contracts';
+import { ReceptionPolicy } from './administration/reception-policy.js';
+import { ReceptionCalendar } from './administration/reception-calendar.js';
+import { ReceptionTiming } from './administration/reception-timing.js';
+import { ReceptionLayout } from './administration/reception-layout.js';
+import { GuideLibrary } from '@hotelqr/report-ui/guides';
+import { People } from '@hotelqr/report-ui/people';
+import { io } from 'socket.io-client';
+import { GreetingsPage } from './administration/greetings.js';
 import { DirectorAccess } from './administration/director-access.js';
 import { StaffDirectory } from '@hotelqr/report-ui/staff-team';
 import { Distribution } from './administration/distribution.js';
@@ -43,6 +53,8 @@ import { Suspense, lazy, useEffect, useState, type FormEvent, type ReactNode } f
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SalesArchive } from '@hotelqr/report-ui/sales-archive';
 import { OutletStock, ProjectVault } from '@hotelqr/report-ui/operations';
+import { BookingPricing } from './administration/booking-pricing.js';
+import { BookingInventory } from './administration/booking-inventory.js';
 import { ownerApi } from './api.js';
 import { loadOwnerSetupStatus } from './owner-setup-status.js';
 import QRCode from 'qrcode';
@@ -342,7 +354,7 @@ function FirstOwnerSetup({
   return (
     <AuthShell
       hotelName={hotelName}
-      kicker="One-time hotel ownership"
+      kicker="Initial Super Admin setup"
       title="Create the Hotel Super Admin"
       description="This first account owns the complete hotel system and creates every subsequent staff access. Setup closes permanently after creation."
     >
@@ -376,7 +388,7 @@ function FirstOwnerSetup({
           </p>
         ) : null}
         <button type="submit" disabled={busy}>
-          {busy ? 'Creating owner identity…' : 'Create Hotel Super Admin'}
+          {busy ? 'Creating owner identity…' : 'Create Super Admin'}
         </button>
       </form>
     </AuthShell>
@@ -394,6 +406,7 @@ function OwnerLogin({
 }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [passkeyChallenge, setPasskeyChallenge] = useState<string | null>(null);
   const [needsMfa, setNeedsMfa] = useState(false);
   const [credentials, setCredentials] = useState<{ email: string; password: string } | null>(null);
   const [qrCode, setQrCode] = useState('');
@@ -426,6 +439,7 @@ function OwnerLogin({
   }, [enrollment]);
 
   function restartSignIn() {
+    setPasskeyChallenge(null);
     setCredentials(null);
     setNeedsMfa(false);
     setEnrollment(null);
@@ -447,15 +461,21 @@ function OwnerLogin({
     const password = credentials?.password ?? String(form.get('password') ?? '');
     const mfaCode = String(form.get('mfaCode') ?? '');
     try {
-      const endpoint = enrollment ? '/api/v1/auth/mfa/confirm' : '/api/v1/auth/login';
+      const endpoint = passkeyChallenge
+        ? '/api/v1/auth/passkeys/authentication/verify?portal=admin'
+        : enrollment
+          ? '/api/v1/auth/mfa/confirm'
+          : '/api/v1/auth/login';
       let response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         credentials: 'same-origin',
         body: JSON.stringify(
-          enrollment
-            ? { email: email.trim().toLowerCase(), password, code: mfaCode.trim() }
-            : buildOwnerLoginPayload(email, password, mfaCode),
+          passkeyChallenge
+            ? { authenticatorChallenge: passkeyChallenge, mfaCode: mfaCode.trim().toUpperCase() }
+            : enrollment
+              ? { email: email.trim().toLowerCase(), password, code: mfaCode.trim() }
+              : buildOwnerLoginPayload(email, password, mfaCode),
         ),
       });
       const body = (await response.json()) as {
@@ -464,6 +484,10 @@ function OwnerLogin({
         recoveryCodes?: string[];
         error?: { code?: string; message?: string };
       };
+      if (passkeyChallenge && !response.ok) {
+        if (body.error?.code !== 'INVALID_MFA') restartSignIn();
+        throw new Error(body.error?.message ?? 'Passkey verification failed. Start sign-in again.');
+      }
       if (body.error?.code === 'MFA_ENROLLMENT_REQUIRED') {
         response = await fetch('/api/v1/auth/mfa/enroll', {
           method: 'POST',
@@ -529,7 +553,7 @@ function OwnerLogin({
     return (
       <AuthShell
         hotelName={hotelName}
-        kicker="Owner security · Step 3 of 3"
+        kicker="Super Admin security · Step 3 of 3"
         title="Save your recovery codes"
         description="Each code works once if your authenticator is unavailable. They will not be shown again."
       >
@@ -559,10 +583,10 @@ function OwnerLogin({
       hotelName={hotelName}
       kicker={
         enrollment
-          ? 'Owner security · Step 2 of 3'
+          ? 'Super Admin security · Step 2 of 3'
           : needsMfa
-            ? 'Owner security · Step 2 of 2'
-            : 'Hotel owner sign in · Step 1'
+            ? 'Super Admin security · Step 2 of 2'
+            : 'Super Admin sign in · Step 1'
       }
       title={
         enrollment
@@ -671,6 +695,14 @@ function OwnerLogin({
               setMessage('');
               try {
                 const session = await passkeyLogin();
+                if ('authenticatorChallenge' in session) {
+                  if (!session.authenticatorChallenge)
+                    throw new Error('Please start sign-in again.');
+                  setPasskeyChallenge(session.authenticatorChallenge);
+                  setEnrollment(session.enrollment ?? null);
+                  setNeedsMfa(true);
+                  return;
+                }
                 if (!session.accessToken || !isHotelSuperAdmin(session.user))
                   throw new Error('This portal requires a Hotel Super Admin account.');
                 saveOwnerSession(session);
@@ -794,6 +826,43 @@ function HotelCommandCenter({
     rememberOwnerProperty(identity.id, propertyId);
   }, [overview.data, propertyId, requestedPropertyId, identity.id]);
 
+  const lowStock = useQuery({
+    queryKey: ['stock-alerts', propertyId, identity.id],
+    enabled: !!propertyId && !!overview.data,
+    queryFn: () =>
+      ownerApi<
+        { id: string; product: string; location: string; available: number; minimum: number }[]
+      >('/api/v1/staff/sku/' + propertyId + '/stock-alerts'),
+    refetchInterval: 30000,
+    retry: false,
+  });
+  const approvals = useQuery({
+    queryKey: ['shift-approvals', propertyId, identity.id],
+    enabled: !!propertyId && !!overview.data,
+    queryFn: () =>
+      ownerApi<{ pending: number }>('/api/v1/staff/oversight/' + propertyId + '/shift-approvals'),
+    retry: false,
+    refetchInterval: 30000,
+  });
+  useEffect(() => {
+    if (!propertyId) return;
+    const socket = io('/realtime', { auth: (cb) => cb({ token: ownerAccessToken() }) });
+    const update = () => {
+      void queryClient.invalidateQueries({ queryKey: ['shift-approvals', propertyId] });
+      void queryClient.invalidateQueries({
+        queryKey: ['/api/v1/admin/properties/' + propertyId + '/shift-duty'],
+      });
+    };
+    socket.on('shift.changed', update);
+    socket.on('connect', update);
+    socket.on('auth.refresh', () => {
+      socket.disconnect();
+      socket.connect();
+    });
+    return () => {
+      socket.disconnect();
+    };
+  }, [propertyId, queryClient]);
   function navigate(next: Section, forProperty?: string) {
     if (!window.dispatchEvent(new Event('hotelqr:before-admin-navigation', { cancelable: true })))
       return;
@@ -869,6 +938,33 @@ function HotelCommandCenter({
             onSignOut();
           }}
         />
+        {!!lowStock.data?.length && (
+          <details
+            style={{
+              maxHeight: '35vh',
+              overflow: 'auto',
+              padding: 10,
+              background: '#fff4d6',
+              color: '#532900',
+            }}
+          >
+            <summary style={{ cursor: 'pointer' }}>
+              <strong role="status">Low stock ({lowStock.data.length})</strong>
+            </summary>
+            {lowStock.data.map((row) => (
+              <div key={row.id}>
+                {row.location} · {row.product} — {row.available} left (minimum {row.minimum})
+              </div>
+            ))}
+          </details>
+        )}
+        {!!approvals.data?.pending && (
+          <div role="alert">
+            <button className="apply" onClick={() => navigate('access/shifts')}>
+              Shift extensions awaiting approval ({approvals.data.pending})
+            </button>
+          </div>
+        )}
         {overview.data && propertyId && section !== 'software/resources' && (
           <ResourceAlert
             key={propertyId}
@@ -912,6 +1008,18 @@ function HotelCommandCenter({
             {section === 'team' ? (
               <TeamPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
             ) : null}
+            {section.startsWith('executive/') && propertyId && (
+              <OwnerOrders
+                key={identity.id + propertyId + section}
+                admin
+                registerPage
+                page={section.slice('executive/'.length)}
+                navigatePage={(page) => navigate(('executive/' + page) as Section, propertyId)}
+                request={ownerApi}
+                operator={identity.id}
+                propertyId={propertyId}
+              />
+            )}
             {section === 'finance' ? (
               <>
                 <OwnerOrders
@@ -973,6 +1081,9 @@ function HotelCommandCenter({
             ) : null}
             {section === 'notifications/webhooks' ? (
               <WebhookSettingsPage key={propertyId} propertyId={propertyId} navigate={navigate} />
+            ) : null}
+            {section === 'notifications/greetings' && propertyId ? (
+              <GreetingsPage key={propertyId} propertyId={propertyId} navigate={navigate} />
             ) : null}
             {section === 'notifications/email' ? (
               <EmailSettingsPage key={propertyId} propertyId={propertyId} navigate={navigate} />
@@ -1078,6 +1189,52 @@ function HotelCommandCenter({
                 navigate={navigate}
               />
             ) : null}
+            {section.startsWith('settings/booking-room-management/') &&
+              propertyId &&
+              (section.startsWith('settings/booking-room-management/') &&
+              Object.hasOwn(guestPages, section.split('/')[2]) ? (
+                <GuestPolicies
+                  key={propertyId + section}
+                  property={propertyId}
+                  page={section.split('/')[2] as GuestPage}
+                />
+              ) : section.endsWith('/messages') || section.endsWith('/offline') ? (
+                <ReceptionPolicy
+                  key={propertyId + section}
+                  property={propertyId}
+                  page={section.endsWith('/messages') ? 'messages' : 'offline'}
+                />
+              ) : section.endsWith('/calendar') ? (
+                <ReceptionCalendar key={propertyId} property={propertyId} />
+              ) : section.endsWith('/alerts') ? (
+                <ReceptionTiming key={propertyId} property={propertyId} />
+              ) : section.endsWith('/workspace') ? (
+                <ReceptionLayout key={propertyId} property={propertyId} />
+              ) : section.endsWith('/rates') || section.endsWith('/discounts') ? (
+                <BookingPricing
+                  key={section + propertyId}
+                  property={propertyId}
+                  discounts={section.endsWith('/discounts')}
+                />
+              ) : (
+                <BookingInventory
+                  key={section + propertyId}
+                  property={propertyId}
+                  page={section.split('/').pop()!}
+                />
+              ))}
+            {section === 'access/guides' && propertyId && (
+              <GuideLibrary key={propertyId} property={propertyId} api={ownerApi} />
+            )}
+            {section === 'access/people' && propertyId && (
+              <People
+                key={propertyId}
+                property={propertyId}
+                staffOrigin={overview.data.navigation.staffPortalOrigin}
+                api={ownerApi}
+                admin
+              />
+            )}
             {section === 'access/shifts' && (
               <ShiftManagement propertyId={propertyId} key={propertyId} navigate={navigate} />
             )}

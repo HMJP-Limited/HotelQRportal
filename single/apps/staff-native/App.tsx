@@ -1,3 +1,5 @@
+import { bindPrintSession } from './src/print-api';
+import { CashierDuty } from './src/CashierDuty';
 import { StationReceiver } from './src/Workspaces31';
 import { Register } from './src/Register31';
 import { Workspaces } from './src/Workspaces31';
@@ -277,6 +279,7 @@ function Screen({ path }: { path: string }) {
   }
 }
 function Portal({ client: c }: { client: Client }) {
+  useEffect(() => bindPrintSession(c), [c]);
   const { t, locale } = useLanguage();
   const [target, focus] = useState<{ path: string; outlet: string; value: string; key: number }>();
   const [remaining, expires] = useState(0);
@@ -1165,7 +1168,9 @@ export default function App() {
             {(loaded || error) &&
               (client ? (
                 <KeyboardAvoidingView behavior="padding" style={s.fill}>
-                  {client.localOnly ? <OfflineStation c={client} /> : <Portal client={client} />}
+                  <CashierDuty c={client}>
+                    {client.localOnly ? <OfflineStation c={client} /> : <Portal client={client} />}
+                  </CashierDuty>
                 </KeyboardAvoidingView>
               ) : (
                 <SignIn

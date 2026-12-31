@@ -94,15 +94,9 @@ export async function pulse(
     : [];
   const stock =
     current && (!grants || grants.includes('inventory'))
-      ? await tx.stockBalance.findMany({
-          where: { propertyId: p },
-          select: {
-            onHand: true,
-            reserved: true,
-            locationKey: true,
-            menuItem: { select: { baseNameI18n: true } },
-          },
-        })
+      ? await tx.$queryRaw<
+          { name: string; location: string; available: number; minimum: number; alerts: boolean }[]
+        >`select coalesce(product,sku) as name,location,"onHand"-reserved available,minimum,alerts from operational_balances where "propertyId"=${p} and location is not null`
       : [];
   const snapshots = context
     ? await tx.auditLog.findMany({
@@ -127,15 +121,14 @@ export async function pulse(
     previousEnd,
     expenses: expenses ? (expenses._sum.amountMinor ?? 0) : null,
     rooms,
-    occupied,
+    occupied:
+      occupied === 0 && !(await tx.roomStay.count({ where: { room: { propertyId: p } } }))
+        ? null
+        : occupied,
     breakfast,
     terminals,
     kitchen,
     duty,
-    stock: stock.map((s) => ({
-      name: (s.menuItem.baseNameI18n as { en: string }).en,
-      location: s.locationKey,
-      available: s.onHand - s.reserved,
-    })),
+    stock,
   };
 }

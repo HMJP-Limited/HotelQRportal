@@ -1,3 +1,4 @@
+import { timedBill, ticketClock } from '../finance/bill-balance.js';
 import { billPayments, dueOnBill } from '../finance/bill-balance.js';
 import { firebase } from '../realtime/firebase.js';
 import { applePush } from '../realtime/apple-push.js';
@@ -256,6 +257,11 @@ export class MobileInboxController {
         id: true,
         outletId: true,
         number: true,
+        ...timedBill,
+        currency: true,
+        totalMinor: true,
+        status: true,
+        paymentMethod: true,
         placedAt: true,
         kdsNotifiedAt: true,
         table: { select: { label: true } },
@@ -267,17 +273,35 @@ export class MobileInboxController {
         },
       },
     });
-    return rows.map(({ items, mobileAlertReads, table, room, kdsNotifiedAt, ...ticket }) => ({
-      ...ticket,
-      arrivedAt: kdsNotifiedAt ?? ticket.placedAt,
-      table: table?.label ?? null,
-      room: room?.number ?? null,
-      seen: mobileAlertReads.length > 0,
-      items: items.map(({ quantity, menuItemSnapshot }) => ({
-        quantity,
-        name: String((menuItemSnapshot as { name?: string } | null)?.name ?? 'Item').slice(0, 160),
-      })),
-    }));
+    return rows
+      .map(ticketClock)
+      .map(
+        ({
+          items,
+          mobileAlertReads,
+          table,
+          room,
+          kdsNotifiedAt,
+          currency,
+          totalMinor,
+          status,
+          paymentMethod,
+          ...ticket
+        }) => ({
+          ...ticket,
+          arrivedAt: kdsNotifiedAt ?? ticket.placedAt,
+          table: table?.label ?? null,
+          room: room?.number ?? null,
+          seen: mobileAlertReads.length > 0,
+          items: items.map(({ quantity, menuItemSnapshot }) => ({
+            quantity,
+            name: String((menuItemSnapshot as { name?: string } | null)?.name ?? 'Item').slice(
+              0,
+              160,
+            ),
+          })),
+        }),
+      );
   }
 
   @Get('incoming/:propertyId/:orderId')

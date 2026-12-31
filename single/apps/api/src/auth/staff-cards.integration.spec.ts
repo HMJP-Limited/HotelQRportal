@@ -406,7 +406,7 @@ describe('production staff ID card lifecycle', () => {
     expect(complete).toHaveProperty('accessToken');
     expect(complete).toHaveProperty('recoveryCodes');
   });
-  it('keeps an active hotel owner when access is removed concurrently', async () => {
+  it('keeps an active Super Admin when access is removed concurrently', async () => {
     const second = await prisma.user.create({
       data: {
         propertyId,

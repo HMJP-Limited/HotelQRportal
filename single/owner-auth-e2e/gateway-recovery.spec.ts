@@ -36,5 +36,5 @@ test('an invalid successful gateway response fails closed', async ({ page }) => 
     page.getByRole('heading', { name: 'The control centre is unavailable' }),
   ).toBeVisible();
   await expect(page.getByLabel('Owner email')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Create hotel owner' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Create Super Admin' })).toHaveCount(0);
 });

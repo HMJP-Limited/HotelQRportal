@@ -20,7 +20,7 @@ ZONE = ZoneInfo("Africa/Lagos")
 STATE = Path("/var/lib/hotelqr-resources/state.json")
 SOCKET = Path("/run/hotelqr-resources/admin.sock")
 LEVELS = [80, 90, 95]
-DEFAULT = dict(enabled=True, time="03:45", frequency="daily", weekday=0, days=30, minimum=80)
+DEFAULT = dict(rollbackVersions=3,workspaceBudget=4,targetGiB=80, enabled=True, time="03:45", frequency="daily", weekday=0, days=30, minimum=80)
 EXTRA = dict(buildDays=3, builds=True, duplicates=True, development=True)
 AUTOMATION = dict(emergency90=True, emergency95=True, postBuild=True, testing=True, idleMinutes=60)
 DEFAULT.update(EXTRA, **AUTOMATION, staging=True)
@@ -52,6 +52,9 @@ def validate(s):
             or type(s["time"]) is not str or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", s["time"])
             or type(s["weekday"]) is not int or not 0 <= s["weekday"] <= 6
             or type(s["days"]) is not int or not 7 <= s["days"] <= 180
+            or type(s["rollbackVersions"]) is not int or not 3<=s["rollbackVersions"]<=30
+            or type(s["workspaceBudget"]) is not int or not 1<=s["workspaceBudget"]<=100
+            or type(s["targetGiB"]) is not int or not 40 <= s["targetGiB"] <= 512
             or type(s["minimum"]) is not int or s["minimum"] not in [0, *LEVELS]):
         raise ValueError("Invalid schedule")
 
@@ -130,7 +133,13 @@ def disk():
     fs = os.statvfs("/")
     used = fs.f_blocks - fs.f_bfree
     total = used + fs.f_bavail
-    return dict(total=total * fs.f_frsize, free=fs.f_bavail * fs.f_frsize,
+    scratch = os.statvfs("/tmp")
+    audit = None
+    try:
+        audit = json.loads(Path("/var/lib/hotelqr-resources/release.json").read_text())
+    except (OSError, ValueError):
+        pass
+    return dict(scratch=scratch.f_bavail * scratch.f_frsize, audit=audit,total=total * fs.f_frsize, free=fs.f_bavail * fs.f_frsize,
                 percent=100 * used / total, inodes=100 * (fs.f_files - fs.f_ffree) / max(fs.f_files, 1))
 
 
@@ -170,6 +179,10 @@ def record(state, now, kind, message, **extra):
     print(json.dumps(item), flush=True)
 
 
+def available():
+    fs=os.statvfs("/")
+    return fs.f_bavail * fs.f_frsize
+
 def evaluate(state, percent, now):
     level = max([0] + [n for n in LEVELS if percent >= n])
     changed = False
@@ -179,7 +192,7 @@ def evaluate(state, percent, now):
         record(state, now, "alert" if level else "recovery", text, percent=percent, level=level)
         changed = True
     if not state["samples"] or now//3600 > state["samples"][-1]["at"]//3600:
-        state["samples"] = [*state["samples"][-23:], dict(at=now, percent=percent)]
+        state["samples"] = [*state["samples"][-167:], dict(at=now, percent=percent, free=available(), compacted=(archive_report() or {}).get("total_bytes"))]
         changed = True
     return changed
 
@@ -191,6 +204,10 @@ def save(state):
         os.fsync(f.fileno())
     os.replace(f.name, STATE)
 
+
+def inventory():
+    try:return json.loads((STATE.parent/"workspaces.json").read_text())
+    except (OSError,ValueError):return None
 
 def archive_report():
     try:
@@ -286,6 +303,12 @@ def label(scheduled, actor):
     return 'Scheduled' if scheduled else 'Manual'
 
 
+def retry_plan(data,now):
+    if not data["settings"]["enabled"]:return
+    failures=data.get("deferredCount",0)+1
+    data.update(deferredCount=failures,retryAt=now+min(1800,RETRY*failures))
+    if failures==3:record(data,now,"error","Three scheduled runs blocked. Check the deployment lock and cleanup worker.",actor="scheduler")
+
 def cleanup(scheduled, actor):
     global preview
     reason = label(scheduled, actor)
@@ -296,6 +319,7 @@ def cleanup(scheduled, actor):
         freed = sum(x["bytes"] for x in rows)
         skipped = sum(x["skipped"] for x in rows)
         with LOCK:
+            if scheduled:state.update(retryAt=None,deferredCount=0)
             if actor.startswith("emergency-") and worker["status"] == "unavailable":
                 state["emergencyAfter"][actor.split("-")[1]] = int(time.time()) + RETRY
             record(state, int(time.time()), "partial" if skipped else "cleanup",
@@ -306,6 +330,7 @@ def cleanup(scheduled, actor):
         with LOCK:
             now = int(time.time())
             busy = isinstance(exc, BlockingIOError)
+            if scheduled:retry_plan(state,now)
             msg = " deferred while a build or deployment is active" if busy else " could not finish"
             if actor.startswith("emergency-"):
                 state["emergencyAfter"][actor.split("-")[1]] = now + RETRY
@@ -371,15 +396,34 @@ def post_build(now):
 
 
 def due(now, percent):
+    retry=state.get("retryAt")
+    if retry and not state["pending"] and now>=retry and state["settings"]["enabled"] and state["next"] and state["next"]>now:
+        state["retryAt"]=None
+        if percent>=state["settings"]["minimum"] or available()<state["settings"]["targetGiB"]*2**30:
+            start(now,True,"scheduler")
+        else:
+            state["deferredCount"]=0
+            save(state)
+        return
     if state["pending"] or not state["next"] or now < state["next"]:
         return
     state["next"] = next_run(state["settings"], now)
-    if percent >= state["settings"]["minimum"]:
+    if percent >= state["settings"]["minimum"] or available() < state["settings"]["targetGiB"] * 2**30:
         start(now, True, "scheduler")
     else:
         record(state, now, "skipped", "Below the scheduled cleanup threshold", percent=percent)
         save(state)
 
+
+def recovery():
+    worker=Path('/etc/hotelqr-image-recovery/worker')
+    queue={p.name for p in (STATE.parent/'recovery-queue').glob('*.json')}
+    checked=set()
+    for p in (STATE.parent/'verified-images').glob('*.json'):
+        try:
+            if 0<=time.time()-json.loads(p.read_text())['verifiedAt']<86400:checked.add(p.name)
+        except (ValueError,KeyError,TypeError,OSError):pass
+    return dict(connected=worker.is_file() and os.access(worker,os.X_OK),waiting=len(queue-checked),verified=len(checked))
 
 def command(body, actor):
     global preview, next_probe
@@ -393,9 +437,26 @@ def command(body, actor):
             validate(s)
             preview = []
             next_probe = 0
-            state.update(settings=s, revision=state["revision"]+1, next=next_run(s, now))
+            state.update(settings=s, retryAt=None, deferredCount=0, revision=state["revision"]+1, next=next_run(s, now))
             refresh()
             record(state, now, "settings", "Cleanup schedule saved", actor=actor, settings=s)
+            save(state)
+        elif action == "retire":
+            report=inventory()
+            if not report or now-report['at']>86400 or not body.get('confirm') is True:raise ValueError()
+            batch=body.get('batch',[body])
+            if not isinstance(batch,list) or not 1<=len(batch)<=25:raise ValueError()
+            tickets={}
+            for item in batch:
+                if not isinstance(item,dict):raise ValueError()
+                row=next((x for x in report['rows'] if x['name']==item.get('workspace') and x.get('token')==item.get('token')),None)
+                if not row or row.get('classification')!='Closed' or row['idle']<max(3,state['settings']['buildDays']):raise ValueError()
+                ticket=STATE.parent/('retire-'+row['token']+'.ticket')
+                if ticket.exists() or ticket in tickets:raise ValueError()
+                tickets[ticket]=row
+            for ticket,row in tickets.items():
+                with ticket.open('x') as f:json.dump(dict(name=row['name'],token=row['token'],actor=actor,at=now),f)
+                record(state,now,'cleanup','Workspace approved for offsite verification · '+row['name'],actor=actor,freed=0,skipped=0,categories=[])
             save(state)
         elif action == "run":
             if body.get("confirm") is not True:
@@ -406,7 +467,7 @@ def command(body, actor):
     enabled = any(state["settings"][k] for k in BUILD_GROUPS)
     status = worker if enabled else dict(status="off", at=None)
     return json.dumps(dict(**state, metrics=current, preview=preview, thresholds=LEVELS,
-                           scanning=refreshing, archive=archive_report(), worker=status)).encode()
+                           scanning=refreshing, inventory=inventory(), recovery=recovery(), archive=archive_report(), worker=status)).encode()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -426,7 +487,7 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 data = command(request["command"], actor)
             self.send_response(200)
-        except (ValueError, KeyError, TypeError, AttributeError):
+        except (ValueError, KeyError, TypeError, AttributeError, FileExistsError):
             data = b'{"error":"Check the saved schedule and refresh before retrying."}'
             self.send_response(400)
         self.send_header("Content-Type","application/json")
@@ -452,6 +513,9 @@ def upgrade(state, now):
         state["revision"] += 1
         record(state, now, "settings", "Added verified installer cleanup using the duplicate staging preference")
     state.setdefault("emergencyAfter", {})
+    state["settings"].setdefault("targetGiB",80)
+    state["settings"].setdefault("workspaceBudget",4)
+    state["settings"].setdefault("rollbackVersions",3)
     validate(state["settings"])
 
 
@@ -463,6 +527,9 @@ if __name__ == "__main__":
         state["revision"] += 1
         record(state, int(time.time()), "settings", "Added build maintenance with three-day retention")
     upgrade(state, int(time.time()))
+    if 'retryAt' not in state and state['history'] and state['history'][0].get('kind')=='deferred' and state['history'][0].get('actor')=='scheduler':
+        retry_plan(state,int(time.time()))
+    state.setdefault('retryAt',None)
     if state["pending"]:
         state["pending"] = None
         record(state, int(time.time()), "error", "Cleanup interrupted. Review before retrying.")

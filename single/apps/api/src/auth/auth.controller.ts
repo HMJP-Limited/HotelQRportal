@@ -213,16 +213,23 @@ export class AuthController {
         z
           .object({
             id: z.string().uuid(),
+            printProfileId: z.string().uuid().optional(),
             pin: z.string().regex(/^\d{6}$/),
             mfaCode: z.string().max(64).optional(),
           })
           .strict(),
       ),
     )
-    body: { id: string; pin: string; mfaCode?: string },
+    body: { id: string; pin: string; mfaCode?: string; printProfileId?: string },
   ) {
     return this.attachRefreshCookie(
-      await this.authService.profileLogin(this.posDevice(req), body.id, body.pin, body.mfaCode),
+      await this.authService.profileLogin(
+        this.posDevice(req),
+        body.id,
+        body.pin,
+        body.mfaCode,
+        body.printProfileId,
+      ),
       reply,
     );
   }
@@ -305,7 +312,7 @@ export class AuthController {
     @CurrentUser() user: StaffUserData,
     @Body(new ZodValidationPipe(MfaStepUpSchema)) body: MfaStepUp,
   ) {
-    return this.authService.stepUp(user.id, body.code, user.mfaAt);
+    return this.authService.stepUp(user.id, body.code, user.mfaAt, user.familyId);
   }
 
   @Public()

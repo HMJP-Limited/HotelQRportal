@@ -1,7 +1,7 @@
 import { issuePdf } from '../printer/snapshot.js';
 import { profiles, profile, recordDocument, copies } from '../printer/profiles.js';
 import { letterhead } from '../printer/sheet.js';
-import { guardDiary } from './room-charge.service.js';
+import { guardDiary, canDateStay, expectedDeparture, saveWindow } from './stay-window.js';
 import { buildFolioPdf, stayAmounts, stayStatement } from './folio-pdf.js';
 import type { FastifyReply } from 'fastify';
 import {
@@ -31,6 +31,12 @@ const stayStatementInput = stayAmounts.extend({
   currency: z.string().length(3),
 });
 const change = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('departure'),
+    expectedDeparture: z.iso.datetime({ local: true, offset: true }),
+    revision: z.number().int().nonnegative(),
+    reason: z.string().trim().min(5).max(300),
+  }),
   z.object({ action: z.literal('charging'), canCharge: z.boolean() }).strict(),
   z
     .object({ action: z.literal('move'), roomId: z.string().uuid(), requestId: z.string().uuid() })
@@ -59,12 +65,13 @@ export class FolioController {
         id: true,
         number: true,
         propertyId: true,
-        property: { select: { baseCurrency: true } },
+        property: { select: { baseCurrency: true, timeZone: true } },
         stays: {
           where: { checkedOutAt: null },
           select: {
             id: true,
             folioRef: true,
+            source: true,
             canCharge: true,
             folioGroupId: true,
             stayCharges: true,
@@ -83,10 +90,19 @@ export class FolioController {
       },
       select: { id: true, stayCharges: true },
     });
+    const windows = await this.db.$queryRaw<
+      { stay: string; expectedDeparture: Date; revision: number }[]
+    >`
+    select stay,expected_at as "expectedDeparture",revision from booking_stay_windows where stay=any(${rooms.flatMap((r) => r.stays.map((s) => s.id))}::text[])`;
+    const allowed = new Map<string, boolean>();
+    for (const p of new Set(rooms.map((r) => r.propertyId)))
+      allowed.set(p, await canDateStay(this.db, actor, p));
     return rooms.map((r) => ({
+      canDateStay: allowed.get(r.propertyId),
       ...r,
       stays: r.stays.map((s) => ({
         ...s,
+        window: windows.find((w) => w.stay === s.id),
         stayCharges: s.folioGroupId
           ? roots.find((t) => t.id === s.folioGroupId)?.stayCharges
           : s.stayCharges,
@@ -107,6 +123,8 @@ export class FolioController {
       if (!stay) throw new NotFoundException('Active stay unavailable');
       const root = stay.folioGroupId ?? id;
       await tx.$queryRaw`SELECT id FROM room_stays WHERE id=${root} FOR UPDATE`;
+      if (!(await tx.roomStay.findFirst({ where: { id, checkedOutAt: null } })))
+        throw new ConflictException('Stay already closed.');
       const first = await tx.roomStay.findFirstOrThrow({
         where: { id: root, room: { propertyId: stay.room.propertyId } },
       });
@@ -159,6 +177,8 @@ export class FolioController {
           orderBy: { checkedInAt: 'asc' },
         });
         const first = stays.find((s) => s.id === root);
+        if (first?.source === 'desk_pilot')
+          throw new ConflictException('Use reception guest documents.');
         if (!first?.stayCharges)
           throw new ConflictException('Confirm the accommodation total and deposits first.');
         const amounts = stayStatement.parse(first.stayCharges);
@@ -303,7 +323,35 @@ export class FolioController {
       const stay = await tx.roomStay.findUniqueOrThrow({ where: { id } });
       if (stay.source === 'desk_pilot')
         throw new ConflictException('Manage this stay in Reservations.');
-      if (input.action === 'move') await guardDiary(tx, destination);
+      const [window] = await tx.$queryRaw<
+        { at: Date; revision: number }[]
+      >`select expected_at as at,revision from booking_stay_windows where stay=${id}`;
+      if (input.action === 'departure') {
+        if (stay.checkedOutAt || input.revision !== (window?.revision ?? 0))
+          throw new ConflictException('Refresh the stay and review the current departure.');
+        const end = await expectedDeparture(
+          tx,
+          actor,
+          current.room.propertyId,
+          input.expectedDeparture,
+        );
+        await guardDiary(tx, current.room.propertyId, current.roomId, new Date(), end, id);
+        await saveWindow(tx, id, end);
+        await tx.auditLog.create({
+          data: {
+            actorType: 'staff',
+            actorId: actor.id,
+            propertyId: current.room.propertyId,
+            targetType: 'room_stay',
+            targetId: id,
+            action: 'folio.departure',
+            reason: input.reason,
+            before: { expectedDeparture: window?.at.toISOString() ?? null },
+            after: { expectedDeparture: end.toISOString(), revision: input.revision + 1 },
+          },
+        });
+        return { id };
+      }
       let next = id;
       if (input.action === 'move') {
         const prior = await tx.roomStay.findUnique({ where: { id: input.requestId } });
@@ -323,6 +371,7 @@ export class FolioController {
         if (!room || stay.checkedOutAt || destination === stay.roomId)
           throw new ConflictException('Select a vacant room and an active stay.');
         const now = new Date();
+        await guardDiary(tx, current.room.propertyId, destination, now, window?.at ?? null);
         await tx.roomStay.update({ where: { id }, data: { checkedOutAt: now } });
         next = (
           await tx.roomStay.create({
@@ -338,6 +387,7 @@ export class FolioController {
             },
           })
         ).id;
+        if (window) await saveWindow(tx, next, window.at);
       } else {
         if (stay.checkedOutAt) throw new ConflictException('Stay already checked out.');
         await tx.roomStay.update({ where: { id }, data: { canCharge: input.canCharge } });

@@ -1,3 +1,4 @@
+import { hotelManagerTasks, greetingRights, STAFF_TASKS } from '@hotelqr/contracts';
 import { takesOrders } from '@hotelqr/contracts';
 import { cashierAccess } from '@hotelqr/contracts';
 import { splitPages } from './split-pages.js';
@@ -10,7 +11,6 @@ import {
   STAFF_ACTION_ACCESS,
   canPerformStaffAction,
   canOpenStaffPage,
-  staffGroupIdentity,
   ASSISTED_ORDER_ROLES,
   grantCovers,
   grantedPage,
@@ -40,7 +40,8 @@ export const secondary: Record<string, string> = {
   '/credentials': 'Credential vault',
   '/team': 'Staff management',
   '/my-access': 'My access',
-  '/executive-orders': 'Executive Order register',
+  '/hotel-operations': 'Hotel operations and follow-ups',
+  '/executive-orders': 'Executive Orders',
   '/executive-analytics': 'Executive analytics',
   '/staff-shifts': 'Staff shifts',
   '/my-balances': 'My outstanding balances',
@@ -53,7 +54,11 @@ export const secondary: Record<string, string> = {
   '/performance-targets': 'Performance targets',
   '/tax-compliance': 'Tax workspace',
   '/transactions': 'Transaction Centre',
+  '/reception': 'Reception',
   '/management/hotel-controls': 'Hotel controls',
+  '/business-approvals': 'Business approvals',
+  '/guides': 'Guide library',
+  '/people': 'People & Payroll',
   '/my-orders': 'My orders',
   '/summary': 'Sales summaries',
   '/support': 'Help chat',
@@ -69,7 +74,16 @@ export const secondary: Record<string, string> = {
   ...Object.fromEntries(storePages.map((p) => [p.to, p.label])),
   '/management/catalogue/sku': 'SKU & Barcodes',
 };
+export const stocktakingRoles = [
+  'stock_keeper',
+  'accountant',
+  'hotel_manager',
+  'property_admin',
+  'director',
+  'group_admin',
+];
 export const accessPages: Record<string, string> = {
+  '/stocktaking': 'Stocktaking',
   ...handoffs,
   ...secondary,
   ...Object.fromEntries(STAFF_PORTAL_PAGES.map((p) => [p.to, p.label])),
@@ -101,10 +115,58 @@ export function canSee(
   property?: string,
   outlet?: string,
 ) {
+  if (path === '/stocktaking')
+    return user.roles.some(
+      (r) =>
+        !r.outletId &&
+        (!property || r.propertyId === property) &&
+        stocktakingRoles.includes(r.role),
+    );
+  if (path === '/greetings')
+    return user.roles.some(
+      (r) =>
+        (!property || property === r.propertyId) &&
+        (!outlet || !r.outletId || r.outletId === outlet) &&
+        greetingRights(
+          {
+            ...user,
+            roles: user.roles.filter((x) => !outlet || !x.outletId || x.outletId === outlet),
+          },
+          r.propertyId,
+        ).length > 0,
+    );
+  if (path === '/business-approvals')
+    return user.roles.some((r) => !property || r.propertyId === property);
   if (path === '/my-balances' || path === '/assisted-orders')
     return takesOrders(user, property, outlet);
   if (user.roles.some((r) => r.role === 'director')) {
-    if (path === '/breakfast' || path === '/breakfast-receipts')
+    if (
+      [
+        '/finance',
+        '/reports',
+        '/reception',
+        '/people',
+        '/all-orders',
+        '/hotel-operations',
+        '/approvals',
+        '/management/hotel-controls',
+        '/promotions',
+        '/service-dispatch',
+        '/sales-archive',
+        '/order-discounts',
+        '/my-shifts',
+        '/duty-stock',
+        '/management/outlet-menu',
+        '/management/qr-cards',
+        '/management/outlets',
+        '/management/dishes',
+        '/management/destinations',
+        '/management/guest-information',
+      ].includes(path) ||
+      storePage(path) ||
+      path === '/breakfast' ||
+      path === '/breakfast-receipts'
+    )
       return user.roles.some(
         (r) => r.role === 'director' && !r.outletId && (!property || r.propertyId === property),
       );
@@ -114,11 +176,14 @@ export function canSee(
         '/balance-ranking',
         '/sales-ranking',
         '/shift-reports',
+        '/staff-shifts',
         '/god-view',
         '/transactions',
         '/tax-compliance',
         '/security',
         '/my-access',
+        '/guides',
+        '/executive-orders',
         '/executive-analytics',
         '/outlet-comparison',
         '/performance-targets',
@@ -136,9 +201,27 @@ export function canSee(
     (r) =>
       (!property || r.propertyId === property) && (!outlet || !r.outletId || r.outletId === outlet),
   );
+  if (path === '/reception')
+    return roles.some(
+      (r) =>
+        !r.outletId &&
+        (['front_desk', 'property_admin', 'group_admin'].includes(r.role) ||
+          user.grants?.some(
+            (g) =>
+              !g.outletId && g.propertyId === r.propertyId && g.tasks.includes('reception.view'),
+          )),
+    );
+  if (path === '/hotel-operations') return roles.length > 0;
   if (
     path === '/executive-orders' &&
     roles.some((r) => ['group_admin', 'property_admin', 'manager', 'accountant'].includes(r.role))
+  )
+    return true;
+  if (
+    roles.some((r) => r.role === 'hotel_manager' && !r.outletId) &&
+    ['/team', '/transactions', '/god-view', '/outlet-comparison', '/performance-targets'].includes(
+      path,
+    )
   )
     return true;
   if (path === '/credentials') return roles.some((r) => r.role === 'group_admin' && !r.outletId);
@@ -147,6 +230,7 @@ export function canSee(
       roles.some((r) =>
         [
           'group_admin',
+          'supervisor',
           'property_admin',
           'accountant',
           'manager',
@@ -194,7 +278,16 @@ export function canSee(
   }
   if (
     path === '/staff-shifts' &&
-    roles.some((r) => ['manager', 'property_admin', 'group_admin'].includes(r.role))
+    roles.some((r) =>
+      [
+        'accountant',
+        'supervisor',
+        'hotel_manager',
+        'manager',
+        'property_admin',
+        'group_admin',
+      ].includes(r.role),
+    )
   )
     return true;
 
@@ -248,11 +341,13 @@ export function canSee(
     return true;
   if (path === '/order-discounts')
     return roles.some((r) => ['group_admin', 'property_admin', 'manager'].includes(r.role));
-  if (['/support', '/support-requests', '/support-reminders'].includes(path))
+  if (path === '/people') return roles.some((r) => r.role !== 'director');
+  if (['/guides', '/support', '/support-requests', '/support-reminders'].includes(path))
     return roles.length > 0;
   if (
     user.grants?.some(
       (g) =>
+        path !== '/management/hotel-controls' &&
         grantedPage(g, policyPath(path)) &&
         (!property || g.propertyId === property) &&
         (!outlet || !g.outletId || g.outletId === outlet),
@@ -263,7 +358,13 @@ export function canSee(
     if (path === '/management/hotel-controls')
       return (
         !r.outletId &&
-        ['group_admin', 'property_admin', 'front_desk', 'accountant'].includes(r.role)
+        (['group_admin', 'property_admin', 'front_desk', 'accountant'].includes(r.role) ||
+          !!user.grants?.some(
+            (g) =>
+              g.propertyId === r.propertyId &&
+              !g.outletId &&
+              g.tasks.some((t) => t.startsWith('repair.') || t.startsWith('drawer.')),
+          ))
       );
     if (r.role === 'group_admin' && r.outletId) return path === '/' || path === '/security';
     const desk = teamPage(path);
@@ -360,7 +461,7 @@ export const notes: Record<string, string> = {
   '/finance':
     'Reporting and cash scope are separate. Expense approvals require a different authorised person.',
   '/staff-shifts':
-    'Supervisors use manager access. Changes require verification and a reason. Staff cannot extend their own shifts.',
+    'Changes require verification and a reason. Staff cannot extend their own shifts.',
   '/summary': 'The selected period and assignment limit the available reports.',
   '/management/inventory':
     'Inventory access covers the whole Store & Inventory group. Store duties and independent approvals still apply.',
@@ -374,17 +475,39 @@ export const notes: Record<string, string> = {
   '/split-orders': 'Routing must be enabled. Receiving outlet and station rules apply.',
   '/security': 'These controls only affect the signed-in account.',
 };
-export function groupActions(path: string, role: StaffAccessRole, live?: AccessGroup): string[] {
-  const who = staffGroupIdentity(role);
+export function groupActions(
+  path: string,
+  role: StaffAccessRole | 'manager',
+  live?: AccessGroup,
+): string[] {
+  const who = { roles: [{ role, propertyId: 'reference-property' }] };
   const owner = role === 'group_admin',
     admin = owner || role === 'property_admin',
     lead = admin || role === 'manager';
+  if (role === 'hotel_manager') {
+    const tasks = hotelManagerTasks.filter((k) => STAFF_TASKS[k][0] === policyPath(path));
+    if (tasks.length) return tasks.map((k) => STAFF_TASKS[k][1]);
+    if (path === '/team') return ['Manage operational staff and shift supervisors with MFA'];
+    if (path === '/duty-stock') return ['Review stock balances and movements'];
+    if (['/transactions', '/god-view', '/outlet-comparison', '/performance-targets'].includes(path))
+      return ['Review transactions and performance within reporting access'];
+  }
+  if (path === '/greetings')
+    return greetingRights(who, 'reference-property').map((t) => STAFF_TASKS[t][1]);
   if (path === '/staff-shifts')
-    return lead
+    return lead ||
+      role === 'hotel_manager' ||
+      role === 'supervisor' ||
+      role === 'accountant' ||
+      role === 'director'
       ? [
           'Review shifts and transactions',
-          'Print staff summaries',
-          'Extend shifts and decide requests',
+          role === 'supervisor'
+            ? 'Print own summaries. Team printing and spreadsheets require separate permissions.'
+            : 'Print staff summaries',
+          ...(role === 'supervisor' || role === 'accountant' || role === 'director'
+            ? []
+            : ['Extend shifts and decide requests']),
         ]
       : [];
   if (path === '/shift-reports')
@@ -492,13 +615,17 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
   if (path === '/credentials')
     return owner ? ['Manage encrypted credentials with additional verification'] : [];
   if (path === '/duty-stock')
-    return lead || role === 'accountant'
+    return lead || role === 'supervisor' || role === 'accountant' || role === 'director'
       ? ['Review outlet stock and authorised changes']
       : role === 'cashier' || role === 'stock_keeper'
         ? ['Count stock at the start and end of your shift']
         : [];
   if (path === '/accounts')
     return lead || role === 'accountant' ? ['Review scoped sales, receipts and closing tasks'] : [];
+  if (path === '/stocktaking')
+    return stocktakingRoles.includes(role)
+      ? ['Open stocktaking within the authorised property']
+      : [];
   if (path === '/stores' || storePage(path))
     return admin
       ? ['Manage stores, stock and purchases', 'Review transfers, counts and production']
@@ -516,6 +643,8 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
   switch (path) {
     case '/':
       return ['Open assigned workspaces', ...(lead ? ['Monitor live service'] : [])];
+    case '/business-approvals':
+      return ['Review your requests and authorised decisions'];
     case '/security':
       return ['Change password and PIN', 'Manage passkeys, cards and sessions'];
     case '/assisted-orders':
@@ -613,7 +742,7 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
     case '/management/guest-information':
       return ['Preview and download the published guest card'];
     case '/sales-archive':
-      return ['View archived sales when enabled by the hotel owner'];
+      return ['View archived sales when enabled by the Super Admin'];
     case '/split-reports':
       return lead ? ['Review outlet response times and sales credit'] : [];
     case '/split-reconciliation':

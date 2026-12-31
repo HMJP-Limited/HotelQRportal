@@ -44,7 +44,13 @@ function access(a: Actor, p: string, admin = false) {
   if (
     a.lockedStation ||
     !a.roles.some(
-      (r) => r.propertyId === p && (!admin || (!r.outletId && r.role === 'group_admin')),
+      (r) =>
+        r.propertyId === p &&
+        (!admin ||
+          (!r.outletId &&
+            (r.role === 'group_admin' ||
+              (r.role === 'property_admin' &&
+                a.roles.some((x) => x.propertyId === p && x.role === 'director' && !x.outletId))))),
     )
   )
     throw new ForbiddenException('No access to this shift schedule.');
@@ -122,7 +128,7 @@ async function roster(db: Tx, p: string, userId: string, day: string, zone: stri
       startsAt: { lt: at(9) },
       endsAt: { gt: at(-3) },
     },
-    select: { startsAt: true, endsAt: true, role: true, outletId: true, origin: true },
+    select: { id: true, startsAt: true, endsAt: true, role: true, outletId: true, origin: true },
   });
 }
 @Controller('api/v1')

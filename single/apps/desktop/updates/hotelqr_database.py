@@ -41,7 +41,8 @@ def next_run(plan, after):
 
 
 def validate(plan):
-    if not (isinstance(plan, dict) and plan.keys() == DEFAULT.keys()
+    if not (isinstance(plan, dict) and plan.keys() - {'weeks','months'} == DEFAULT.keys()
+            and all(type(plan.get(k,0)) is int and 0<=plan.get(k,0)<=limit for k,limit in [('weeks',104),('months',120)])
             and isinstance(plan['enabled'], bool)
             and plan['frequency'] in ('daily', 'weekly', 'monthly')
             and type(plan['day']) is int and 1 <= plan['day'] <= (7 if plan['frequency'] == 'weekly' else 28)
@@ -87,12 +88,19 @@ def identity_id():
         return None
 
 
+def rehearsal():
+    try:
+        data=json.loads((ROOT/'rehearsal.json').read_text())
+        return dict(at=data['at'],passed=data['passed'] is True,seconds=data.get('seconds'),snapshot=data.get('snapshot'))
+    except (OSError,KeyError,ValueError,TypeError):
+        return None
+
 def status():
     with state() as s:
         key = identity_id()
         restored = s.get('restore')
         return {k: s[k] for k in ('revision','plan','next','job','retry','removed','restore')} | {
-            'ready': bool(key and restored and restored['key']==key and (ROOT/'hetzner-identity.json').exists()),
+            'rehearsal':rehearsal(), 'ready': bool(key and restored and restored['key']==key and (ROOT/'hetzner-identity.json').exists()),
             'escrow': s.get('escrow') if key and (s.get('escrow') or {}).get('key')==key else None,
             'key': key, 'history': s['history'][:25], 'count': len(s['copies']),
             'latest': s['copies'][-1] if s['copies'] else None}
@@ -129,10 +137,20 @@ def ready(s):
     return key and s.get('restore') and s['restore']['key']==key and (ROOT/'hetzner-identity.json').is_file()
 
 
-def expired(copies, days, at):
+def expired(copies, days, at, weeks=0, months=0):
     # Never select untracked files, other generations or the last three good copies.
     cutoff = at - timedelta(days=days)
-    return [c for c in copies[:-MIN_KEEP] if ARCHIVE.fullmatch(c['name'])
+    keep=set()
+    for pattern,count in [('%G-%V',weeks),('%Y-%m',months)]:
+        periods=set()
+        for c in reversed(copies):
+            if len(periods)>=count:
+                break
+            key=datetime.fromisoformat(c['at']).astimezone(ZONE).strftime(pattern)
+            if key not in periods:
+                keep.add(c['name'])
+                periods.add(key)
+    return [c for c in copies[:-MIN_KEEP] if c['name'] not in keep and ARCHIVE.fullmatch(c['name'])
             and datetime.fromisoformat(c['at']) < cutoff]
 
 
@@ -243,7 +261,7 @@ def create(snapshot=None):
 def prune():
     with state() as s:
         copies=s['copies']
-        candidates=expired(copies,s['plan']['retention'],now())
+        candidates=expired(copies,s['plan']['retention'],now(),s['plan'].get('weeks',0),s['plan'].get('months',0))
     if not candidates:
         return
     protected=[c['name'] for c in copies[-MIN_KEEP:]]

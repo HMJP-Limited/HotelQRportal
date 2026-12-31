@@ -1,3 +1,4 @@
+import { kitchenPolicy } from './kitchen-policy.js';
 import { defaults } from './routes.js';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
@@ -98,6 +99,34 @@ describe('FR-KT-008 durable thermal-printer fallback', () => {
     await prisma.$disconnect();
   });
 
+  it('keeps desktop copies off until opted in and excludes gateway duplicates', async () => {
+    await prisma.$transaction(async (tx) => {
+      const db = tx as unknown as typeof prisma;
+      await tx.outlet.update({
+        where: { id: outletId },
+        data: { printRoutes: { ...defaults, desktopKitchen: true } },
+      });
+      expect(await kitchenPolicy(db, outletId)).toBe(false);
+      await tx.propertyIntegrationConfig.update({
+        where: { propertyId },
+        data: { printerProvider: 'none', printerEndpoint: null, printerCredentialsRef: null },
+      });
+      expect(await kitchenPolicy(db, outletId)).toBe(true);
+      for (const routes of [defaults, { ...defaults, desktopKitchen: true, enabled: false }]) {
+        await tx.outlet.update({ where: { id: outletId }, data: { printRoutes: routes } });
+        expect(await kitchenPolicy(db, outletId)).toBe(false);
+      }
+      await tx.propertyIntegrationConfig.update({
+        where: { propertyId },
+        data: {
+          printerProvider: 'epson_escpos',
+          printerEndpoint: 'https://printer.integration.invalid/tickets',
+          printerCredentialsRef: 'vault://hotel/printer/gateway',
+        },
+      });
+      await tx.outlet.update({ where: { id: outletId }, data: { printRoutes: defaults } });
+    });
+  });
   it('queues one immutable ESC/POS payload per eligible order and excludes synthetic orders', async () => {
     const orderId = await createOrder(false);
     const syntheticId = await createOrder(true);
@@ -189,6 +218,41 @@ describe('FR-KT-008 durable thermal-printer fallback', () => {
       expect(job.payload.toString()).not.toContain(
         job.printer === 'hot' ? 'Juice' : 'Peanut noodles',
       );
+    }
+  });
+  it('routes one job with two kitchen copies and suppresses the bar independently', async () => {
+    const key = 'rules:' + outletId;
+    const json = JSON.stringify([
+      { kind: 'kot', event: 'automatic', printer: null, gateway: 'prep2', copies: 2 },
+      { kind: 'bot', event: 'automatic', printer: null, gateway: null, copies: 0 },
+    ]);
+    await prisma.$executeRaw`INSERT INTO print_profiles ("propertyId",kind,settings) VALUES (${propertyId},${key},${json}::jsonb)`;
+    try {
+      const id = await createOrder(false);
+      const binding = await prisma.outletMenuItem.findFirstOrThrow({
+        where: { outletId, kitchenStation: 'bar' },
+      });
+      await prisma.orderItem.create({
+        data: {
+          orderId: id,
+          outletMenuItemId: binding.id,
+          menuItemSnapshot: { name: 'Juice' },
+          quantity: 1,
+          unitPriceMinor: 150,
+          linePriceMinor: 150,
+        },
+      });
+      await printers.enqueueOrder(id);
+      adapter.sends = [];
+      adapter.failAt = -1;
+      await printers.dispatchPending();
+      expect(adapter.sends).toHaveLength(1);
+      expect(adapter.sends[0]?.printer).toBe('prep2');
+      const output = adapter.sends[0]!.payload.toString();
+      expect(output.match(/Peanut noodles/g)).toHaveLength(2);
+      expect(output).not.toContain('Juice');
+    } finally {
+      await prisma.$executeRaw`DELETE FROM print_profiles WHERE "propertyId"=${propertyId} AND kind=${key}`;
     }
   });
 });

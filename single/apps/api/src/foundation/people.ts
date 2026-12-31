@@ -2,6 +2,7 @@ import { type Ctx, type Data, save, requireThat, permit, amount } from './model.
 import { forms } from './forms.js';
 
 export function qualified(c: Ctx, id: string, k: string) {
+  if (c.access.owner && id === c.who) return true;
   const rows = c.staff.filter((s) => s.id === id && !s.outlet);
   const access = forms[k].access;
   return rows.some(
@@ -35,7 +36,7 @@ export async function organisation(c: Ctx, k: string, v: Data, id: string) {
     return { employee: row.id, duty: v.duty, action: v.action };
   }
   if (k === 'Retention') {
-    requireThat(qualified(c, v.officer, 'Recovery'), 'Choose a hotel owner or delegated auditor');
+    requireThat(qualified(c, v.officer, 'Recovery'), 'Choose a Super Admin or delegated auditor');
     return save(c, k, k, v, id);
   }
   if (k === 'Policy') {

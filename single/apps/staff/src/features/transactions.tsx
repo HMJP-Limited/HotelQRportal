@@ -222,7 +222,7 @@ function DiscountForm({
       {valid && <strong>New balance due {money(startingBalance - amount, order.currency)}</strong>}
       <label>
         Reason
-        <ReasonField category="order" name="reason" required minLength={5} maxLength={200} />
+        <ReasonField category="discount" name="reason" required minLength={5} maxLength={200} />
       </label>
       <button className="ops-button is-primary" disabled={busy || !valid}>
         {removing
@@ -580,7 +580,7 @@ export function TransactionPanel({
               <label>
                 Review reason
                 <ReasonField
-                  category="order"
+                  category="review"
                   name="reason"
                   required
                   minLength={5}
@@ -672,7 +672,7 @@ function DeleteOrder({
       )}
       <label>
         Reason for deletion
-        <ReasonField category="order" name="reason" required minLength={5} maxLength={200} />
+        <ReasonField category="deletion" name="reason" required minLength={5} maxLength={200} />
       </label>
       <label>
         Type {order.number} to confirm
@@ -863,7 +863,7 @@ function VoidItems({
       </div>
       <label>
         Reason
-        <ReasonField category="order" name="reason" required minLength={5} maxLength={200} />
+        <ReasonField category="voidOrder" name="reason" required minLength={5} maxLength={200} />
       </label>
       <label className="verify">
         <input type="checkbox" key={JSON.stringify(selection)} required /> I checked the items,

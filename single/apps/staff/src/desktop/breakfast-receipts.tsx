@@ -1,3 +1,4 @@
+import { OrderTimes } from '../features/order-times';
 import { resultText, ServiceButtons, BillLines, serviceTotal } from './breakfast-services.js';
 import { matchesOrderLabel } from '../features/assisted-orders/order-label-search.js';
 import { BulkPayments } from '../features/till/bulk-payments.js';
@@ -648,7 +649,10 @@ export function BreakfastReceipts({
                         <Fragment key={b.id}>
                           <tr data-created={created === b.id}>
                             <th scope="row">{b.room ?? '—'}</th>
-                            <td>{b.number}</td>
+                            <td>
+                              {b.number}
+                              <OrderTimes order={b} />
+                            </td>
                             <td>{b.dailyNumber ?? '—'}</td>
                             <td>
                               {data.analytics ? (

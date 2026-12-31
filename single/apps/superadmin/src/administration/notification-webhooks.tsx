@@ -129,9 +129,60 @@ export function WebhookSettingsPage({
       )}
       <NotificationError error={action.error} />
       {notice && <NotificationNotice>{notice}</NotificationNotice>}
+      {query.isSuccess && (
+        <details>
+          <summary>Event routing and integration reference</summary>
+          <p>
+            Check the active destinations for each event before adding another endpoint. Paused
+            subscriptions are excluded.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              const routes = PublicWebhookEventSchema.options.map((event) => ({
+                event,
+                label: eventLabel(event),
+                activeDestinations: rows
+                  .filter((r) => r.status === 'active' && r.events.includes(event))
+                  .map((r) => r.name),
+              }));
+              const a = document.createElement('a');
+              a.href = URL.createObjectURL(
+                new Blob([JSON.stringify(routes, null, 2)], { type: 'application/json' }),
+              );
+              a.download = 'LadyLynx-event-routes.json';
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+            }}
+          >
+            Download routing reference
+          </button>
+          <table>
+            <thead>
+              <tr>
+                <th>Event</th>
+                <th>Active destinations</th>
+              </tr>
+            </thead>
+            <tbody>
+              {PublicWebhookEventSchema.options.map((event) => (
+                <tr key={event}>
+                  <td>{event}</td>
+                  <td>
+                    {rows
+                      .filter((r) => r.status === 'active' && r.events.includes(event))
+                      .map((r) => r.name)
+                      .join(', ') || 'Unrouted'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      )}
       <NotificationPanel
         title="Outbound webhooks"
-        description="Manage destinations for order, payment and PMS events."
+        description="Choose events independently for each signed HTTPS destination, including payroll, transfers and ledger entries."
         icon={Webhook}
         aside={
           <button
@@ -511,6 +562,14 @@ function WebhookLogs({ row, url, close }: { row: Subscription; url: string; clos
         signal,
       }),
   });
+  const test = useMutation({
+    mutationFn: () => api(`${url}/${row.id}/test`, { method: 'POST' }),
+    onSuccess: () => {
+      setNotice('Signed test queued. Refresh deliveries to check the response.');
+      setStatus('');
+      void query.refetch();
+    },
+  });
   const replay = useMutation({
     mutationFn: (id: string) => api(`${url}/deliveries/${id}/replay`, { method: 'POST' }),
     onSuccess: () => {
@@ -526,6 +585,22 @@ function WebhookLogs({ row, url, close }: { row: Subscription; url: string; clos
           <span>{row.url}</span>
         </div>
         <NotificationError error={query.error} />
+        <button
+          type="button"
+          disabled={test.isPending || row.status !== 'active'}
+          onClick={() => test.mutate()}
+        >
+          Send signed test
+        </button>
+        <NotificationError error={test.error} />
+        <div aria-live="polite">
+          Latest results ·{' '}
+          {['pending', 'delivered', 'dead_letter', 'cancelled']
+            .map(
+              (s) => statusLabel(s) + ' ' + (query.data ?? []).filter((d) => d.status === s).length,
+            )
+            .join(' · ')}
+        </div>
         <NotificationError error={replay.error} />
         {notice && <NotificationNotice>{notice}</NotificationNotice>}
         <div className="ntf-toolbar">

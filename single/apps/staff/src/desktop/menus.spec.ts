@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { menuView, sectionOf, serviceShortcuts } from './menus.js';
+import { menuCategory, favouriteMenu, menuView, sectionOf, serviceShortcuts } from './menus.js';
 import type { Context, Item } from '../features/assisted-orders/page.js';
 
 const food = { id: 'rice', menuSection: 'food' } as Item;
@@ -51,4 +51,39 @@ it('keeps the five complimentary requests distinct, with an uncropped photo for 
     expect(item.priceMinor).toBe('0');
     expect(sectionOf(item)).toBe('services');
   }
+});
+
+it.each(['food', 'drinks'] as const)(
+  'ranks 24 %s items before manual favourites independently',
+  (section) => {
+    const list = ['drinks', 'food'].flatMap((menuSection) =>
+      Array.from({ length: 29 }, (_, i) => ({ id: menuSection + i, menuSection }) as Item),
+    );
+    const ranked = list.filter((i) => !i.id.endsWith('28')).map((i) => i.id);
+    const ids = [section + '28', section + '27', section + '0', section + '25', 'retired'];
+    const result = favouriteMenu(menuView({ ...menu, items: list }, section).items, ranked, ids);
+    expect(result.automatic.size).toBe(24);
+    expect(result.items.map((i) => i.id)).toEqual([
+      ...Array.from({ length: 24 }, (_, i) => section + i),
+      section + '25',
+      section + '27',
+      section + '28',
+    ]);
+    expect(favouriteMenu(result.items, [], ids).automatic.size).toBe(0);
+  },
+);
+
+it.each(['food', 'drinks'] as const)(
+  'opens %s on favourites without hiding other products',
+  (section) => {
+    expect(menuCategory(section, undefined, '', 24)).toBe('fav');
+    expect(menuCategory(section, undefined, '', 1)).toBe('fav');
+    expect(menuCategory(section, undefined, '', 0)).toBe('');
+    expect(menuCategory(section, undefined, 'water', 24)).toBe('');
+    expect(menuCategory(section, '', '', 24)).toBe('');
+    expect(menuCategory(section, 'desserts', '', 24)).toBe('desserts');
+  },
+);
+it('keeps services on the full menu', () => {
+  expect(menuCategory('services', undefined, '', 2)).toBe('');
 });

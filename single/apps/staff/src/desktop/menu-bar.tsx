@@ -1,3 +1,4 @@
+import { menuOrder } from '../workspaces/navigation.js';
 import { Link, useRouterState } from '@tanstack/react-router';
 import {
   BookOpen,
@@ -15,7 +16,6 @@ import {
   RefreshCw,
   Search,
   Settings2,
-  ShieldCheck,
   Store,
   UserRound,
   Wallet,
@@ -62,157 +62,159 @@ export function DesktopMenuBar({
   refresh: () => void;
   support: boolean;
   attention: number;
-  executive: boolean;
+  executive: DesktopMenuGroup;
 }) {
   const ops = ['Operations', 'Breakfast'];
   const finance = ['Accounting', 'Finance & reports'];
-  const groups: DesktopMenuGroup[] =
-    workspaceGroups ??
-    [
-      {
-        label: 'File',
-        icon: UserRound,
-        entries: [
-          ...items.filter((item) => item.to === '/security'),
-          ...(pos?.practice
-            ? []
-            : [
-                {
-                  label: 'My PIN & profile',
-                  icon: KeyRound,
-                  run: () => openButton('My PIN & profile'),
-                },
-              ]),
-          { label: 'Lock terminal', icon: LockKeyhole, run: () => openButton('Lock terminal') },
-        ],
-      },
-      {
-        label: 'Orders',
-        icon: ClipboardList,
-        entries: [
-          ...items.filter(
-            (item) =>
-              sidebarGroup(item) === 'Orders & payments' && item.to !== '/assisted-orders/cashier',
+  const groups: DesktopMenuGroup[] = workspaceGroups
+    ? workspaceGroups.filter((g) => g.entries.length)
+    : [
+        {
+          label: 'File',
+          icon: UserRound,
+          entries: [
+            ...items.filter((item) => item.to === '/security'),
+            ...(pos?.practice
+              ? []
+              : [
+                  {
+                    label: 'My PIN & profile',
+                    icon: KeyRound,
+                    run: () => openButton('My PIN & profile'),
+                  },
+                ]),
+            { label: 'Lock terminal', icon: LockKeyhole, run: () => openButton('Lock terminal') },
+          ],
+        },
+        {
+          label: 'Orders',
+          icon: ClipboardList,
+          entries: [
+            ...items.filter(
+              (item) =>
+                sidebarGroup(item) === 'Orders & payments' &&
+                item.to !== '/assisted-orders/cashier',
+            ),
+          ],
+        },
+        {
+          label: 'Split Orders',
+          icon: ClipboardList,
+          entries: items.filter((i) => sidebarGroup(i) === 'Split Orders'),
+        },
+        executive,
+        {
+          label: 'Operations',
+          icon: Store,
+          entries: items.filter(
+            (item) => ops.includes(sidebarGroup(item)) && item.to !== '/security',
           ),
-          ...(executive
-            ? [
-                {
-                  label: 'Executive orders',
-                  icon: ShieldCheck,
-                  run: () => openButton('Executive orders'),
-                },
-              ]
-            : []),
-        ],
-      },
-      {
-        label: 'Split Orders',
-        icon: ClipboardList,
-        entries: items.filter((i) => sidebarGroup(i) === 'Split Orders'),
-      },
-      {
-        label: 'Operations',
-        icon: Store,
-        entries: items.filter(
-          (item) => ops.includes(sidebarGroup(item)) && item.to !== '/security',
-        ),
-      },
-      {
-        label: 'Finance',
-        icon: Wallet,
-        entries: items.filter(
-          (item) => finance.includes(sidebarGroup(item)) || item.to === '/assisted-orders/cashier',
-        ),
-      },
-      {
-        label: 'Transaction Centre',
-        icon: ClipboardList,
-        entries: items.filter((i) => sidebarGroup(i) === 'Transaction Centre'),
-      },
-      {
-        label: 'Outlet stock',
-        icon: ClipboardList,
-        entries: items.filter((i) => sidebarGroup(i) === 'Outlet stock'),
-      },
-      {
-        label: 'Credentials',
-        icon: KeyRound,
-        entries: items.filter((i) => sidebarGroup(i) === 'Credentials'),
-      },
-      {
-        label: 'Shifts & team',
-        icon: ClipboardList,
-        entries: items.filter((i) => sidebarGroup(i) === 'Shifts & team'),
-      },
-      {
-        label: 'God View',
-        icon: ClipboardList,
-        entries: items.filter((i) => sidebarGroup(i) === 'God View'),
-      },
-      {
-        label: 'Tax & Compliance',
-        icon: ClipboardList,
-        entries: items.filter((i) => sidebarGroup(i) === 'Tax & Compliance'),
-      },
-      {
-        label: 'Management',
-        icon: Settings2,
-        entries: items.filter(
-          (item) =>
-            ![
-              ...ops,
-              ...finance,
-              'Credentials',
-              'Outlet stock',
-              'Tax & Compliance',
-              'Shifts & team',
-              'God View',
-              'Transaction Centre',
-              'Orders & payments',
-            ].includes(sidebarGroup(item)) && item.to !== '/security',
-        ),
-      },
-      {
-        label: 'View',
-        icon: Eye,
-        entries: [
-          { label: 'Find a page', icon: Search, run: search },
-          { label: 'Refresh workspace', icon: RefreshCw, run: refresh },
-          {
-            label: 'Toggle full screen',
-            icon: Maximize,
-            run: () => {
-              void pos?.fullscreen();
+        },
+        {
+          label: 'Finance',
+          icon: Wallet,
+          entries: items.filter(
+            (item) =>
+              finance.includes(sidebarGroup(item)) || item.to === '/assisted-orders/cashier',
+          ),
+        },
+        {
+          label: 'Transaction Centre',
+          icon: ClipboardList,
+          entries: items.filter((i) => sidebarGroup(i) === 'Transaction Centre'),
+        },
+        {
+          label: 'Outlet stock',
+          icon: ClipboardList,
+          entries: items.filter((i) => sidebarGroup(i) === 'Outlet stock'),
+        },
+        {
+          label: 'Credentials',
+          icon: KeyRound,
+          entries: items.filter((i) => sidebarGroup(i) === 'Credentials'),
+        },
+        {
+          label: 'My shift',
+          icon: ClipboardList,
+          entries: items.filter((i) => sidebarGroup(i) === 'My shift'),
+        },
+        {
+          label: 'Shifts & team',
+          icon: ClipboardList,
+          entries: items.filter((i) => sidebarGroup(i) === 'Shifts & team'),
+        },
+        {
+          label: 'God View',
+          icon: ClipboardList,
+          entries: items.filter((i) => sidebarGroup(i) === 'God View'),
+        },
+        {
+          label: 'Tax & Compliance',
+          icon: ClipboardList,
+          entries: items.filter((i) => sidebarGroup(i) === 'Tax & Compliance'),
+        },
+        {
+          label: 'Management',
+          icon: Settings2,
+          entries: items.filter(
+            (item) =>
+              ![
+                ...ops,
+                ...finance,
+                'Credentials',
+                'Outlet stock',
+                'Tax & Compliance',
+                'My shift',
+                'Shifts & team',
+                'God View',
+                'Transaction Centre',
+                'Orders & payments',
+              ].includes(sidebarGroup(item)) && item.to !== '/security',
+          ),
+        },
+        {
+          label: 'View',
+          icon: Eye,
+          entries: [
+            { label: 'Find a page', icon: Search, run: search },
+            { label: 'Refresh workspace', icon: RefreshCw, run: refresh },
+            {
+              label: 'Toggle full screen',
+              icon: Maximize,
+              run: () => {
+                void pos?.fullscreen();
+              },
             },
-          },
-          { label: 'POS terminal', icon: MonitorCog, run: () => openButton('POS terminal') },
-        ],
-      },
-      {
-        label: 'Help',
-        icon: BookOpen,
-        entries: [
-          { label: 'Staff guide', icon: BookOpen, run: guide },
-          ...(support
-            ? [
-                {
-                  label: 'Staff support',
-                  icon: MessageSquare,
-                  run: () => openButton('Staff support'),
-                },
-              ]
-            : []),
-        ],
-      },
-    ].filter((group) => group.entries.length);
+            { label: 'POS terminal', icon: MonitorCog, run: () => openButton('POS terminal') },
+          ],
+        },
+        {
+          label: 'Help',
+          icon: BookOpen,
+          entries: [
+            { label: 'Staff guide', icon: BookOpen, run: guide },
+            ...(support
+              ? [
+                  {
+                    label: 'Staff support',
+                    icon: MessageSquare,
+                    run: () => openButton('Staff support'),
+                  },
+                ]
+              : []),
+          ],
+        },
+      ].filter((group) => group.entries.length);
 
+  if (!workspaceGroups) {
+    const order = menuOrder(groups.map((g) => g.label));
+    groups.sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label));
+  }
   const breakpoint = workspaceGroups
     ? 420 +
       groups.reduce((n, g) => n + 46 + g.label.length * 8, 0) +
       (layout === 'title_bar' ? 138 : 0)
-    : layout === 'title_bar'
-      ? 1510
-      : 1370;
+    : (layout === 'title_bar' ? 1510 : 1370) + (executive.entries.length ? 156 : 0);
   const title = layout === 'title_bar';
   const inline = layout === 'compact';
   const [narrow, setNarrow] = useState(false);
