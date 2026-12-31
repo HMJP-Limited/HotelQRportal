@@ -1206,7 +1206,7 @@ function HotelCommandCenter({
             )}
             {section === 'access/guides' && propertyId && <GuideLibrary key={propertyId} property={propertyId} api={ownerApi} />}
             {section === 'access/people' && propertyId && (
-              <People key={propertyId} property={propertyId} api={ownerApi} admin />
+              <People key={propertyId} property={propertyId} staffOrigin={overview.data.navigation.staffPortalOrigin} api={ownerApi} admin />
             )}
             {section === 'access/shifts' && (
               <ShiftManagement propertyId={propertyId} key={propertyId} navigate={navigate} />

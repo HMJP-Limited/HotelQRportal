@@ -1,3 +1,4 @@
+import { stocktakingRoles as roles } from '../lib/portal-policy.js';
 import { createFileRoute } from '@tanstack/react-router';
 import { useEffect, useState, type FormEvent } from 'react';
 import QRCode from 'qrcode';
@@ -11,14 +12,6 @@ export const Route = createFileRoute('/stocktaking')({
   beforeLoad: requireStaff,
   component: Centre,
 });
-const roles = [
-  'stock_keeper',
-  'accountant',
-  'hotel_manager',
-  'property_admin',
-  'director',
-  'group_admin',
-];
 const templates = [
   'Main Store',
   'Inner Bar',

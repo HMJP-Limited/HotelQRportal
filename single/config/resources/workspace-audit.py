@@ -11,10 +11,20 @@ def scan(base):
     for p in sorted(base.iterdir()):
         if p.is_symlink() or not p.is_dir() or not re.fullmatch('[A-Za-z0-9._-]+',p.name):continue
         total=deps=shared=errors=0
-        for d,folders,files in os.walk(p):
+        last=p.stat().st_mtime
+        unsafe=False
+        closed=p/'.closed-for-retirement'
+        def fault(err):
+            nonlocal errors
+            errors+=1
+        for d,folders,files in os.walk(p,onerror=fault):
             path=Path(d)
+            if set(folders)&{'.git','node_modules','volumes','data','backups'} or 'HOLD' in files:unsafe=True
             try:
+                count=len(folders)
                 folders[:]=[x for x in folders if not (path/x).is_symlink() and (path/x).stat().st_dev==dev]
+                if len(folders)!=count:unsafe=True
+                last=max(last,path.stat().st_mtime)
             except OSError:
                 errors+=1
                 folders.clear()
@@ -22,6 +32,8 @@ def scan(base):
                 q=path/name
                 try:
                     st=q.lstat()
+                    last=max(last,st.st_mtime)
+                    if st.st_nlink>1 or q.is_symlink():unsafe=True
                     if st.st_dev!=dev or q.is_symlink():continue
                     if st.st_nlink>1:
                         if st.st_ino in seen:
@@ -34,7 +46,10 @@ def scan(base):
                         with os.fdopen(os.open(q,os.O_RDONLY|os.O_NOFOLLOW),'rb') as f:
                             locks.setdefault(hashlib.file_digest(f,'sha256').hexdigest(),set()).add(p.name)
                 except OSError:errors+=1
-        rows.append(dict(name=p.name,bytes=total,dependencies=deps,shared=shared,held=(p/'HOLD').exists(),errors=errors))
+        idle=int((time.time()-last)//86400)
+        token=str(p.stat().st_ino)+'-'+str(int(last*1000))
+        reason='Protected' if unsafe or errors or shared or deps or total>512*1024**2 or p.name=='completed-workspaces' else 'Active' if idle<3 else 'Closed' if closed.is_file() else 'Review ownership'
+        rows.append(dict(name=p.name,idle=idle,classification=reason,token=token,bytes=total,dependencies=deps,shared=shared,held=(p/'HOLD').exists(),errors=errors))
     return dict(at=int(time.time()),rows=sorted(rows,key=lambda x:-x['bytes']),duplicates=[sorted(x) for x in locks.values() if len(x)>1])
 if __name__=='__main__':
     report=scan(ROOT)

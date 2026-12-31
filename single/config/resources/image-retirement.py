@@ -9,8 +9,8 @@ def eligible(tag,meta,protected,age):
     if not match or meta['Id'] in protected or age<7*86400:return False
     rev=(meta['Config'].get('Labels') or {}).get('org.opencontainers.image.revision','')
     return len(rev)==40 and rev.startswith(match[3]) and meta['RepoTags']==[tag]
-def run(apply):
-    if not (state/"verified-images").is_dir():return
+def run(apply,queue=None):
+    if not queue and not (state/"verified-images").is_dir():return
     policy=json.loads((state/'state.json').read_text())['settings']
     if not all(policy[k] for k in ('enabled','builds','postBuild')):return
     refs=docker('ps','-aq').split()
@@ -24,6 +24,11 @@ def run(apply):
             if not eligible(tag,info,keep,age):continue
             base=root/('people'+tag.split(':people')[1].split('-')[0])
             if (base/'HOLD').exists() or (root/'HOLD').exists():continue
+            if queue:
+                record=state/"recovery-queue"/(info["Id"][7:]+".json")
+                if record.exists() and not Path("/etc/hotelqr-image-recovery/worker").exists():continue
+                queue(info["Id"])
+                return
             # Independent archive verifier supplies one receipt per immutable image.
             receipt=state/'verified-images'/(info['Id'].split(':')[1]+'.json')
             if not receipt.is_file() or receipt.resolve()!=receipt or receipt.stat().st_uid or receipt.stat().st_mode&0o022:continue

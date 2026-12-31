@@ -85,11 +85,18 @@ export function sandbox(v: Data): Data[] {
       ['Success', 'Failed', 'Partial', 'Reversed', 'Corrected','Delayed','Replay','Switch requested','Statement mismatch','Provider offline','Timeout','Mixed batch','Destination changed'].includes(v.scenario),
     'Check sandbox limits',
   );
+  const options = {housing:60000,transport:30000,meal:5000,holiday:0,pool:0,hours:0,hourly:0,unpaid:0};
+  for(const key of Object.keys(options) as (keyof typeof options)[]){
+    const x=Number(v[key]??options[key]);
+    requireThat(Number.isInteger(x)&&x>=0&&x<=(key==='hours'?200:key==='unpaid'?20:10000000),'Check payroll assumption '+key);
+    options[key]=x;
+  }
+  requireThat(!options.hours||options.hourly>0,'Provide overtime rate');
   const samples: Data[] = [];
   for (let i = 1; i <= n; i++) {
     const employee = 'SIM-' + String(i).padStart(3, '0'),
       start = '2026-01-01',
-      salary = { basic: String(base), housing: '60000', transport: '30000', other: '0' };
+      salary = { basic: String(base), housing: String(options.housing), transport: String(options.transport), other: '0' };
     const rows: Entry[] = [];
     const add = (kind: string, fields: Data) =>
       rows.unshift({ kind, id: kind + rows.length, fields });
@@ -110,6 +117,7 @@ export function sandbox(v: Data): Data[] {
       compensationRate: '1',
     });
     add('Grade', { ...salary, start, code: 'S1' });
+    add('StepPolicy',{start,grade:'S1',percent:'0',unpaidRule:'Prorate'});
     add('Contract', { employee, start, end: '2026-12-31', grade: 'S1' });
     add('Declaration', { employee, year: '2026', rent: '0', otherRelief: '0' });
     const exit = i % 6 === 0;
@@ -125,7 +133,15 @@ export function sandbox(v: Data): Data[] {
     for (let j = 1; j <= months; j++) {
       const period = '2026-' + String(j).padStart(2, '0');
       if (exit && j > 6) continue;
-      add('Adjustment', { employee, period, category: 'Meal allowance', value: '5000' });
+      for(const [category,value] of Object.entries({'Meal allowance':options.meal,'Holiday allowance':options.holiday}))
+        if(value)add('Adjustment',{employee,period,category,value:String(value)});
+      if(options.unpaid)add('Leave',{employee,leaveType:'Unpaid',start:period+'-01',end:period+'-'+String(options.unpaid).padStart(2,'0')});
+      if(options.hours)add('Overtime',{employee,period,minutes:String(options.hours*60),hourlyRate:String(options.hourly)});
+      if(options.pool){
+        add('Pool',{period,amount:String(options.pool),points:String(j>6?n-Math.floor(n/6):n)});
+        const poolId=rows[0].id;
+        for(let k=1;k<=i;k++)if(j<=6||k%6)add('Points',{poolId,employee:'SIM-'+String(k).padStart(3,'0'),points:'1'});
+      }
       const line: Data = payslip(rows, employee, period);
       const net = amount(line.net),
         paid =
@@ -161,6 +177,10 @@ export function sandbox(v: Data): Data[] {
         deductions: line.deductions,
         paye: line.paye,
         pension: line.employeePension,
+        employerPension:line.employerPension,
+        employerCost:line.employerCost,
+        serviceShare:line.serviceShare,
+        unpaidDays:String(options.unpaid),
         net: line.net,
         payment: v.scenario,
         initial: money(

@@ -1,3 +1,4 @@
+import {RoomMigration} from './room-migration'
 import { useEffect, useState } from 'react';
 import { ownerApi } from '../api.js';
 import './booking-inventory.css';
@@ -261,6 +262,7 @@ export function BookingInventory({ property, page }: { property: string; page: s
             {!availability && access.edit && (
               <details>
                 <summary>Enter rooms or import a CSV</summary>
+                <RoomMigration key={property} rooms={rooms} groups={categories} stage={lines=>{review(undefined);write(header+"\n"+lines);notify("Review the proposed rows and run Preview before importing.")}}/>
                 <p>
                   Keep numbers as text. Match an existing room by number on first import. Reuse the
                   legacy ID for changes. Changes reset verification and approval.

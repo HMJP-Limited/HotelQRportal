@@ -414,6 +414,15 @@ def command(body, actor):
             refresh()
             record(state, now, "settings", "Cleanup schedule saved", actor=actor, settings=s)
             save(state)
+        elif action == "retire":
+            report=inventory()
+            if not report or now-report['at']>86400 or not body.get('confirm') is True:raise ValueError()
+            row=next((x for x in report['rows'] if x['name']==body.get('workspace') and x.get('token')==body.get('token')),None)
+            if not row or row.get('classification')!='Closed' or row['idle']<max(3,state['settings']['buildDays']):raise ValueError()
+            ticket=STATE.parent/('retire-'+row['token']+'.ticket')
+            with ticket.open('x') as f:json.dump(dict(name=row['name'],token=row['token'],actor=actor,at=now),f)
+            record(state,now,'cleanup','Workspace approved for offsite verification · '+row['name'],actor=actor,freed=0,skipped=0,categories=[])
+            save(state)
         elif action == "run":
             if body.get("confirm") is not True:
                 raise ValueError("Confirm the cleanup first.")
@@ -443,7 +452,7 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 data = command(request["command"], actor)
             self.send_response(200)
-        except (ValueError, KeyError, TypeError, AttributeError):
+        except (ValueError, KeyError, TypeError, AttributeError, FileExistsError):
             data = b'{"error":"Check the saved schedule and refresh before retrying."}'
             self.send_response(400)
         self.send_header("Content-Type","application/json")

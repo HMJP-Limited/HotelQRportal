@@ -16,6 +16,14 @@ import { money } from './pay-engine.js';
 type Book = { tx: Tx; p: string; zone: string; controls: Control[] };
 type Account = { account: string; category: string };
 const normal = (v: number) => (v < 0 ? '-' + money(-v) : money(v));
+export function departmentFlows(data:{location:string;debit:string;credit:string;n:string}[]){
+ return Array.from(new Set(data.map(d=>d.location)),location=>{
+ const entries=data.filter(d=>d.location===location)
+ const movement=(...names:string[])=>entries.reduce((a,d)=>a+Number(d.n)*(Number(names.includes(d.debit))-Number(names.includes(d.credit))),0)
+ const clearing=movement('Department clearing','Settlement clearing')
+ return {location,sales:normal(-movement('Sales','Sales adjustments')),rooms:normal(-movement('Accommodation','Stay extras')),cashAndBank:normal(movement('Cash','Bank')),receivables:normal(movement('Company receivables','Room receivables','Guest receivables')),cost:normal(movement('Cost of sales')),internal:normal(movement('Internal consumption')),stockLoss:normal(movement('Stock loss')),payroll:normal(movement('Payroll expense','Salary expense')),salaryDueChange:normal(-movement('Salary payable')),statutoryChange:normal(-movement('PAYE payable','Pension payable','NHF payable','NSITF payable','ITF payable')),clearing:normal(clearing),review:clearing?'Review clearing movements':'—'}
+ })
+}
 export const monthEnds = (year: string) =>
   Array.from({ length: 12 }, (_, n) =>
     new Date(Date.UTC(+year, n + 1, 0)).toISOString().slice(0, 10),
@@ -252,6 +260,8 @@ from store_effective24 where property_id=${p} and (created at time zone ${zone})
     recipeCoverage,
     payroll,
     comparison,
+    movements:departmentFlows(data).map(x=>({...x,location:(locations.find(l=>l.id===x.location)?.nameI18n as Data)?.en??x.location})),
+    dispatch:await tx.$queryRaw<{status:string;messages:string;attempts:string}[]>`select d.status,count(*)::text messages,sum(d.attempts)::text attempts from webhook_deliveries d join webhook_subscriptions s on s.id=d."subscriptionId" where s."propertyId"=${p} and ((d."createdAt" at time zone 'UTC') at time zone ${zone})::date between date_trunc('month',${day}::date)::date and ${day}::date group by d.status order by d.status`,
     cashflow,
     prepayments,
     fiscal: c.controls

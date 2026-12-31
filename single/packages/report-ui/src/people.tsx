@@ -410,11 +410,12 @@ function SettlementDesk({
   );
 }
 export function People({
+  staffOrigin,
   property,
   api,
   admin = false,
 }: {
-  property: string;
+  staffOrigin?:string;property: string;
   api: <T>(url: string, init?: RequestInit) => Promise<T>;
   admin?: boolean;
 }) {
@@ -427,7 +428,7 @@ export function People({
     [busy, wait] = useState(false),
     [error, fail] = useState(''),
     [cards, setCards] = useState<string[]>([]),
-    [area, choose] = useState(admin ? 'QR Admin' : 'Overview'),
+    [area, choose] = useState(admin ? 'QR Admin' : new URLSearchParams(window.location.search).has('invite')?'Self service':'Overview'),
     [subject, setSubject] = useState(''),
     [edit, editForm] = useState(''),
     [open, view] = useState(''),
@@ -742,6 +743,8 @@ export function People({
           {area==='People'&&unlinked.length>0&&<details className="pp-batch"><summary>Accounts without a staff file · {unlinked.length}</summary>
           <p>Confirm identity and number before creating a file. Existing roles stay unchanged.</p>
           <table><thead><tr><th>Staff login</th><th>Identity check</th><th>Action</th></tr></thead><tbody>{unlinked.map(([id,name])=><tr key={id}><td>{name} · {id.slice(-6)}</td><td>{unlinked.filter(x=>x[1]===name).length>1?'Same name · verify account':'Check staff number'}</td><td><button type="button" onClick={()=>{editForm('Employee');setSubject(id);requestAnimationFrame(()=>document.querySelector('.pp-fields')?.scrollIntoView({block:'center'}))}}>Prepare file</button></td></tr>)}</tbody></table></details>}
+          {area==="Self service"&&forms.some(f=>f.kind==="Starter")&&state.sheets?.find(s=>s.title==="My invitation")?.rows.map(r=><button key={r.invitation} onClick={()=>openTask("Starter",{inviteId:r.invitation})}>Complete employment details · expires {r.expiry}</button>)}
+          {area==="People"&&(!admin||staffOrigin)&&state.sheets?.find(s=>s.title==="Staff invitations")?.rows.filter(r=>r.status==="Awaiting onboarding").map(r=><p key={r.invitation}>{r.recipient} · <a href={new URL("/people?propertyId="+encodeURIComponent(property)+"&invite="+encodeURIComponent(r.invitation),staffOrigin||window.location.origin).href}>Private onboarding link</a> · {r.expiry}</p>)}
           {area==='Self service'&&<MyDesk forms={forms} open={openTask} rows={state.sheets?.find(s=>s.title==='My renewals')?.rows??[]} requests={forms.find(x=>x.kind==='Request')?.fields.find(f=>f.key==='requestType')?.options??[]}/>}
           {area==='Attendance'&&forms.some(f=>f.kind==='Time')&&<section className="pp-batch"><h2>Verify attendance</h2><p>Compare signed station evidence with duties and approved hours. Ask a supervisor to verify breaks and missing punches. Only approved worked shifts feed payroll.</p>{forms.filter(f=>['Time','AttendanceCase','StationKey','ClockDevice'].includes(f.kind)).map(f=><button key={f.kind} onClick={()=>openTask(f.kind)}>{f.title}</button>)}</section>}
           {(area==='Overview'||area==='QR Admin')&&<Launch rows={state.sheets?.find(s=>s.title==='Payroll launch centre')?.rows??[]} forms={forms} open={openTask}/>}

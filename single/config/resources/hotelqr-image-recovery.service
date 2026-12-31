@@ -1,0 +1,12 @@
+[Unit]
+Description=Export one eligible HotelQR image to encrypted offsite recovery
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/hotelqr-stage/image-recovery.py
+ProtectSystem=strict
+ReadWritePaths=/dev/shm /var/lib/hotelqr-resources
+ProtectHome=read-only
+NoNewPrivileges=yes
+Nice=18
+TimeoutStartSec=100min
