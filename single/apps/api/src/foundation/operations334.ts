@@ -74,3 +74,33 @@ export function staffing(rows:Entry[]):Data[]{
  return {department:p.department,outlet:p.outlet,start:p.start,end:p.end,shortfall:p.relief,suggested:+p.relief?candidates.join(', ')||'Escalate':'—',unfilled:String(Math.max(0,+p.relief-candidates.length)),nightMinutes:String(night),weekendMinutes:String(weekend),holidayMinutes:String(holiday),reliefCost:money(extra),estimatedCost:money(amount(p.wholeShiftEstimate)+extra)}
  })
 }
+export function openingTrial(v:Data){
+ const totals=[0,0],seen=new Set<string>()
+ const lines=v.providerLines.trim().split(/\r?\n/)
+ requireThat(lines.length>=2&&lines.length<=300,'Supply 2 to 300 rows')
+ for(const [i,line] of lines.entries()){
+ const [code,dr,cr,...rest]=line.split(/[,\t]/).map(x=>x.trim())
+ requireThat(!rest.length&&/^[A-Z0-9][A-Z0-9._-]{0,39}$/.test(code)&&!seen.has(code)&&[dr,cr].every(x=>/^\d{1,11}(\.\d{1,2})?$/.test(x)),'Check account and values on line '+(i+1))
+ seen.add(code)
+ const a=amount(dr),b=amount(cr)
+ requireThat((a>0)!==(b>0),'Enter one positive side per account on line '+(i+1))
+ totals[0]+=a; totals[1]+=b
+ }
+ requireThat(totals[0]===totals[1]&&Number.isSafeInteger(totals[0]),'Opening debits and credits must agree')
+ return {period:v.period,accounts:String(seen.size),debits:money(totals[0]),credits:money(totals[1]),reference:v.reference}
+}
+type Register=Entry & {lines?:{employee:string;number:string;details:Data}[]}
+export function migration(rows:Register[]):Data[]{
+ const result:Data[]=[]
+ for(const period of new Set(rows.filter(r=>['Run','ParallelLedger'].includes(r.kind)).map(r=>r.fields.period))){
+ const original=rows.filter(r=>r.kind==='ParallelLedger'&&r.fields.period===period)
+ const lines=rows.find(r=>r.kind==='Run'&&r.fields.period===period)?.lines??[]
+ for(const id of new Set([...original.map(x=>x.fields.employee),...lines.map(x=>x.employee)])){
+ const before=original.find(x=>x.fields.employee===id)?.fields,after=lines.find(x=>x.employee===id)
+ const fields=['gross','paye','employeePension','net','employerCost']
+ const changes=Object.fromEntries(fields.map(k=>[k,money(amount(after?.details[k]||'0')-amount(before?.[k]||'0'))]))
+ result.push({period,staff:after?.number||before?.reference||'Missing',...changes,status:!before?'Missing historical record':!after?'Missing calculation':Object.values(changes).some(x=>+x!==0)?'Review variance':'Agrees'})
+ }
+ }
+ return result
+}
