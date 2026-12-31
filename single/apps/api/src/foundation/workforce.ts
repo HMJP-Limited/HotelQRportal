@@ -2831,6 +2831,7 @@ export async function workforce(
   const k = deciding ? target!.kind : input.kind,
     v = deciding ? target!.fields : input.fields;
   permit(enabled(modules[k]));
+  if(deciding&&k==='PersonnelCase'&&v.caseType){v.personnelStage=v.caseType;delete v.caseType}
   if(k==='MyContacts'){
     const linked=employees.find(e=>e.fields.login===(deciding?target!.author:who))
     permit(enabled('Personnel files')&&linked && (!deciding||linked.id===v.employee))

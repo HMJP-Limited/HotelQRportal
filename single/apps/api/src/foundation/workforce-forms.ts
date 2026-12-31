@@ -1780,8 +1780,8 @@ form(
   'Record a department test and role training evidence. Use a signed, independently reviewed reference. This does not activate live processing.',
 );
 
-choices.caseType=['Probation','Promotion','Department transfer','Warning','Disciplinary review','Resignation','Termination','Exit interview','Final clearance'];
-form('PersonnelCase','Personnel case and follow-up','People','hr','employee caseType day deadline owner milestoneStatus outcomeNote reference','Use the original case reference for follow-up. Enter a protected file reference and a brief outcome. Confirm profile, contract, final settlement and access changes separately.');
+choices.personnelStage=['Probation','Promotion','Department transfer','Warning','Disciplinary review','Resignation','Termination','Exit interview','Final clearance'];
+form('PersonnelCase','Personnel case and follow-up','People','hr','employee personnelStage day deadline owner milestoneStatus outcomeNote reference','Use the original case reference for follow-up. Enter a protected file reference and a brief outcome. Confirm profile, contract, final settlement and access changes separately.');
 form('CoveragePlan','Occupancy and relief planning','Roster','hr','outlet department arrival departure occupiedRooms roomsPerWorker minimumStaff standardHours restHours hourlyRate reference','Enter forecast occupied rooms, maximum rooms per person and minimum staffing. Only staff covering the whole window count. Estimate includes overtime at 1.5 times the planning rate. This estimate does not adjust pay.');
 form('ReleaseRule','Independent payroll thresholds','QR Admin','admin','budget percent ruleState reference','Set a batch net limit and maximum percentage change in individual net pay or deductions as a share of gross. When enabled, flagged reconciled runs need a signed exception review before dispatch.');
 choices.ruleState=['Enabled','Disabled'];

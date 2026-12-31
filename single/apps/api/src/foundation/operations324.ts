@@ -12,12 +12,12 @@ export function caseCheck(rows: Entry[], v: Data) {
   requireThat(
     !prev ||
       (prev.employee === v.employee &&
-        prev.caseType === v.caseType &&
+        (prev.personnelStage||prev.caseType) === (v.personnelStage||v.caseType) &&
         prev.day <= v.day &&
         !['Completed', 'Waived'].includes(prev.milestoneStatus)),
     'Use a new case reference or review the latest decision',
   );
-  if (v.caseType === 'Final clearance' && v.milestoneStatus === 'Completed') {
+  if ((v.personnelStage||v.caseType) === 'Final clearance' && v.milestoneStatus === 'Completed') {
     const steps = rows.filter((x) => x.kind === 'ExitStep' && x.fields.employee === v.employee);
     requireThat(
       [
@@ -62,7 +62,7 @@ export function cases(rows: Entry[], today: string): Data[] {
         {
           person:
             f.candidateCode || rows.find((x) => x.id === f.employee)?.fields.number || 'Unknown',
-          stage: f.caseType || f.joinStep || f.handoverStep || kind,
+          stage: f.personnelStage || f.caseType || f.joinStep || f.handoverStep || kind,
           status,
           owner: f.owner || 'HR',
           due: f.deadline || '—',
