@@ -1,3 +1,4 @@
+import { Launch, type OpenTask } from './launch334';
 import {SalaryScenario} from './salary-scenario'
 import {Commission} from './commission';
 import { Practice } from './practice';
@@ -618,6 +619,20 @@ export function People({
   const tour=['Employee','FileReview','InterviewRating','DutyPay','ClockModel','PayMapping','ReturnReview','Acceptance'].map(k=>(state?.forms??[]).find(f=>f.kind===k)).filter((f):f is Form=>!!f)
   const records = state?.records ?? [],
     forms = state?.forms ?? [];
+  const openTask:OpenTask=(kind,values={})=>{
+    const f=forms.find(x=>x.kind===kind)
+    if(!f)return
+    choose(f.area);editForm(kind);setSubject(values.employee??'')
+    requestAnimationFrame(()=>{
+      const node=document.querySelector<HTMLFormElement>('form[data-workforce-task="'+kind+'"]')
+      if(!node)return
+      for(const [name,v] of Object.entries(values)){
+        const field=node.elements.namedItem(name)
+        if(field instanceof HTMLSelectElement||field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement)field.value=v
+      }
+      node.scrollIntoView({block:'center'});node.querySelector<HTMLElement>('input,select,textarea')?.focus({preventScroll:true})
+    })
+  }
   const pending = records.filter((r) => r.canReview);
   const areas = Array.from(
     new Set([
@@ -727,6 +742,7 @@ export function People({
           {area==='People'&&unlinked.length>0&&<details className="pp-batch"><summary>Accounts without a staff file · {unlinked.length}</summary>
           <p>Confirm identity and number before creating a file. Existing roles stay unchanged.</p>
           <table><thead><tr><th>Staff login</th><th>Identity check</th><th>Action</th></tr></thead><tbody>{unlinked.map(([id,name])=><tr key={id}><td>{name} · {id.slice(-6)}</td><td>{unlinked.filter(x=>x[1]===name).length>1?'Same name · verify account':'Check staff number'}</td><td><button type="button" onClick={()=>{editForm('Employee');setSubject(id);requestAnimationFrame(()=>document.querySelector('.pp-fields')?.scrollIntoView({block:'center'}))}}>Prepare file</button></td></tr>)}</tbody></table></details>}
+          {(area==='Overview'||area==='QR Admin')&&<Launch rows={state.sheets?.find(s=>s.title==='Payroll launch centre')?.rows??[]} forms={forms} open={openTask}/>}
           {(area==='Overview'||area==='QR Admin'||area==='People')&&<Commission key={url} records={records} forms={forms} open={(f,id)=>{choose(f.area);editForm(f.kind);setSubject(id);requestAnimationFrame(()=>document.querySelector('.pp-fields')?.scrollIntoView({block:'center'}))}}/>}
           {(area==='Overview'||area==='QR Admin') && state.controls && <WorkforceChecks checks={state.controls} open={(a,title)=>{choose(a);editForm('');search('');view('');notify(''); requestAnimationFrame(()=>document.getElementById('check-'+title)?.focus());}}/>}
           {(area === "Overview" || area === "QR Admin") && <Practice kinds={forms.map(f=>f.kind)} />}
@@ -1382,7 +1398,7 @@ export function People({
             </div>
           )}
           {form && (
-            <form key={edit+subject} onChange={e=>{if(['BadgeStyle','LetterDesign','StaffLetter'].includes(edit))showSample(Object.fromEntries(new FormData(e.currentTarget)) as Record<string,string>)}} autoComplete="off" onSubmit={(e) => submit(e, edit)}>
+            <form data-workforce-task={edit} key={edit+subject} onChange={e=>{if(['BadgeStyle','LetterDesign','StaffLetter'].includes(edit))showSample(Object.fromEntries(new FormData(e.currentTarget)) as Record<string,string>)}} autoComplete="off" onSubmit={(e) => submit(e, edit)}>
               <h2>{form.title}</h2>
               <p>{form.description}</p>
               {["Employee","Profile","Contract","JoinCheck","ProbationReview"].includes(edit) && <nav aria-label="New starter steps" className="pp-actions">{["Employee","Profile","Contract","JoinCheck","ProbationReview"].map((kind,i)=>{const step=forms.find(x=>x.kind===kind);return step && step.area===area?<button key={kind} type="button" aria-current={edit===kind?"step":undefined} aria-pressed={edit===kind} onClick={()=>editForm(kind)}>{i+1}. {step.title}</button>:null})}</nav>}
