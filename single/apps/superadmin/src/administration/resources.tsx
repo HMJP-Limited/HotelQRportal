@@ -156,6 +156,7 @@ export function Resources({ propertyId }: { propertyId: string }) {
   const [sending, send] = useState(false),
     [error, fail] = useState(''),
     [notice, show] = useState('');
+  const [selected,pick]=useState<string[]>([]);
   const [all, expand] = useState(false);
   const d = q.data;
   const dirty = !!draft && JSON.stringify(draft.s) !== JSON.stringify(d?.settings);
@@ -177,6 +178,7 @@ export function Resources({ propertyId }: { propertyId: string }) {
   const stale = q.isError || Date.now() / 1000 - m.at > 120;
   const changed = !!draft && draft.rev !== d.revision;
   const busy = sending || !!d.pending || stale;
+  const bulk=d.inventory?.rows.filter(x=>x.classification==="Closed"&&x.token&&selected.includes(x.token))??[];
   const total = d.preview.reduce((sum, c) => sum + c.bytes, 0);
   const count = d.preview.reduce((sum, c) => sum + c.files, 0);
   const worker = d.worker?.status;
@@ -208,11 +210,11 @@ export function Resources({ propertyId }: { propertyId: string }) {
         body: JSON.stringify({
           action,
           revision: d.revision,
-          ...(action==='retire'?{workspace,token,confirm:true}:action === 'run' ? { confirm: true } : { settings: s }),
+          ...(action==='retire'?{workspace,token,confirm:true,...(!workspace?{batch:bulk.map(x=>({workspace:x.name,token:x.token}))}:{})}:action === 'run' ? { confirm: true } : { settings: s }),
         }),
       });
       cache.setQueryData([path], result);
-      setDraft(undefined);
+      pick([]);setDraft(undefined);
       show(
         action === 'save'
           ? 'Cleanup settings saved.'
@@ -367,7 +369,9 @@ export function Resources({ propertyId }: { propertyId: string }) {
           {d.inventory ? <>
           <p>{stamp(d.inventory.at)} · {d.inventory.rows.length} workspaces · {d.inventory.duplicates.length} matching lockfile groups. Shared hard links counted once. Budget per workspace {d.settings.workspaceBudget} GiB.</p>
           <div style={{overflow:'auto',maxHeight:400}}><table><thead><tr>{['Workspace','Disk','Dependencies','Shared links','Review'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>
-          {d.inventory.rows.map(x=><tr key={x.name}><td>{x.name}</td><td>{size(x.bytes)}</td><td>{size(x.dependencies)}</td><td>{size(x.shared)}</td><td>{x.held?'Hold':x.errors?'Incomplete':x.bytes>d.settings.workspaceBudget*2**30?'Over budget':'Within budget'} · {x.classification} · {x.idle} days idle {x.classification==='Closed'&&<button type="button" disabled={busy||dirty} onClick={()=>{if(window.confirm('Archive '+x.name+' and remove its local copy after restoration checks?'))void submit('retire',x.name,x.token)}}>Approve retirement</button>}</td></tr>)}</tbody></table></div>
+          {d.inventory.rows.map(x=><tr key={x.name}><td>{x.classification==="Closed"&&x.token&&<input type="checkbox" aria-label={'Select '+x.name} checked={selected.includes(x.token)} onChange={e=>pick(e.target.checked?[...selected,x.token!]:selected.filter(t=>t!==x.token))}/>}{x.name}</td><td>{size(x.bytes)}</td><td>{size(x.dependencies)}</td><td>{size(x.shared)}</td><td>{x.held?'Hold':x.errors?'Incomplete':x.bytes>d.settings.workspaceBudget*2**30?'Over budget':'Within budget'} · {x.classification} · {x.idle} days idle {x.classification==='Closed'&&<button type="button" disabled={busy||dirty} onClick={()=>{if(window.confirm('Archive '+x.name+' and remove its local copy after restoration checks?'))void submit('retire',x.name,x.token)}}>Approve retirement</button>}</td></tr>)}</tbody></table></div>
+          <button type="button" disabled={busy||dirty||!bulk.length||bulk.length>25} onClick={()=>{if(confirm('Archive and retire after verification? '+bulk.map(x=>x.name).join(', ')))void submit('retire')}}>Approve selected ({bulk.length}/25) · {size(bulk.reduce((n,x)=>n+x.bytes,0))}</button>
+          <p>Matching lockfiles indicate consolidation candidates. Shared files are counted once. Review native modules and runtime versions before reuse.</p>
           {d.inventory.duplicates.map((group,i)=><details key={i}><summary>Matching dependencies · {group.length} workspaces</summary>{group.join(', ')}</details>)}
           </>:<p>Waiting for the first nightly inventory.</p>}</details>
           <p>Target shortfall · {size(Math.max(0,(d.settings.targetGiB??80)*2**30-disk.free))}</p>

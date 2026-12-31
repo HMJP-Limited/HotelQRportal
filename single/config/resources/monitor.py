@@ -434,11 +434,19 @@ def command(body, actor):
         elif action == "retire":
             report=inventory()
             if not report or now-report['at']>86400 or not body.get('confirm') is True:raise ValueError()
-            row=next((x for x in report['rows'] if x['name']==body.get('workspace') and x.get('token')==body.get('token')),None)
-            if not row or row.get('classification')!='Closed' or row['idle']<max(3,state['settings']['buildDays']):raise ValueError()
-            ticket=STATE.parent/('retire-'+row['token']+'.ticket')
-            with ticket.open('x') as f:json.dump(dict(name=row['name'],token=row['token'],actor=actor,at=now),f)
-            record(state,now,'cleanup','Workspace approved for offsite verification · '+row['name'],actor=actor,freed=0,skipped=0,categories=[])
+            batch=body.get('batch',[body])
+            if not isinstance(batch,list) or not 1<=len(batch)<=25:raise ValueError()
+            tickets={}
+            for item in batch:
+                if not isinstance(item,dict):raise ValueError()
+                row=next((x for x in report['rows'] if x['name']==item.get('workspace') and x.get('token')==item.get('token')),None)
+                if not row or row.get('classification')!='Closed' or row['idle']<max(3,state['settings']['buildDays']):raise ValueError()
+                ticket=STATE.parent/('retire-'+row['token']+'.ticket')
+                if ticket.exists() or ticket in tickets:raise ValueError()
+                tickets[ticket]=row
+            for ticket,row in tickets.items():
+                with ticket.open('x') as f:json.dump(dict(name=row['name'],token=row['token'],actor=actor,at=now),f)
+                record(state,now,'cleanup','Workspace approved for offsite verification · '+row['name'],actor=actor,freed=0,skipped=0,categories=[])
             save(state)
         elif action == "run":
             if body.get("confirm") is not True:
