@@ -45,6 +45,7 @@ import { ReportsModule } from './reports/reports.module.js';
 import { SuperAdminModule } from './superadmin/superadmin.module.js';
 
 import { ThrottlerModule } from '@nestjs/throttler';
+import { ScopedThrottlerStorage } from './security/scoped-throttler-storage.js';
 import { AbuseThrottlerGuard } from './security/abuse-throttler.guard.js';
 import { CORRELATION_HEADER, resolveCorrelationId } from './telemetry/correlation.js';
 
@@ -69,12 +70,10 @@ import { CORRELATION_HEADER, resolveCorrelationId } from './telemetry/correlatio
         ...(process.env.NODE_ENV === 'development' ? { transport: { target: 'pino-pretty' } } : {}),
       },
     }),
-    ThrottlerModule.forRoot([
-      {
-        ttl: 60000,
-        limit: 1200,
-      },
-    ]),
+    ThrottlerModule.forRoot({
+      storage: new ScopedThrottlerStorage(),
+      throttlers: [{ ttl: 60000, limit: 1200 }],
+    }),
     HealthModule,
     OpenApiModule,
     TelemetryModule,
