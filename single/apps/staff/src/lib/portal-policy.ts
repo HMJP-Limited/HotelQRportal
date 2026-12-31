@@ -106,7 +106,6 @@ export function canSee(
   property?: string,
   outlet?: string,
 ) {
-  if (path === '/business-approvals') return user.roles.some(r => !property || r.propertyId === property);
   if (path === '/greetings')
     return user.roles.some(
       (r) =>
@@ -120,6 +119,7 @@ export function canSee(
           r.propertyId,
         ).length > 0,
     );
+  if (path === '/business-approvals') return user.roles.some(r => !property || r.propertyId === property);
   if (path === '/my-balances' || path === '/assisted-orders')
     return takesOrders(user, property, outlet);
   if (user.roles.some((r) => r.role === 'director')) {
