@@ -1,0 +1,15 @@
+{
+  "environment": "synthetic",
+  "mapping": {"partner":"TEST","property":"DEMO","room":"DBL","rate":"FLEX","tax":"INCLUSIVE","currency":"NGN"},
+  "local": {"property":"LAB","type":"Double","plan":"Flexible","tax":"Included"},
+  "units":2, "protected":1, "max_age_seconds":300,
+  "events":[
+    {"id":"E1","booking":"X1","revision":1,"action":"create","age_seconds":10,"arrival":"2030-01-03","departure":"2030-01-05"},
+    {"id":"E1","booking":"X1","revision":1,"action":"create","age_seconds":10,"arrival":"2030-01-03","departure":"2030-01-05"},
+    {"id":"E2","booking":"X2","revision":1,"action":"create","age_seconds":9,"arrival":"2030-01-04","departure":"2030-01-06"},
+    {"id":"E3","booking":"X1","revision":3,"action":"cancel","age_seconds":4},
+    {"id":"E4","booking":"X1","revision":2,"action":"amend","age_seconds":4,"arrival":"2030-01-04","departure":"2030-01-06"},
+    {"id":"E5","booking":"X1","revision":3,"action":"cancel","age_seconds":2},
+    {"id":"E6","booking":"X3","revision":1,"action":"create","age_seconds":301,"arrival":"2030-01-04","departure":"2030-01-06"}
+  ]
+}
