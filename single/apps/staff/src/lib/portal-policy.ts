@@ -73,7 +73,9 @@ export const secondary: Record<string, string> = {
   ...Object.fromEntries(storePages.map((p) => [p.to, p.label])),
   '/management/catalogue/sku': 'SKU & Barcodes',
 };
+export const stocktakingRoles = ['stock_keeper', 'accountant', 'hotel_manager', 'property_admin', 'director', 'group_admin'];
 export const accessPages: Record<string, string> = {
+  '/stocktaking': 'Stocktaking',
   ...handoffs,
   ...secondary,
   ...Object.fromEntries(STAFF_PORTAL_PAGES.map((p) => [p.to, p.label])),
@@ -105,6 +107,8 @@ export function canSee(
   property?: string,
   outlet?: string,
 ) {
+  if (path === '/stocktaking')
+    return user.roles.some(r=>!r.outletId && (!property || r.propertyId===property) && stocktakingRoles.includes(r.role));
   if (path === '/greetings')
     return user.roles.some(
       (r) =>
@@ -580,6 +584,8 @@ export function groupActions(
         : [];
   if (path === '/accounts')
     return lead || role === 'accountant' ? ['Review scoped sales, receipts and closing tasks'] : [];
+  if (path === '/stocktaking')
+    return stocktakingRoles.includes(role) ? ['Open stocktaking within the authorised property'] : [];
   if (path === '/stores' || storePage(path))
     return admin
       ? ['Manage stores, stock and purchases', 'Review transfers, counts and production']
