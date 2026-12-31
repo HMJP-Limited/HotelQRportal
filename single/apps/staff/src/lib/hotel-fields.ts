@@ -14,6 +14,7 @@ type Row = {
   other: string;
 };
 type State = {
+  caseOwners?:{id:string;name:string}[];
 reporting?:{view:boolean;download:boolean;register:boolean;notice:boolean};
   expenses: {
     id: string;
@@ -202,6 +203,8 @@ function options(d: State) {
   const users: List = d.staff.map((s) => [s.id, s.name]);
   const opts: Record<string, List> = {
     ...Object.fromEntries(Object.entries(d.choices).map(([k, v]) => [k, v.map((x) => [x, x])])),
+    caseOwner:(d.caseOwners??[]).map(s=>[s.id,s.name+' · '+s.id.slice(-6)]),
+    caseCode:d.controls.filter(r=>r.kind==='CloseIssue'&&r.data.state==='Open').map(r=>[r.code,r.data.reference+' · '+r.data.owner]),
     employee: users,
     supervisor: users,
     officer: users,

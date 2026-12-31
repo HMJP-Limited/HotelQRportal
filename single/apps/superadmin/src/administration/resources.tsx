@@ -38,7 +38,7 @@ type Schedule = {
 };
 type Report = {
   recovery?:{connected:boolean;waiting:number;verified:number};
-  inventory?:{at:number;duplicates:string[][];rows:{idle?:number;classification?:string;token?:string;name:string;bytes:number;dependencies:number;shared:number;held:boolean;errors:number}[]}|null;
+  inventory?:{at:number;duplicates:string[][];rows:{guards?:string[];idle?:number;classification?:string;token?:string;name:string;bytes:number;dependencies:number;shared:number;held:boolean;errors:number}[]}|null;
   revision: number;
   settings: Schedule;
   next: number | null;retryAt?:number|null;deferredCount?:number;
@@ -371,8 +371,9 @@ export function Resources({ propertyId }: { propertyId: string }) {
           {d.inventory ? <>
           <p>{stamp(d.inventory.at)} · {d.inventory.rows.length} workspaces · {d.inventory.duplicates.length} matching lockfile groups. Shared hard links counted once. Budget per workspace {d.settings.workspaceBudget} GiB.</p>
           <div style={{overflow:'auto',maxHeight:400}}><table><thead><tr>{['Workspace','Disk','Dependencies','Shared links','Review'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>
-          {d.inventory.rows.map(x=><tr key={x.name}><td>{x.classification==="Closed"&&x.token&&<input type="checkbox" aria-label={'Select '+x.name} checked={selected.includes(x.token)} onChange={e=>pick(e.target.checked?[...selected,x.token!]:selected.filter(t=>t!==x.token))}/>}{x.name}</td><td>{size(x.bytes)}</td><td>{size(x.dependencies)}</td><td>{size(x.shared)}</td><td>{x.held?'Hold':x.errors?'Incomplete':x.bytes>d.settings.workspaceBudget*2**30?'Over budget':'Within budget'} · {x.classification} · {x.idle} days idle {x.classification==='Closed'&&<button type="button" disabled={busy||dirty} onClick={()=>{if(window.confirm('Archive '+x.name+' and remove its local copy after restoration checks?'))void submit('retire',x.name,x.token)}}>Approve retirement</button>}</td></tr>)}</tbody></table></div>
+          {d.inventory.rows.map(x=><tr key={x.name}><td>{x.classification==="Closed"&&x.token&&<input type="checkbox" aria-label={'Select '+x.name} checked={selected.includes(x.token)} onChange={e=>pick(e.target.checked?[...selected,x.token!]:selected.filter(t=>t!==x.token))}/>}{x.name}</td><td>{size(x.bytes)}</td><td>{size(x.dependencies)}</td><td>{size(x.shared)}</td><td>{x.held?'Hold':x.errors?'Incomplete':x.bytes>d.settings.workspaceBudget*2**30?'Over budget':'Within budget'} · {x.classification} · {x.idle} days idle <small>{x.guards?.join(" · ")}</small> {x.classification==='Closed'&&<button type="button" disabled={busy||dirty} onClick={()=>{if(window.confirm('Archive '+x.name+' and remove its local copy after restoration checks?'))void submit('retire',x.name,x.token)}}>Approve retirement</button>}</td></tr>)}</tbody></table></div>
           <button type="button" disabled={busy||dirty||!bulk.length||bulk.length>25} onClick={()=>{if(confirm('Archive and retire after verification? '+bulk.map(x=>x.name).join(', ')))void submit('retire')}}>Approve selected ({bulk.length}/25) · {size(bulk.reduce((n,x)=>n+x.bytes,0))}</button>
+          <p>Protected workspaces · {size(d.inventory.rows.filter(x=>x.classification==='Protected').reduce((n,x)=>n+x.bytes,0))}. Dependencies · {size(d.inventory.rows.reduce((n,x)=>n+x.dependencies,0))}. Review the listed guards before moving a dependency.</p>
           <p>Matching lockfiles indicate consolidation candidates. Shared files are counted once. Review native modules and runtime versions before reuse.</p>
           {d.inventory.duplicates.map((group,i)=><details key={i}><summary>Matching dependencies · {group.length} workspaces</summary>{group.join(', ')}</details>)}
           </>:<p>Waiting for the first nightly inventory.</p>}</details>

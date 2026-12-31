@@ -13,17 +13,20 @@ def scan(base):
         total=deps=shared=errors=0
         last=p.stat().st_mtime
         unsafe=False
+        guards=set()
         closed=p/'.closed-for-retirement'
         def fault(err):
             nonlocal errors
             errors+=1
         for d,folders,files in os.walk(p,onerror=fault):
             path=Path(d)
+            guards.update(set(folders)&{'.git','node_modules','volumes','data','backups'})
+            if 'HOLD' in files:guards.add('Hold')
             if set(folders)&{'.git','node_modules','volumes','data','backups'} or 'HOLD' in files:unsafe=True
             try:
                 count=len(folders)
                 folders[:]=[x for x in folders if not (path/x).is_symlink() and (path/x).stat().st_dev==dev]
-                if len(folders)!=count:unsafe=True
+                if len(folders)!=count:unsafe=True;guards.add('Link or mount')
                 last=max(last,path.stat().st_mtime)
             except OSError:
                 errors+=1
@@ -33,7 +36,7 @@ def scan(base):
                 try:
                     st=q.lstat()
                     last=max(last,st.st_mtime)
-                    if st.st_nlink>1 or q.is_symlink():unsafe=True
+                    if st.st_nlink>1 or q.is_symlink():unsafe=True;guards.add('Shared inode' if st.st_nlink>1 else 'Link')
                     if st.st_dev!=dev or q.is_symlink():continue
                     if st.st_nlink>1:
                         if st.st_ino in seen:
@@ -49,7 +52,10 @@ def scan(base):
         idle=int((time.time()-last)//86400)
         token=str(p.stat().st_ino)+'-'+str(int(last*1000))
         reason='Protected' if unsafe or errors or shared or deps or total>512*1024**2 or p.name=='completed-workspaces' else 'Active' if idle<3 else 'Closed' if closed.is_file() else 'Review ownership'
-        rows.append(dict(name=p.name,idle=idle,classification=reason,token=token,bytes=total,dependencies=deps,shared=shared,held=(p/'HOLD').exists(),errors=errors))
+        if errors:guards.add('Scan errors')
+        if total>512*1024**2:guards.add('Over 512 MiB')
+        if p.name=='completed-workspaces':guards.add('Archive')
+        rows.append(dict(name=p.name,guards=sorted(guards),idle=idle,classification=reason,token=token,bytes=total,dependencies=deps,shared=shared,held=(p/'HOLD').exists(),errors=errors))
     return dict(at=int(time.time()),rows=sorted(rows,key=lambda x:-x['bytes']),duplicates=[sorted(x) for x in locks.values() if len(x)>1])
 if __name__=='__main__':
     report=scan(ROOT)

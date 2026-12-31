@@ -1,3 +1,4 @@
+import {Retro} from './retro364';
 import {MigrationDesk,Certification} from './commission354';
 import { MyDesk, Launch, FollowUp, Acceptance, type OpenTask } from './launch334';
 import {SalaryScenario} from './salary-scenario'
@@ -618,6 +619,7 @@ export function People({
       wait(false);
     }
   }
+  const [previewVersion,resetPreview]=useState(0);
   const tour=['Employee','FileReview','InterviewRating','DutyPay','ClockModel','PayMapping','ReturnReview','Acceptance'].map(k=>(state?.forms??[]).find(f=>f.kind===k)).filter((f):f is Form=>!!f)
   const records = state?.records ?? [],
     forms = state?.forms ?? [];
@@ -742,6 +744,7 @@ export function People({
             ))}
           </nav>
           {area==='Payroll'&&<Certification rows={state.sheets?.find(s=>s.title.startsWith('Payroll migration ·'))?.rows??[]}/>}
+          {area==='People'&&state.sheets?.find(s=>s.title==='Renewal escalations')?.rows.filter(x=>x.priority!=='Within 30 days').map(x=><p className="pp-batch" key={x.employee+x.kind+x.check}><strong>{x.priority} · {x.number} · {x.check}</strong> · {x.owner} · {x.due} {forms.some(f=>f.kind===x.kind)&&<button onClick={()=>openTask(x.kind,{employee:x.employee,...(x.kind==='Document'?{documentType:x.check}:x.kind==='JoinCheck'?{joinStep:x.check}:{})})}>{x.action}</button>}</p>)}
           {area==='People'&&forms.some(f=>f.kind==='Employee')&&<MigrationDesk key={url} open={openTask} rows={state.sheets?.find(s=>s.title==='Staff migration register')?.rows??[]}/>}
           {area==='People'&&unlinked.length>0&&<details className="pp-batch"><summary>Accounts without a staff file · {unlinked.length}</summary>
           <p>Confirm identity and number before creating a file. Existing roles stay unchanged.</p>
@@ -1410,8 +1413,9 @@ export function People({
             </div>
           )}
           {form && (
-            <form data-workforce-task={edit} key={edit+subject} onChange={e=>{if(['BadgeStyle','LetterDesign','StaffLetter'].includes(edit))showSample(Object.fromEntries(new FormData(e.currentTarget)) as Record<string,string>)}} autoComplete="off" onSubmit={(e) => submit(e, edit)}>
+            <form data-workforce-task={edit} key={edit+subject} onChange={e=>{if(edit==='Correction')resetPreview(n=>n+1);if(['BadgeStyle','LetterDesign','StaffLetter'].includes(edit))showSample(Object.fromEntries(new FormData(e.currentTarget)) as Record<string,string>)}} autoComplete="off" onSubmit={(e) => submit(e, edit)}>
               <h2>{form.title}</h2>
+              {edit==='Correction'&&forms.some(f=>f.kind==='Run')&&<Retro key={previewVersion} run={fields=>api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),kind:'CorrectionPreview',fields,reason:'Preview correction'})}) as Promise<{results:Fields[]}>}/>}
               <p>{form.description}</p>
               {["Employee","Profile","Contract","JoinCheck","ProbationReview"].includes(edit) && <nav aria-label="New starter steps" className="pp-actions">{["Employee","Profile","Contract","JoinCheck","ProbationReview"].map((kind,i)=>{const step=forms.find(x=>x.kind===kind);return step && step.area===area?<button key={kind} type="button" aria-current={edit===kind?"step":undefined} aria-pressed={edit===kind} onClick={()=>editForm(kind)}>{i+1}. {step.title}</button>:null})}</nav>}
               {(edit==='Statement'||edit==='PortalReceipt')&&<ReceiptImport bank={edit==='Statement'}/>}

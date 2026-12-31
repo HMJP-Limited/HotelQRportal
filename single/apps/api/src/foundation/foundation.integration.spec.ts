@@ -4040,3 +4040,16 @@ it('direct web initializes checkout once, supplies server amount and rejects sta
  expect(calls).toEqual([{path:'transaction/initialize',body:{amount:2000000,currency:'NGN',reference:expect.stringMatching(/^HQW-/),email:q.email}}]);
  expect((await controller.status(p,key)).payment).toBe('Pending');
 });
+
+it('assigns reconciliation issues to active staff and independently approves evidence',async()=>{
+ const {worker,finance,admin,post,get,today}=await fixture();
+ const data={reference:'CaseA',day:today,caseOwner:worker.id,deadline:today,evidence:'Till mismatch'};
+ await expect(post(worker,'CloseIssue',data)).rejects.toMatchObject({status:403});
+ await expect(post(finance,'CloseIssue',{...data,caseOwner:uuid()})).rejects.toThrow();
+ await post(finance,'CloseIssue',data);
+ await expect(post(finance,'CloseIssue',data)).rejects.toThrow();
+ const ticket=await post(finance,'ResolveIssue',{caseCode:'casea',evidence:'Retested OK'});
+ await expect(post(finance,'Approve',{ticket})).rejects.toThrow();
+ await post(admin,'Approve',{ticket});
+ expect((await get(finance)).controls.find(x=>x.kind==='CloseIssue')?.data.state).toBe('Closed');
+});

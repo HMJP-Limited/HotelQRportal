@@ -101,6 +101,11 @@ function Accounts({
     <>
       <section>
         <details>
+          <summary>Assigned discrepancies · {d.controls.filter(x=>x.kind==='CloseIssue'&&x.data.state==='Open').length} open</summary>
+          {table(['Day','Reference','Owner','Due','Status','Issue','Resolution'],d.controls.filter(x=>x.kind==='CloseIssue').map(({data:x})=>[x.day,x.reference,x.owner,x.deadline,x.state==='Open'&&x.deadline<d.today?'Overdue':x.state,x.evidence,x.resolution||'—']))}
+          <p>Use Assign reconciliation discrepancy to log a flag. Submit its resolution for independent approval before signing the affected day.</p>
+        </details>
+        <details>
           <summary>Reconciliation follow-up · {d.day} · {review.length} flags</summary>
           <p>Suggested reviewers for each exception. Check the source records before signing the day. Flags can refer to the same order.</p>
           {table(['Area','Reference','Check','Suggested reviewer'],review,'No flags in the available controls.')}
@@ -453,7 +458,7 @@ export function HotelControls({
   const waiting = d.queue.filter((t) => t.canDecide);
   const list = d.controls.filter((x) => x.kind === op);
   function input(name: string) {
-    const type = ['start', 'end', 'day'].includes(name)
+    const type = ['start', 'end', 'day','deadline'].includes(name)
       ? 'date'
       : ['arrival', 'departure'].includes(name)
         ? 'time'

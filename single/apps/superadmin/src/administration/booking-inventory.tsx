@@ -128,6 +128,21 @@ export function BookingInventory({ property, page }: { property: string; page: s
   const visible = rooms.filter(
     (r) => (!floor || r.floor === floor) && (!category || category === r.category),
   );
+  const readiness=visible.filter(r=>!r.retired).map(r=>{
+    const category=categories.find(g=>g.code===r.category);
+    const gaps=[
+      !r.legacy&&'Map room identity',
+      !category&&'Choose category',
+      category&&(!r.capacity||r.capacity>category.capacity)&&'Check guest limit',
+      category&&!category.amenities?.trim()&&'Confirm amenities',
+      !r.verified&&'Independent verification',
+      !r.rate&&'Set rate',
+      !r.active&&'Activation approval',
+      (r.restricted||r.maintenance)&&'Review restrictions',
+      r.overdue&&'Review departure'
+    ].filter(Boolean);
+    return {number:r.number,category:r.category||'—',state:status(r),gaps:gaps.join(' · ')};
+  });
   const chosen = visible.filter((r) => ids.includes(r.id));
   const availability = page === 'availability',
     types = page === 'categories';
@@ -259,6 +274,12 @@ export function BookingInventory({ property, page }: { property: string; page: s
           </>
         ) : (
           <>
+            <details>
+              <summary>Inventory readiness · {readiness.filter(x=>!x.gaps).length} of {readiness.length} without setup flags</summary>
+              <p>Uses the selected floor and category. Check the rate plan, signed corporate terms and booking dates before quoting. Setup checks do not reserve rooms.</p>
+              <table><thead><tr><th>Room</th><th>Category</th><th>Status</th><th>Follow-up</th></tr></thead>
+              <tbody>{readiness.map((r,i)=><tr key={i}><td>{r.number}</td><td>{r.category}</td><td>{r.state}</td><td>{r.gaps||'Check dates'}</td></tr>)}</tbody></table>
+            </details>
             {!availability && access.edit && (
               <details>
                 <summary>Enter rooms or import a CSV</summary>

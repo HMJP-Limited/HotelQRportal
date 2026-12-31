@@ -200,14 +200,17 @@ export function dailyBlocks(r: Report) {
   blocks.push({ title: 'MY SALES', total: direct, lines: own });
   for (const incoming of [true, false]) {
     const lines: Line[] = [];
+    let total = 0;
     for (const g of r.splitFlows ?? []) {
       if (g.incoming !== incoming) continue;
+      // Outstanding is already included in sales. Executive value is for split tracking only.
+      total += g.sales + g.executive;
       const name = (incoming ? 'From ' : 'To ') + g.outlet + ' (' + g.orders + ')';
       lines.push([name + ' · Sales', g.sales]);
       if (g.executive) lines.push([name + ' · Executive', g.executive]);
       if (g.due) lines.push([name + ' · Due', g.due]);
     }
-    blocks.push({ title: (incoming ? 'INCOMING' : 'OUTGOING') + ' SPLIT ORDERS', lines });
+    blocks.push({ title: (incoming ? 'INCOMING' : 'OUTGOING') + ' SPLIT ORDERS', lines, total });
   }
   blocks.push({
     title: 'EXECUTIVE ORDERS',
@@ -348,8 +351,9 @@ export async function sheet(r: Report, extra: (string | number)[][] = []) {
       ...g.rows.map((row) => [row.label, row.value / 100]),
     ]),
     ...dailyBlocks(r).flatMap((b) => [
-      [b.title, b.total === undefined ? '' : b.total / 100],
+      [b.title, b.total === undefined ? '' : r.currency],
       ...b.lines.map(([n, v]) => [n, v / 100]),
+      ...(b.total === undefined ? [] : [['TOTAL', b.total / 100]]),
     ]),
     ...fields(r).map(([k, v]) => [k, v / 100]),
     [],
@@ -1003,28 +1007,36 @@ export async function documentPdf(
     for (const b of dailyBlocks(r)) {
       if (b.next) ensure(height);
       ensure(gap + row * 4 + 10);
-      if (b.title === 'MY SALES') {
-        const value = money(b.total!) + ' ' + r.currency;
-        pair(
-          b.title,
-          value,
-          true,
-          Math.min(font + 1, (width - 8) / measure(b.title + value, 1, true)),
-        );
+      const boxed = b.total !== undefined && !b.next;
+      if (boxed) {
+        const size = Math.min(font + 1, (width - 6) / measure(b.title + r.currency, 1, true));
+        y += gap;
+        text(b.title, 0, y, size, true);
+        text(r.currency, width, y, size, true, 'right');
+        y += row + 1;
         rule(y);
         y += 4;
       } else section(b.title, false);
       if (!b.lines.length) center('No orders', small);
-      for (const [name, n] of b.lines) {
+      for (const [i, [name, n]] of b.lines.entries()) {
         const lines = wrap(name, width, small, false);
-        ensure((lines.length + 1) * row);
+        ensure((lines.length + 1) * row + (boxed && i === b.lines.length - 1 ? row + 12 : 0));
         for (const line of lines.slice(0, -1)) {
           text(line, 0, y, small);
           y += row;
         }
         pair(lines[lines.length - 1]!, money(n), false, small);
       }
-      if (b.next) pair('Total sales', money(b.total!), true);
+      if (boxed) {
+        const value = money(b.total!);
+        const size = Math.min(font + 2, (width - 18) / measure('TOTAL' + value, 1, true));
+        ensure(row + 12);
+        y += 3;
+        box(0, width, row + 7, y);
+        text('TOTAL', 5, y + 3, size, true);
+        text(value, width - 5, y + 3, size, true, 'right');
+        y += row + 9;
+      } else if (b.next) pair('Total sales', money(b.total!), true);
     }
   if (!pages && variant !== 'items' && variant !== 'payments' && !station && !breakfast) {
     const breakdown = variant === 'main' && r.splitFlows ? null : splitBreakdown(r.bills);
