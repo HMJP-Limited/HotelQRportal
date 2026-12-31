@@ -746,6 +746,16 @@ export function BackupSettings({ propertyId }: { propertyId: string }) {
       {data.database && (
         <section>
           <h2>Secondary database copy</h2>
+          <button type="button" onClick={()=>{
+            const db=data.database!
+            const rows=['LadyLynx POS · Recovery evidence',new Date().toISOString(),
+              'Primary snapshot '+(db.latest?.at??'Missing'),'Snapshot SHA-256 '+(db.latest?.sha256??'Unknown'),
+              'Secondary copy '+(data.replica&&data.mirrorVerified?'Verified':'Unverified'),
+              'Restore drill '+(db.rehearsal?.at??'Missing'),'Drill result '+(db.rehearsal?.passed?'Passed':'Unverified or failed'),
+              'Restore seconds '+(db.rehearsal?.seconds??'Unknown'),'Restored tables on last recorded restore '+(db.restore?.tables??'Unknown'),
+              'Independent reviewer ___________________  Date ___________']
+            const a=document.createElement('a');a.download='recovery-evidence.txt';a.href='data:text/plain;charset=utf-8,'+encodeURIComponent(rows.join('\n'));a.click()
+          }}>Download recovery verification record</button>
           <p>
             Save and test Hetzner Object Storage below. Keep Storage Box active for signing. Every
             15 minutes the worker checks for an encrypted database snapshot to copy, newest first.

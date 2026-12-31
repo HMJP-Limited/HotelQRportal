@@ -37,6 +37,7 @@ type Schedule = {
   idleMinutes: number;
 };
 type Report = {
+  recovery?:{connected:boolean;waiting:number;verified:number};
   inventory?:{at:number;duplicates:string[][];rows:{idle?:number;classification?:string;token?:string;name:string;bytes:number;dependencies:number;shared:number;held:boolean;errors:number}[]}|null;
   revision: number;
   settings: Schedule;
@@ -365,6 +366,7 @@ export function Resources({ propertyId }: { propertyId: string }) {
           </p>
           {d.retryAt&&<p role="alert">Scheduled cleanup blocked {d.deferredCount} times. Next retry {stamp(d.retryAt)}. {(d.deferredCount??0)>=3?'Check the build queue and release lock.':''}</p>}
           <p role="status">{forecast(d.samples, disk.free, disk.total)}</p>
+          {d.recovery&&<p>Independent image restore · {d.recovery.connected?'Worker installed':'Worker required on a separate host'} · {d.recovery.waiting} awaiting verification · {d.recovery.verified} verified within 24 hours</p>}
           <details><summary>Release storage and duplicate dependencies</summary>
           {d.inventory ? <>
           <p>{stamp(d.inventory.at)} · {d.inventory.rows.length} workspaces · {d.inventory.duplicates.length} matching lockfile groups. Shared hard links counted once. Budget per workspace {d.settings.workspaceBudget} GiB.</p>

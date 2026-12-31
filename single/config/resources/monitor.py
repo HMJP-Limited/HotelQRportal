@@ -415,6 +415,16 @@ def due(now, percent):
         save(state)
 
 
+def recovery():
+    worker=Path('/etc/hotelqr-image-recovery/worker')
+    queue={p.name for p in (STATE.parent/'recovery-queue').glob('*.json')}
+    checked=set()
+    for p in (STATE.parent/'verified-images').glob('*.json'):
+        try:
+            if 0<=time.time()-json.loads(p.read_text())['verifiedAt']<86400:checked.add(p.name)
+        except (ValueError,KeyError,TypeError,OSError):pass
+    return dict(connected=worker.is_file() and os.access(worker,os.X_OK),waiting=len(queue-checked),verified=len(checked))
+
 def command(body, actor):
     global preview, next_probe
     now = int(time.time())
@@ -457,7 +467,7 @@ def command(body, actor):
     enabled = any(state["settings"][k] for k in BUILD_GROUPS)
     status = worker if enabled else dict(status="off", at=None)
     return json.dumps(dict(**state, metrics=current, preview=preview, thresholds=LEVELS,
-                           scanning=refreshing, inventory=inventory(), archive=archive_report(), worker=status)).encode()
+                           scanning=refreshing, inventory=inventory(), recovery=recovery(), archive=archive_report(), worker=status)).encode()
 
 
 class Handler(BaseHTTPRequestHandler):
