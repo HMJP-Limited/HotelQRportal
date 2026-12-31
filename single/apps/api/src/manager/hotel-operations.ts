@@ -1,3 +1,4 @@
+import { crossShift } from './cross-shift.js';
 import { executive } from '../auth/business-policy.js';
 import { related, repeatSelection } from '../order/repeat-orders.js';
 import { lead, recordEvidence, evidence, splitReview } from './supervision.js';
@@ -371,6 +372,7 @@ export class HotelOperations {
  and (c.state not in ('Verified','Rejected') or c.updated>=${start} and c.updated<${end}) order by c.due`;
           return {
             hotel,
+            checks: await crossShift(tx, p, rights, owner, now),
             duty: await dutyBoard(tx, p, roles, tasks, blind, start, end, now, today),
             owner,
             rights,

@@ -16,7 +16,19 @@ test('Hotel manager sees operational exceptions on sign-in', async ({ page }) =>
         day: '2026-12-29',
         start: now,
         end: now,
-        rights: ['coordinate', 'stock', 'breakfast', 'rooms'],
+        checks: [
+          {
+            subject: 'Review order 101',
+            source: 'review/order/101',
+            group: 'Balance due',
+            category: 'Settlement',
+            detail: 'Confirm service',
+            due: 100000,
+            currency: 'NGN',
+            urgent: true,
+          },
+        ],
+        rights: ['sales', 'coordinate', 'stock', 'breakfast', 'rooms'],
         queue: Array.from({ length: 9 }, (_, i) => ({
           id: String(i),
           subject: 'Check stock at outlet ' + i,
@@ -58,4 +70,9 @@ test('Hotel manager sees operational exceptions on sign-in', async ({ page }) =>
   await page.getByRole('button', { name: /Zero or below/ }).click();
   await expect(page.locator('.ho table')).toContainText('Water');
   await expect(page.getByText('Approval limits')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Cross-shift review' }).click();
+  await expect(page.getByText('Review order 101')).toBeVisible();
+  await expect(page.locator('.duty h3')).toContainText('NGN 1,000.00');
+  await page.getByRole('button', { name: 'Assign review' }).click();
+  await expect(page.locator('[role=dialog] textarea')).toHaveValue('Confirm service');
 });

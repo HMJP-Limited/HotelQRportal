@@ -1,3 +1,4 @@
+import { OperationsReview, type Check } from './operations-review.js';
 import { Health } from './terminal-health.js';
 import { currentUser } from '../lib/auth.js';
 import { Review, SplitReview } from './supervision.js';
@@ -34,6 +35,7 @@ type Signal = {
 };
 type Editor = { action: string; job?: Case; signal?: Signal };
 type Board = {
+  checks?: Check[];
   duty?: Duty;
   owner: boolean;
   rights: string[];
@@ -409,6 +411,7 @@ export function HotelOperations({ property, user }: { property: string; user: st
   };
   const tabs = [
     'Brief',
+    ...(d.checks ? ['Cross-shift review'] : []),
     'Follow-ups',
     ...reviews,
     ...(split ? ['Split review'] : []),
@@ -521,6 +524,21 @@ export function HotelOperations({ property, user }: { property: string; user: st
           )}
           {d.owner && <button onClick={() => open({ action: 'Limit' })}>Approval limits</button>}
         </div>
+      )}
+      {tab === 'Cross-shift review' && d.checks && (
+        <OperationsReview
+          rows={d.checks}
+          search={search}
+          time={time}
+          assign={can('coordinate') ? (r) => open({ action: 'Open', signal: r }) : undefined}
+          inspect={split ? (n) => inspect(n, 'Split review') : undefined}
+          handler={(r) => cases.find((c) => c.source === r.source)?.handler}
+          follow={(r) => {
+            jump('Follow-ups');
+            show('Open');
+            find(cases.find((c) => c.source === r.source)?.subject ?? r.subject);
+          }}
+        />
       )}
       {tab === 'Brief' && d.duty && (
         <DutyWork
