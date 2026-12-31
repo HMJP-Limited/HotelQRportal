@@ -301,7 +301,9 @@ export function MenuBrowser({
         data-menu-section={item.menuSection}
         key={item.id}
       >
-        <Link className="menu-card__photo-link" href={href} aria-label={item.name}>
+        {/* Keep the filtered menu in browser history and load the item directly.
+            A client navigation can stall while the search URL is being replaced. */}
+        <a className="menu-card__photo-link" href={href} aria-label={item.name}>
           <GuestImage
             src={item.imageUrl}
             alt={item.photos?.[0]?.alt || ''}
@@ -310,7 +312,7 @@ export function MenuBrowser({
             loading={index < 2 ? 'eager' : 'lazy'}
             className="menu-card__image"
           />
-        </Link>
+        </a>
         <div className="menu-card__body">
           <div className="menu-card__heading">
             <h3>{item.name}</h3>
