@@ -168,7 +168,8 @@ function readFiles(store, state) {
     Object.assign(f, { channel, notes, issued, expires });
     if (f.kind === 'legacy') {
       const setup = setups.get(version);
-      assert(setup && !setup.retired, 'Missing Legacy Auto Setup');
+      // The retired Windows 7 wrapper is optional for historical updates.
+      if (!setup || setup.retired) continue;
       Object.assign(setup, { channel, notes, issued, expires });
     }
   }

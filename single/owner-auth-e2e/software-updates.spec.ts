@@ -75,7 +75,6 @@ test('owner can navigate all Windows update views and select an eligible pilot c
   const versions = ['1.0.0-rc.48.27', '1.0.0-rc.48.26'];
   const standard = '8fa482ab5b4413b12cde05755724205942a796aec8c79f56a3a41abea9ce600a';
   const legacy = 'fcc1fd16950b38f4e955df106bfaf2a32020b61cf4ee3daf7eaf2074efab16d8';
-  const setup = 'b2aeab628e2661ca9d221498370d4df469ecc6909c2cfb1d367d32fb2e686976';
   const downloads = 'https://updates.ternopildew.com/downloads/';
   const body = {
     devices: [
@@ -115,7 +114,7 @@ test('owner can navigate all Windows update views and select an eligible pilot c
   ).toHaveAttribute('href', downloads + standard + '.exe');
   await expect(
     installers.getByRole('link', { name: 'Download Legacy Auto Setup', exact: true }),
-  ).toHaveAttribute('href', downloads + setup + '.exe');
+  ).toHaveCount(0);
   await page.getByLabel('Signed release').selectOption(versions[0]!);
   await page.getByLabel('Select eligible terminals').check();
   await expect(page.getByLabel('Select eligible terminals')).toBeChecked();

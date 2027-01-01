@@ -20,6 +20,7 @@ function publish(root,origin,box,activate=false){
  const android=name.endsWith('.apk');
  assert(android?/^Hotel(?:QR-Staff|QR-Station|-SKU)-[A-Za-z0-9.-]+\.apk$/.test(name):name===sha+'.exe');
  const title=android?name:fs.readFileSync(path.join(root,sha+'.name'),'utf8').trim();
+ assert(!/legacy-autosetup/i.test(title),'Windows 7 Auto Setup is retired');
  assert(android||/^HotelQR-POS-[A-Za-z0-9.-]{1,100}-x64\.exe$/.test(title));
  put(box,'sha256',sha+'.exe',sha,fd);
  entries.push({sha,title,size:stat.size,android});

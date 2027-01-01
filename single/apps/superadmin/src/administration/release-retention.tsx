@@ -292,7 +292,7 @@ export function ReleaseRetention({ propertyId }: { propertyId: string }) {
                 </tr>
               </thead>
               <tbody>
-                {['standard', 'legacy', 'setup'].map((k) => {
+                {['standard', 'legacy'].map((k) => {
                   const items = rows.filter((r) => r.kind === k);
                   const b = budgets[k] ?? '10';
                   return (
@@ -399,11 +399,10 @@ export function ReleaseRetention({ propertyId }: { propertyId: string }) {
             </div>
             <h3>Retention limits</h3>
             <p>
-              Keep at least three releases per edition. Legacy Update and Auto Setup stay together
-              using the larger limit.
+              Keep at least three releases per edition. Archived Auto Setup packages remain offsite.
             </p>
             <div className="ret-grid">
-              {(['standard', 'legacy', 'setup', 'grace'] as const).map((k) => (
+              {(['standard', 'legacy', 'grace'] as const).map((k) => (
                 <label key={k}>
                   {k === 'grace' ? 'Grace period (hours)' : names[k]}
                   <input

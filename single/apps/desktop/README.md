@@ -22,9 +22,8 @@ The Windows application provides a dedicated role-based dock, order entry, table
 
 ## Choose the Windows edition
 
-Use Standard on supported Windows x64 computers. Legacy is a temporary compatibility pilot for Windows 7 SP1 x64 with SHA-2 support, .NET Framework 4.8, PowerShell 5.1 and working TLS 1.2. Windows 7 and Electron 22 are out of support. Test Legacy in isolation. Verify the printer, manual lock and the available sign-in options before considering any operational use.
 
-For the first Legacy install use [Legacy Auto Setup](legacy/setup/Install.txt) as administrator. It checks and installs prerequisites and can repair an earlier Standard installation. Complete the interactive repair if prompted. Release approvals and rollback stay within one edition. RC26 Legacy is the first baseline and has no earlier Legacy release to restore.
+Use Standard on 64-bit Windows 10 and 11 for new installations. Windows 7 Auto Setup is retired. Existing Legacy updates remain available for recovery.
 
 ## Finding help
 

@@ -9,6 +9,11 @@ test('activate only after package and manifest verification and never write a lo
  const objects=new Map(),box={list:()=>new Set(),put:(p,h,d)=>objects.set(p,crypto.createHash('sha256').update(typeof d==='number'?fs.readFileSync(d):d).digest('hex')),sum:([p])=>[objects.get(p)]};
  assert.throws(()=>publish(root,out,{...box,sum:()=>['bad']},true));
  assert.deepEqual(fs.readdirSync(out),[]);
+ objects.clear();
+ fs.writeFileSync(path.join(root,key+'.name'),'HotelQR-POS-RC48.369-Legacy-AutoSetup-Windows7-SP1-x64.exe');
+ assert.throws(()=>publish(root,out,box,true),/retired/);
+ assert.equal(objects.size,0);
+ fs.writeFileSync(path.join(root,key+'.name'),'HotelQR-POS-Standard-x64.exe');
  publish(root,out,box,true);
  assert.equal(fs.readFileSync(path.join(out,key+'.remote'),'utf8'),'7');
  assert.equal(fs.existsSync(path.join(out,key+'.exe')),false);

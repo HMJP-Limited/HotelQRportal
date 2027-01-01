@@ -33,8 +33,8 @@ echo '}' >>"$tmp/Pins.cs"
 cd "$tmp"
 for c in root sign; do openssl x509 -in "$HQR_SIGN_DIR/$c.crt" -outform der -out "$c.cer";done
 (cd "$base" && node icon.cjs "$tmp/pos.ico")
-sed 's/HotelQR.Legacy.Setup/HotelQR.Updater.Repair/' "$base/legacy/setup/setup.manifest" >setup.manifest
-sed 's/Legacy - Windows 7 SP1 Setup/Updater Repair/g;s/Legacy Setup/Updater Repair/g;s/-legacy"/"/g' "$base/legacy/setup/setup.rc" >setup.rc
+cp "$base/updates/repair.manifest" setup.manifest
+cp "$base/updates/repair.rc" setup.rc
 x86_64-w64-mingw32-windres --preprocessor=cat -O res -i setup.rc -o setup.res
 refs=()
 for n in mscorlib System System.Core System.Security System.ServiceProcess;do refs+=("-r:$HQR_NET48_REFS/$n.dll");done

@@ -95,7 +95,7 @@ function WindowsDownloads({ releases }: { releases: Fleet['releases'] }) {
     <section className="sw-downloads" aria-label="Windows POS installers">
       <h2>Download LadyLynx POS</h2>
       <p>
-        Use the installer for the PC’s Windows edition. Publishing a release leaves all existing
+        Use Standard on 64-bit Windows 10 or Windows 11. Publishing a release leaves all existing
         terminal assignments unchanged.
       </p>
       {!installers.length && <p>No current Windows installers are available.</p>}
@@ -123,9 +123,8 @@ function WindowsDownloads({ releases }: { releases: Fleet['releases'] }) {
         <RepairDownload />
       </details>
       <p>
-        Close POS in every session, verify the download and run as administrator. Windows 7 is a
-        compatibility pilot only. Neither installer supports Windows 7 without SP1, Windows 8 or
-        8.1, or 32-bit Windows.
+        Close POS in every session, verify the download and run as administrator. Windows 7 Auto
+        Setup has been retired.
       </p>
     </section>
   );
