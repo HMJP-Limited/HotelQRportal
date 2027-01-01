@@ -61,7 +61,7 @@ import {
   receiptSettlement,
 } from './receipt-pdf.js';
 import { DEFAULT_RECEIPT_PRINT, ReceiptPrintValuesSchema } from '@hotelqr/contracts';
-import sharp from 'sharp';
+import { receiptLogo } from './receipt-platform.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { AssistedPaymentPolicy } from './assisted-payment-policy.js';
 import { assistedOutletScope, guestDocumentScope } from './assisted-scope.js';
@@ -780,10 +780,7 @@ export class OrderService {
     const asset = order.property.brandAssets[0];
     if (asset && asset.data.byteLength <= 2_000_000) {
       try {
-        logo = await sharp(asset.data, { limitInputPixels: 16_000_000 })
-          .resize({ width: 1200, withoutEnlargement: true })
-          .png()
-          .toBuffer();
+        logo = await receiptLogo(asset.data);
       } catch {
         /* Use the hotel name when stored artwork is unreadable. */
       }

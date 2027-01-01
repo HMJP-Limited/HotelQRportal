@@ -2,7 +2,15 @@ import { acceptPaidKitchen } from './paid-kitchen.js';
 import { timedBill, orderClock } from '../finance/bill-balance.js';
 import { outletRules } from './profiles.js';
 import { printRule } from '@hotelqr/contracts';
-import { internalOrderSignatures } from '../order/receipt-pdf.js';
+import { documentData, documentInclude } from '../order/document-data.js';
+import { documentOrder } from '../finance/order-financials.js';
+import {
+  internalOrderSignatures,
+  customerPayments,
+  receiptSettlement,
+  transactionRows,
+  receiptMoney,
+} from '../order/receipt-pdf.js';
 import { automatic, profiles, profile } from './profiles.js';
 import type { PrintStyle } from '@hotelqr/contracts';
 import { gatewayAuth } from './gateway-auth.js';
@@ -70,6 +78,8 @@ export class HttpPrinterGatewayAdapter implements PrinterAdapter {
 
 interface TicketInput {
   zone?: string;
+  financialLines?: string[];
+  currency?: string;
   internal?: boolean;
   style?: PrintStyle;
   paper?: string;
@@ -111,9 +121,17 @@ export class PrinterService {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
       include: {
-        ...timedBill,
+        ...documentInclude,
+        payments: { ...documentInclude.payments, where: timedBill.payments.where },
         outlet: true,
-        property: { select: { allergensEnabled: true, timeZone: true, receiptPrintPaper: true } },
+        property: {
+          select: {
+            taxConfig: true,
+            allergensEnabled: true,
+            timeZone: true,
+            receiptPrintPaper: true,
+          },
+        },
         room: true,
         table: true,
         items: {
@@ -195,6 +213,41 @@ export class PrinterService {
       }
       return { skipped: true } as const;
     }
+    const financialLines: string[] = [];
+    if (
+      groups.some(({ lines }) =>
+        lines.some(
+          (i) => i.outletMenuItem.kitchenStation !== 'bar' && !serviceStation(i.menuItemSnapshot),
+        ),
+      )
+    ) {
+      const bill = await documentOrder(this.prisma, order);
+      const tax = object(order.property.taxConfig);
+      const rate = tax.vatRate ?? tax.rate;
+      const context = documentData(
+        bill,
+        order.property.timeZone,
+        typeof rate === 'string' || typeof rate === 'number' ? rate : 0.075,
+      );
+      context.kind = 'kot';
+      const totals = {
+        itemsSubtotal: String(bill.subtotalMinor),
+        ofWhichVat: String(bill.taxMinor),
+        serviceCharge: String(bill.serviceChargeMinor),
+        gratuity: String(bill.tipMinor ?? 0),
+        total: String(bill.totalMinor),
+      };
+      transactionRows(
+        totals,
+        bill.currency,
+        context,
+        receiptSettlement(totals.total, context, bill.currency, bill.status),
+        customerPayments(context),
+        (label, value) => financialLines.push(label + ' ' + value),
+        () => financialLines.push(''),
+        (label) => financialLines.push(label),
+      );
+    }
     const tickets = groups.map(({ printer, lines }) => {
       const first = lines[0]!;
       const kind = first.outletMenuItem.kitchenStation === 'bar' ? 'bot' : 'kot';
@@ -208,6 +261,11 @@ export class PrinterService {
         printer: override?.gateway ?? printer,
         payload: renderEscPosTicket({
           zone: order.property?.timeZone,
+          currency: order.currency,
+          financialLines:
+            lines.length < order.items.length
+              ? ['Order totals include other stations.', ...financialLines]
+              : financialLines,
           internal: order.paymentMethod === 'owner_internal',
           paper: order.property?.receiptPrintPaper,
           style: { ...style, copies: override?.copies ?? style.copies },
@@ -281,8 +339,12 @@ export class PrinterService {
     });
   }
 
-  async enqueueEligible(limit = 100) {
-    await acceptPaidKitchen(this.prisma, limit);
+  async acceptPayments(notify?: (outlet: string, id: string) => void, limit = 100) {
+    await acceptPaidKitchen(this.prisma, limit, notify);
+  }
+
+  async enqueueEligible(limit = 100, notify?: (outlet: string, id: string) => void) {
+    await this.acceptPayments(notify, limit);
     const orders = await this.prisma.order.findMany({
       where: {
         status: { in: ['accepted', 'preparing'] },
@@ -314,6 +376,17 @@ export class PrinterService {
       if (!('skipped' in result)) queued += 1;
     }
     return queued;
+  }
+
+  async hasPendingPrint() {
+    return !!(await this.prisma.printJob.findFirst({
+      where: {
+        status: 'pending',
+        attempts: { lt: 5 },
+        OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: new Date() } }],
+      },
+      select: { id: true },
+    }));
   }
 
   async dispatchPending(limit = 100) {
@@ -455,7 +528,7 @@ export function renderEscPosTicket(ticket: TicketInput) {
     ...ticket.items.flatMap((item) => [
       `${item.quantity} x ${item.name}`,
       ...(ticket.kind === 'kot' && !ticket.department && item.lineMinor != null
-        ? ['  NGN ' + (item.lineMinor / 100).toFixed(2)]
+        ? ['  ' + receiptMoney(String(item.lineMinor), ticket.currency ?? 'NGN')]
         : []),
       ...item.modifiers.map((modifier) => `  + ${modifier}`),
       ...(item.allergens.length
@@ -466,11 +539,11 @@ export function renderEscPosTicket(ticket: TicketInput) {
     ...(ticket.kind === 'kot' &&
     !ticket.department &&
     ticket.items.every((i) => i.lineMinor != null)
-      ? [
+      ? (ticket.financialLines ?? [
           '-'.repeat(columns),
           'TICKET TOTAL NGN ' +
             (ticket.items.reduce((n, i) => n + i.lineMinor!, 0) / 100).toFixed(2),
-        ]
+        ])
       : []),
     ...(ticket.notes ? ['-'.repeat(columns), `SPECIAL: ${ticket.notes}`] : []),
   ].flatMap((line) => wrap(sanitize(line), columns));

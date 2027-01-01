@@ -246,7 +246,7 @@ export function Desk(p: Props) {
   const ranking = useQuery({
     queryKey: ['personal-favourites', p.user, p.outletId],
     queryFn: ({ signal }) =>
-      api<(string | { id: string; units: number; amount: number })[]>(
+      api<(string | { id: string; today?: number; units: number; amount: number })[]>(
         '/api/v1/staff/assisted-orders/outlets/' + p.outletId + '/favourites?sales=1',
         {
           signal,
@@ -592,6 +592,7 @@ export function Desk(p: Props) {
                 const n = lines
                   .filter((l) => l.outletMenuItemId === i.id)
                   .reduce((s, l) => s + l.quantity, 0);
+                const sales = sold.get(i.id);
                 return (
                   <article key={i.id} data-selected={!!n}>
                     <button
@@ -608,9 +609,14 @@ export function Desk(p: Props) {
                           (i.serviceType && Number(i.priceMinor) === 0
                             ? 'Request service'
                             : money(i.priceMinor))}
-                        {sold.has(i.id) && (
-                          <small className="pos-sales" title="Total sales · units and value">
-                            {sold.get(i.id)!.units} sold · {money(String(sold.get(i.id)!.amount))}
+                        {sales && (
+                          <small
+                            className="pos-sales"
+                            title="Today follows the hotel’s local time. Amount is for all sales."
+                          >
+                            {sales.today != null && <span>{sales.today} sold today; </span>}
+                            <span>{sales.units} sold in total. </span>
+                            <span>{money(String(sales.amount))}</span>
                           </small>
                         )}
                       </strong>

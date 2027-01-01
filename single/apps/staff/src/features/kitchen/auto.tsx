@@ -1,3 +1,4 @@
+import { useKitchenFeed } from './feed.js';
 import { useRef, useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { pos } from '../../desktop/bridge.js';
@@ -13,10 +14,11 @@ export function KitchenBackground({ operator }: { operator: string }) {
   return <Background site={site} key={site} />;
 }
 function Background({ site }: { site: string }) {
+  useKitchenFeed(site, ['kds', site]);
   const q = useQuery({
     queryKey: ['kds', site],
     queryFn: () => api<Ticket[]>('/api/v1/staff/outlet/' + site + '/kds'),
-    refetchInterval: 8000,
+    refetchInterval: 4000,
     refetchIntervalInBackground: true,
   });
   return (
@@ -148,9 +150,10 @@ export function KitchenAuto({
       run.chain = run.chain
         .then(async () => {
           if (session.current !== run || currentUser()?.id !== run.operator) return;
+          let rules;
           for (let count = 0; count < 3; count++) {
             try {
-              await preflight(outlet);
+              rules = await preflight(outlet);
               break;
             } catch (err) {
               if (count === 2) throw err;
@@ -158,7 +161,7 @@ export function KitchenAuto({
             }
           }
           if (session.current !== run || currentUser()?.id !== run.operator) return;
-          const result = await printPosOrder(outlet, t.number, 'document=kot&autoKitchen=1');
+          const result = await printPosOrder(outlet, t.number, 'document=kot&autoKitchen=1', rules);
           if (!result?.startsWith('Submitted to Windows')) throw Error();
           run.issued.add(t.id);
           sessionStorage.setItem(

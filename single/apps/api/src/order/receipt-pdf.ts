@@ -296,6 +296,88 @@ export type PrintableReceipt = {
     };
   firs?: PlaceOrderResponse['firs'];
 };
+// One financial breakdown for outlet receipts, kitchen PDFs and direct printers.
+export function transactionRows(
+  totals: PrintableReceipt['order']['totalsMinor'],
+  currency: string,
+  context: ReceiptPrintContext,
+  settlement: ReturnType<typeof receiptSettlement>,
+  paid: ReturnType<typeof customerPayments>,
+  row: (label: string, amount: string, strong?: boolean) => void,
+  divider: () => void,
+  text: (label: string, normal?: boolean) => void,
+) {
+  const kind = context.kind ?? (context.guestBill ? 'check' : 'sales');
+  const money = (v: string | bigint, c: string = currency) => receiptMoney(String(v), c);
+  const discount = BigInt(context.discountMinor ?? '0'),
+    adjustment = BigInt(context.adjustedMinor ?? '0');
+  const net = BigInt(totals.total) - discount - adjustment;
+  if (kind !== 'refund') {
+    divider();
+    const promotion = BigInt(context.promotionMinor ?? '0');
+    if (context.originalTotalMinor && context.voidMinor) {
+      row('Original total', money(context.originalTotalMinor));
+      row('Voided', money(-BigInt(context.voidMinor)));
+    }
+    if (totals.itemsSubtotal !== totals.total || discount || adjustment || context.voidMinor)
+      row('Subtotal', money(totals.itemsSubtotal));
+    if (promotion > 0n) {
+      row('Discount (included)', money(promotion));
+      if (context.promotionName) text(context.promotionName);
+    }
+    if (discount > 0n) row('Discount', money(-discount));
+    if (adjustment > 0n) row('Adjustment', money(-adjustment));
+    if (BigInt(totals.serviceCharge) > 0n) {
+      const c = context.serviceCount;
+      row('Service charge', money(totals.serviceCharge));
+      if (
+        c?.units &&
+        c.unit &&
+        c.rateMinor &&
+        c.units * c.rateMinor === Number(totals.serviceCharge)
+      )
+        row(
+          String(c.units) +
+            ' ' +
+            (c.units === 1 ? c.unit : c.unit === 'tray' ? 'trays' : 'people') +
+            ' ×',
+          money(String(c.rateMinor)),
+        );
+    }
+    if (BigInt(totals.gratuity ?? '0') > 0n) row('Gratuity', money(totals.gratuity!));
+    if (BigInt(totals.ofWhichVat) > 0n || kind === 'vat')
+      row(vatLabel(context.vatRate), money(totals.ofWhichVat));
+    row('TOTAL', money(net > 0n ? net : 0n), true);
+  }
+  if (
+    paid.length ||
+    settlement.posted ||
+    settlement.refunded ||
+    settlement.showBalance ||
+    settlement.refundUncertain
+  )
+    divider();
+  for (const entry of paid) {
+    row((kind === 'refund' ? 'Original ' : '') + entry.method, money(entry.amount, entry.currency));
+    if (entry.tendered && entry.change) {
+      row('Tendered', money(entry.tendered, entry.currency));
+      row('Change', money(entry.change, entry.currency));
+    }
+    if (entry.sender) text('From ' + entry.sender, false);
+    if (entry.transferReference) text('Transfer ref ' + entry.transferReference, false);
+    if (entry.reference) text('Ref ' + entry.reference, false);
+    if (kind === 'digital' && paid.length > 1 && entry.time) text(entry.time, false);
+  }
+  if (settlement.posted > 0n) row('Room charge', money(settlement.posted));
+  if (settlement.refunded > 0n) {
+    row('Refunded', money(settlement.refunded), true);
+    if (settlement.captured > settlement.refunded)
+      row('Net paid', money(settlement.captured - settlement.refunded));
+  }
+  if (settlement.refundUncertain && settlement.pendingRefund > 0n)
+    row('Refund pending', money(settlement.pendingRefund));
+  if (settlement.showBalance) row('Balance outstanding', money(settlement.balance), true);
+}
 export async function buildReceiptPdf(
   receipt: PrintableReceipt,
   propertyName: string,
@@ -737,7 +819,7 @@ async function renderReceipt(
     ['Supply date', kind === 'vat' ? stamp(context.supplyDate ?? context.placedAt, zone) : null],
     [
       'Staff',
-      style?.staff !== false && (!ticket || style?.staff)
+      style?.staff !== false && (kind !== 'bot' || style?.staff)
         ? context.staffName?.trim().toUpperCase()
         : null,
     ],
@@ -762,7 +844,7 @@ async function renderReceipt(
       'Scheduled',
       ticket && receipt.order.scheduledFor ? stamp(receipt.order.scheduledFor, zone) : null,
     ],
-    ['Customer', !ticket ? buyer?.name : null],
+    ['Customer', kind !== 'bot' ? buyer?.name : null],
     ['Buyer TIN', kind === 'vat' ? buyer?.tin : null],
     ['Supplier', kind === 'vat' && logo ? propertyName : null],
     ['Supplier TIN', kind === 'vat' ? receipt.firs?.merchantTin : null],
@@ -863,88 +945,21 @@ async function renderReceipt(
       if (!thermal) y -= 3;
     }
   }
-  if (ticket) {
-    if (kitchen) {
-      divider();
-      row(
-        'TICKET TOTAL',
-        money(receipt.order.items.reduce((n, i) => n + BigInt(i.lineMinor), 0n)),
-        true,
-      );
-    }
-    if (context.staffNotes) text('Special: ' + context.staffNotes, true);
-  } else if (!context.local?.omitTotals) {
-    const discount = BigInt(context.discountMinor ?? '0'),
-      adjustment = BigInt(context.adjustedMinor ?? '0');
-    const net = BigInt(totals.total) - discount - adjustment;
-    if (kind !== 'refund') {
-      divider();
-      const promotion = BigInt(context.promotionMinor ?? '0');
-      if (context.originalTotalMinor && context.voidMinor) {
-        row('Original total', money(context.originalTotalMinor));
-        row('Voided', money(-BigInt(context.voidMinor)));
-      }
-      if (totals.itemsSubtotal !== totals.total || discount || adjustment || context.voidMinor)
-        row('Subtotal', money(totals.itemsSubtotal));
-      if (promotion > 0n) {
-        row('Discount (included)', money(promotion));
-        if (context.promotionName) text(context.promotionName);
-      }
-      if (discount > 0n) row('Discount', money(-discount));
-      if (adjustment > 0n) row('Adjustment', money(-adjustment));
-      if (BigInt(totals.serviceCharge) > 0n) {
-        const c = context.serviceCount;
-        row('Service charge', money(totals.serviceCharge));
-        if (
-          c?.units &&
-          c.unit &&
-          c.rateMinor &&
-          c.units * c.rateMinor === Number(totals.serviceCharge)
-        )
-          row(
-            String(c.units) +
-              ' ' +
-              (c.units === 1 ? c.unit : c.unit === 'tray' ? 'trays' : 'people') +
-              ' ×',
-            money(String(c.rateMinor)),
-          );
-      }
-      if (BigInt(totals.gratuity ?? '0') > 0n) row('Gratuity', money(totals.gratuity!));
-      if (BigInt(totals.ofWhichVat) > 0n || kind === 'vat')
-        row(vatLabel(context.vatRate), money(totals.ofWhichVat));
-      row('TOTAL', money(net > 0n ? net : 0n), true);
-    }
-    if (
-      paid.length ||
-      settlement.posted ||
-      settlement.refunded ||
-      settlement.showBalance ||
-      settlement.refundUncertain
-    )
-      divider();
-    for (const entry of paid) {
-      row(
-        (kind === 'refund' ? 'Original ' : '') + entry.method,
-        money(entry.amount, entry.currency),
-      );
-      if (entry.tendered && entry.change) {
-        row('Tendered', money(entry.tendered, entry.currency));
-        row('Change', money(entry.change, entry.currency));
-      }
-      if (entry.sender) text('From ' + entry.sender, false, grey);
-      if (entry.transferReference) text('Transfer ref ' + entry.transferReference, false, grey);
-      if (entry.reference) text('Ref ' + entry.reference, false, grey);
-      if (kind === 'digital' && paid.length > 1 && entry.time) text(entry.time, false, grey);
-    }
-    if (settlement.posted > 0n) row('Room charge', money(settlement.posted));
-    if (settlement.refunded > 0n) {
-      row('Refunded', money(settlement.refunded), true);
-      if (settlement.captured > settlement.refunded)
-        row('Net paid', money(settlement.captured - settlement.refunded));
-    }
-    if (settlement.refundUncertain && settlement.pendingRefund > 0n)
-      row('Refund pending', money(settlement.pendingRefund));
-    if (settlement.showBalance) row('Balance outstanding', money(settlement.balance), true);
+  if (ticket && context.staffNotes) text('Special: ' + context.staffNotes, true);
+  if (kitchen && context.local?.omitTotals) {
+    divider();
+    row(
+      'Items total',
+      money(receipt.order.items.reduce((n, i) => n + BigInt(i.lineMinor), 0n)),
+      true,
+    );
+  }
+  if (kind !== 'bot' && !context.local?.omitTotals) {
+    if (kitchen && context.items && context.items.length > receipt.order.items.length)
+      text('Order totals include other stations.', true);
+    transactionRows(totals, currency, context, settlement, paid, row, divider, (label, normal) =>
+      text(label, false, normal === false ? grey : ink),
+    );
     if (internal) {
       section('Reconciliation');
       row('Payment records', String(context.payments?.length ?? 0));
@@ -1060,6 +1075,21 @@ async function renderReceipt(
     }
     aligned('STAFF LOOKUP  ' + code, 'center', false, 7, grey);
   }
+
+  const certification =
+    'I certify that I checked the prepared items, quantities, changes and allergy instructions against this order before handover.';
+  const copySize = thermal ? 8 : 10;
+  const spacing = Math.max(smallSheet ? 9.5 : lineHeight, copySize * 1.3);
+  const fields = ['Kitchen staff:', 'Signature:', 'Date / time:'];
+  // Reserve the full certification and writing space together, including wrapped lines.
+  const heading = 'KITCHEN COPY - NOT A RECEIPT';
+  const certificationHeight = kitchen
+    ? 42 +
+      spacing *
+        (wrap(heading, content, bold, copySize).length +
+          wrap(certification, content, regular, copySize).length) +
+      fields.length * (spacing + 10)
+    : 0;
   if (ownerMeal) {
     const gap = 17;
     const boxHeight = thermal ? 32 : 42;
@@ -1070,7 +1100,8 @@ async function renderReceipt(
     });
     const block = boxHeight + labelBaselineToBox;
     ensure(
-      block * 2 +
+      certificationHeight +
+        block * 2 +
         gap +
         12 +
         labels.reduce((sum, lines) => sum + (lines.length - 1) * lineHeight, 0),
@@ -1092,20 +1123,7 @@ async function renderReceipt(
     y += gap;
   }
   if (kitchen) {
-    const certification =
-      'I certify that I checked the prepared items, quantities, changes and allergy instructions against this order before handover.';
-    const copySize = thermal ? 8 : 10;
-    const spacing = Math.max(smallSheet ? 9.5 : lineHeight, copySize * 1.3);
-    const fields = ['Kitchen staff:', 'Signature:', 'Date / time:'];
-    // Reserve the full certification and writing space together, including wrapped lines.
-    const heading = 'KITCHEN COPY - NOT A RECEIPT';
-    ensure(
-      42 +
-        spacing *
-          (wrap(heading, content, bold, copySize).length +
-            wrap(certification, content, regular, copySize).length) +
-        fields.length * (spacing + 10),
-    );
+    ensure(certificationHeight);
     if (ownerMeal) y -= 9;
     divider();
     aligned(heading, 'center', true, copySize);

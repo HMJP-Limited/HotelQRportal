@@ -74,7 +74,7 @@ it('identifies the same unpaid order on the local guest check and priced kitchen
       expect(text).toContain('No pepper');
       expect(text).toContain('Vegetarian');
       expect(text).toContain('NGN 6,000.00');
-      if (kitchen) expect(text).toContain('TICKET TOTAL');
+      if (kitchen) expect(text).toContain('TOTAL');
       if (!kitchen) expect(text).toContain('NGN 6,000.00 TOTAL');
     }
   } finally {

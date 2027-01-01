@@ -9,8 +9,11 @@ const fonts: Record<string, string> = {
   'inter-400': inter400,
   'inter-500': inter500,
 };
+const decoded = new Map<string, Uint8Array>();
 export function receiptFont(name: string) {
-  return decodeFromBase64DataUri(fonts[name]);
+  const bytes = decoded.get(name) ?? decodeFromBase64DataUri(fonts[name]);
+  decoded.set(name, bytes);
+  return bytes;
 }
 export function thermalLogo(data: Uint8Array) {
   return data;

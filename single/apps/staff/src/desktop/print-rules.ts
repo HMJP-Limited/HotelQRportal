@@ -8,17 +8,24 @@ export type PrintSource = {
   manual?: boolean;
   rules?: OutletRule[];
 };
-export async function route(outlet: string, eventId: string | undefined, source: PrintSource) {
-  const rows = OutletRulesSchema.parse(
-    source.rules ??
-      (await api('/api/v1/staff/mobile/printing/' + encodeURIComponent(outlet) + '/rules')),
+export async function loadRules(outlet: string) {
+  return OutletRulesSchema.parse(
+    await api('/api/v1/staff/mobile/printing/' + encodeURIComponent(outlet) + '/rules'),
   );
+}
+export async function route(
+  outlet: string,
+  eventId: string | undefined,
+  source: PrintSource,
+  devices?: string[],
+) {
+  const rows = source.rules ? OutletRulesSchema.parse(source.rules) : await loadRules(outlet);
   let original = printRule(rows, source.kind, eventId && !source.manual ? 'automatic' : 'manual');
   if (source.kind === 'kot' && eventId && !source.manual && original?.copies !== 0) {
     const backup = localStorage.getItem('kds-backup:' + outlet);
     if (backup) {
       const { pos, receiptPrinter } = await import('./bridge.js');
-      const installed = await pos?.printers();
+      const installed = devices ?? (await pos?.printers());
       if (installed?.includes(backup) && !installed.includes(original?.printer || receiptPrinter()))
         original = {
           kind: 'kot',

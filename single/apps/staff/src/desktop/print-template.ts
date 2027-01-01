@@ -71,6 +71,8 @@ export type Local = {
   paymentStatus?: string;
   staff?: string;
   currency?: CurrencyCode;
+  vatRate?: string | null;
+  adjustedMinor?: string;
   totals?: PrintableReceipt['order']['totalsMinor'];
   items?: {
     name: string;
@@ -140,6 +142,8 @@ export async function renderLocal(
     t.name,
     {
       kind: input.kind,
+      vatRate: input.vatRate,
+      adjustedMinor: input.adjustedMinor,
       style,
       paper: style.paper,
       design: t.design,

@@ -2,9 +2,9 @@ import { timedBill, orderClock } from '../finance/bill-balance.js';
 import { registerAccess } from '../order/breakfast-access.js';
 import { slipOrderFilter } from '../payment/collections-policy.js';
 import { outletRules } from './profiles.js';
-import sharp from 'sharp';
+
 import { receiptHeader, storedBrand } from '../common/hotel-identity.js';
-import { thermalLogo } from '../order/receipt-platform.js';
+import { thermalLogo, receiptLogo } from '../order/receipt-platform.js';
 import QRCode from 'qrcode';
 import { androidProfile } from '../auth/terminal.js';
 import { registerOutput, overlapsStation } from './register.js';
@@ -558,10 +558,7 @@ export class MobilePrintController {
     let logo: string | undefined, monochrome: string | undefined;
     if (asset && documents.some((d) => d.logo)) {
       try {
-        const png = await sharp(asset.data, { limitInputPixels: 16_000_000 })
-          .resize({ width: 1200, withoutEnlargement: true })
-          .png()
-          .toBuffer();
+        const png = await receiptLogo(asset.data);
         if (png.byteLength <= 2_000_000) {
           logo = png.toString('base64');
           monochrome = (await thermalLogo(png)).toString('base64');

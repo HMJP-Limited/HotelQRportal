@@ -1,3 +1,4 @@
+import { useKitchenFeed } from './kitchen/feed.js';
 import { OrderTimes } from '../features/order-times';
 import { elapsed } from './shared-bill.js';
 import { canSee } from '../lib/portal-policy.js';
@@ -14,6 +15,17 @@ import { api } from '../lib/api.js';
 import { pos } from '../desktop/bridge.js';
 import './preparation.css';
 export type Ticket = {
+  transaction?: {
+    currency: import('@hotelqr/contracts').CurrencyCode;
+    rate?: string | null;
+    items: number;
+    vat: number;
+    service: number;
+    tip: number;
+    credit: number;
+    total: number;
+    due: number;
+  };
   level: number;
   managedPrint?: boolean;
   seconds: number;
@@ -58,6 +70,7 @@ export type Ticket = {
 };
 const next: Record<string, string> = { waiting: 'accept', accepted: 'prepare', preparing: 'ready' };
 export async function printTicket(t: Ticket, operator: string, repeat: boolean, auto: boolean) {
+  const { receiptMoney } = await import('../../../api/src/order/receipt-pdf.js');
   const { renderLocal, templateFor } = await import('../desktop/print-template.js');
   const { api } = await import('../lib/api.js');
   const template = await api<import('../desktop/print-template.js').Templates>(
@@ -66,10 +79,23 @@ export async function printTicket(t: Ticket, operator: string, repeat: boolean, 
   const kind = t.section === 'food' ? 'kot' : 'bot';
   const o = { id: t.destination, propertyId: template.propertyId, nameI18n: { en: t.receiving } };
   const style = templateFor(template, o, kind);
+  const share = kind === 'kot' ? t.transaction : undefined;
   const bytes = (
     await renderLocal(template, o, currentUser()?.name ?? '', {
       kind,
       number: t.number,
+      ...(share && {
+        currency: share.currency,
+        vatRate: share.rate,
+        adjustedMinor: share.credit ? String(share.credit) : undefined,
+        totals: {
+          itemsSubtotal: String(share.items),
+          ofWhichVat: String(share.vat),
+          serviceCharge: String(share.service),
+          gratuity: String(share.tip),
+          total: String(share.total + share.credit),
+        },
+      }),
       dailyNumber: t.dailyNumber,
       badge: t.change + ' / v' + t.revision,
       copy: repeat,
@@ -86,7 +112,16 @@ export async function printTicket(t: Ticket, operator: string, repeat: boolean, 
         ...(t.delta?.length ? ['CHANGES', ...t.delta, 'CURRENT TOTAL ITEMS'] : []),
       ],
       items: t.lines.map((l) => ({ ...l, qty: l.qty })),
-      lines: [],
+      lines: share
+        ? [
+            ...(t.clockState !== 'Executive' && share.total > share.due
+              ? ['Settled ' + receiptMoney(String(share.total - share.due), share.currency)]
+              : []),
+            ...(share.due > 0
+              ? ['Balance outstanding ' + receiptMoney(String(share.due), share.currency)]
+              : []),
+          ]
+        : [],
     })
   ).slice().buffer as ArrayBuffer;
   if (currentUser()?.id !== operator) throw Error('Sign in before printing.');
@@ -157,6 +192,7 @@ export function Preparation({
   const target = bound || station || (sites.length === 1 ? sites[0]?.id : '');
   const configured = sites.some((s) => s.id === target);
   const receiver = bound || (auto === target ? auto : '');
+  useKitchenFeed(day ? '' : receiver, ['preparation', property, user, station, day]);
   const [message, tell] = useState(''),
     [busy, lock] = useState(false),
     working = useRef(false);

@@ -1,3 +1,4 @@
+import { kitchenValues, sumValues } from '../staff/kitchen-values.js';
 import { timedBill, orderClock } from '../finance/bill-balance.js';
 import { printRule } from '@hotelqr/contracts';
 import { outletRules } from '../printer/profiles.js';
@@ -559,7 +560,7 @@ export async function prepBoard(
  t.archived_at is null and (o.status in ('placed','accepted','preparing','ready') or (o.status in ('cancelled','voided','expired') and t.updated>now()-interval '8 hours'))
  else (o."placedAt" at time zone 'UTC' at time zone (select "timeZone" from properties where id=o."propertyId"))::date=${day || null}::date end)
  order by t.updated asc`;
-  const clocks = new Map(
+  const bills = new Map(
     (rows.length
       ? await tx.order.findMany({
           where: { propertyId: p, id: { in: [...new Set(rows.map((t) => t.order_id))] } },
@@ -567,13 +568,21 @@ export async function prepBoard(
             id: true,
             ...timedBill,
             currency: true,
+            appliedVatRate: true,
             totalMinor: true,
             paymentMethod: true,
             status: true,
           },
         })
       : []
-    ).map((o) => [o.id, orderClock(o)]),
+    ).map(
+      (o) =>
+        [o.id, { clock: orderClock(o), currency: o.currency, rate: o.appliedVatRate }] as const,
+    ),
+  );
+  const amounts = await kitchenValues(
+    tx,
+    rows.filter((t) => t.section === 'food' && t.stage !== 'cancelled').map((t) => t.order_id),
   );
   const rowsPrint = rows.length ? await profiles(tx, p) : [];
   const print = automatic(rowsPrint);
@@ -611,6 +620,19 @@ export async function prepBoard(
         ));
     if (!work && !monitor && !receiving) return [];
     const { prior, ...publicTicket } = t;
+    const bill = bills.get(t.order_id);
+    const transaction =
+      (work || monitor) &&
+      t.section === 'food' &&
+      bill &&
+      t.stage !== 'cancelled' &&
+      t.lines.every((l) => amounts.has(l.id))
+        ? {
+            currency: bill.currency,
+            rate: bill.rate,
+            ...sumValues(t.lines.map((l) => amounts.get(l.id)!)),
+          }
+        : undefined;
     const rule = printRule(
       outletRules(rowsPrint, t.destination),
       t.section === 'drinks' ? 'bot' : 'kot',
@@ -642,7 +664,8 @@ export async function prepBoard(
     return [
       {
         ...publicTicket,
-        ...clocks.get(t.order_id),
+        ...bill?.clock,
+        transaction,
         level,
         late: level >= 2,
         managedPrint: !!assigned,

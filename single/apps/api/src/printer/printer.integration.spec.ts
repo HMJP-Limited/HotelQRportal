@@ -159,6 +159,11 @@ describe('FR-KT-008 durable thermal-printer fallback', () => {
         capturedAt: new Date(),
       },
     });
+    const signals: string[] = [];
+    const notify = (outlet: string, id: string) => signals.push(outlet + '/' + id);
+    await printers.acceptPayments(notify);
+    await printers.acceptPayments(notify);
+    expect(signals.filter((s) => s === outletId + '/' + orderId)).toHaveLength(1);
     expect(await printers.enqueueEligible()).toBe(1);
     expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).status).toBe(
       'accepted',
@@ -175,6 +180,7 @@ describe('FR-KT-008 durable thermal-printer fallback', () => {
     if ('skipped' in job) throw new Error('Eligible order was skipped');
     expect(job.payloadHash).toMatch(/^[a-f0-9]{64}$/);
     expect(job.payload.toString('utf8')).toContain('ALLERGENS: PEANUTS');
+    expect(job.payload.toString('utf8')).toContain('TOTAL NGN 10.00');
     await expect(printers.enqueueOrder(orderId)).resolves.toMatchObject({ id: job.id });
     await expect(printers.enqueueOrder(syntheticId)).resolves.toEqual({ skipped: true });
   });

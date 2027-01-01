@@ -60,6 +60,7 @@ export async function submitDocument(
   zone?: string,
   embedded = 1,
   source = kind,
+  rules?: import('@hotelqr/contracts').OutletRule[],
 ) {
   if (!pos || currentUser()?.id !== operator) throw Error('Sign in before printing.');
   const log = (submitted: boolean, repeat: boolean) => {
@@ -73,6 +74,7 @@ export async function submitDocument(
     const bytes = await blob.arrayBuffer();
     let result = await pos.print(bytes, name, outletId, operator, eventId, zone, {
       kind: source,
+      rules,
       embedded,
       repeat: reprint,
     });
@@ -85,6 +87,7 @@ export async function submitDocument(
       if (currentUser()?.id !== operator) throw Error('Sign in before printing.');
       result = await pos.print(bytes, name, outletId, operator, eventId, zone, {
         kind: source,
+        rules,
         embedded,
         repeat: reprint,
       });
@@ -97,25 +100,53 @@ export async function submitDocument(
     throw error;
   }
 }
-export async function printPosOrder(outletId: string, reference: string, options = '') {
+// Resolve this job's routing during PDF generation, without persisting settings across jobs.
+// A failed lookup is retried by the normal bridge before anything reaches the spooler.
+export async function printableOrder(
+  outletId: string,
+  reference: string,
+  options: string,
+  preflightRules?: import('@hotelqr/contracts').OutletRule[],
+) {
+  const params = new URLSearchParams(options);
+  const save =
+    params.get('paper') === 'a4' ||
+    ['digital', 'reconciliation'].includes(params.get('document') ?? '');
+  const [file, rules] = await Promise.all([
+    orderDocument(outletId, reference, [options, 'print=1'].filter(Boolean).join('&')),
+    preflightRules ??
+      (pos && !pos.practice && !save
+        ? import('../../desktop/print-rules.js')
+            .then((m) => m.loadRules(outletId))
+            .catch(() => undefined)
+        : undefined),
+  ]);
+  return { ...file, rules, save };
+}
+export async function printPosOrder(
+  outletId: string,
+  reference: string,
+  options = '',
+  rules?: import('@hotelqr/contracts').OutletRule[],
+) {
   const operator = currentUser()?.id;
   if (!operator) throw Error('Sign in before printing.');
-  const { blob, name, zone, repeat, copies } = await orderDocument(
-    outletId,
-    reference,
-    [options, 'print=1'].filter(Boolean).join('&'),
-  );
+  const {
+    blob,
+    name,
+    zone,
+    repeat,
+    copies,
+    rules: resolved,
+    save,
+  } = await printableOrder(outletId, reference, options, rules);
   const params = new URLSearchParams(options);
   if (params.has('autoKitchen') && (!pos || repeat))
     throw Error(
       'Original already issued or station unavailable. Check the printer before reprinting.',
     );
   if (!pos) return browserDocument(blob, name ?? reference + '.pdf', true);
-  if (
-    params.get('paper') === 'a4' ||
-    ['digital', 'reconciliation'].includes(params.get('document') ?? '')
-  )
-    return pos.saveSummary(await blob.arrayBuffer(), 'pdf', operator, name);
+  if (save) return pos.saveSummary(await blob.arrayBuffer(), 'pdf', operator, name);
   try {
     const message = await submitDocument(
       blob,
@@ -128,6 +159,8 @@ export async function printPosOrder(outletId: string, reference: string, options
       repeat || params.get('reprint') === '1',
       zone,
       copies,
+      undefined,
+      resolved,
     );
     return message;
   } finally {

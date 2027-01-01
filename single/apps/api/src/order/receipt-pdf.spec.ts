@@ -765,7 +765,9 @@ it.each(Object.keys(RECEIPT_PAPERS) as ReceiptPaper[])(
       expect(printed).toContain('3 units');
       expect(printed).toContain('PREPARATION');
       expect(printed).toContain('Sauce on the side');
-      expect(printed).toContain('TICKET TOTAL');
+      expect(printed).toContain('Service charge');
+      expect(printed).toContain('VAT');
+      expect(printed).toContain('NGN 7,500.00');
       expect(printed).toContain('NGN');
       const box = rectangles.mock.calls.at(-1)![0]!;
       const headingIndex = labels.mock.calls.findIndex(([t]) => t.startsWith('KITCHEN COPY'));
@@ -785,6 +787,45 @@ it.each(Object.keys(RECEIPT_PAPERS) as ReceiptPaper[])(
       labels.mockRestore();
       images.mockRestore();
       rectangles.mockRestore();
+    }
+  },
+);
+
+it.each(['check', 'sales'] as const)(
+  'matches %s financial rows on the kitchen copy',
+  async (kind) => {
+    const spy = vi.spyOn(PDFPage.prototype, 'drawText');
+    try {
+      async function rows(doc: 'kot' | 'sales' | 'check') {
+        spy.mockClear();
+        await buildReceiptPdf(sample, 'Hotel', {
+          ...context,
+          kind: doc,
+          paper: '80mm',
+          vatRate: '0.075',
+          payments: kind === 'check' ? [] : context.payments,
+        });
+        const labels = spy.mock.calls.map(([label]) => label);
+        const start = labels.indexOf('Subtotal');
+        expect(start).toBeGreaterThan(-1);
+        const end = labels.indexOf(kind === 'check' ? 'Balance outstanding' : 'Card', start);
+        expect(end).toBeGreaterThan(start);
+        return labels.slice(start - 1, end + 1);
+      }
+      const kitchen = await rows('kot');
+      expect(kitchen).toEqual(await rows(kind));
+      expect(kitchen).toEqual(
+        expect.arrayContaining([
+          'Service charge',
+          'NGN 650.00',
+          'VAT 7.5% (incl.)',
+          'NGN 453.49',
+          'TOTAL',
+          'NGN 7,500.00',
+        ]),
+      );
+    } finally {
+      spy.mockRestore();
     }
   },
 );

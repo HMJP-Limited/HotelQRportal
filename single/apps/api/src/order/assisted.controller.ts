@@ -1,3 +1,4 @@
+import { dateWindow, localToday } from '../reports/report-calendar.js';
 import { related, repeatSelection, repeatWindow } from './repeat-orders.js';
 import { ForbiddenException } from '@nestjs/common';
 import { printRule } from '@hotelqr/contracts';
@@ -332,32 +333,51 @@ export class AssistedOrderController {
   ) {
     const outlet = await this.db.outlet.findFirst({
       where: { ...assistedOutletScope(actor), id, status: 'active' },
-      select: { propertyId: true },
+      select: { propertyId: true, property: { select: { timeZone: true } } },
     });
     if (!outlet) throw new NotFoundException('Outlet unavailable');
-    const totals = await this.db.orderItem.groupBy({
-      by: ['outletMenuItemId'],
-      where: {
-        status: { notIn: ['cancelled', 'voided', 'refunded'] },
-        order: {
-          propertyId: outlet.propertyId,
-          outletId: id,
-          isSynthetic: false,
-          status: {
-            notIn: ['cart_pending', 'cancelled', 'voided', 'expired', 'refunded', 'rejected'],
-          },
-          paymentMethod: { not: 'owner_internal' },
-          ...creditedOrders(actor.id),
+    const zone = outlet.property.timeZone;
+    const day = localToday(zone);
+    const { start, end } = dateWindow(day, day, zone);
+    const where = {
+      status: { notIn: ['cancelled', 'voided', 'refunded'] },
+      order: {
+        propertyId: outlet.propertyId,
+        outletId: id,
+        isSynthetic: false,
+        status: {
+          notIn: ['cart_pending', 'cancelled', 'voided', 'expired', 'refunded', 'rejected'],
         },
+        paymentMethod: { not: 'owner_internal' },
+        ...creditedOrders(actor.id),
       },
-      _sum: { quantity: true, linePriceMinor: true },
-    });
+    };
+    const [totals, daily] = await Promise.all([
+      this.db.orderItem.groupBy({
+        by: ['outletMenuItemId'],
+        where,
+        _sum: { quantity: true, linePriceMinor: true },
+      }),
+      sales === '1'
+        ? this.db.orderItem.groupBy({
+            by: ['outletMenuItemId'],
+            where: { ...where, order: { ...where.order, placedAt: { gte: start, lt: end } } },
+            _sum: { quantity: true },
+          })
+        : [],
+    ]);
+    const today = new Map(daily.map((t) => [t.outletMenuItemId, t._sum.quantity ?? 0]));
 
     const { rule } = await routing(this.db, outlet.propertyId, id);
     const result = new Map(
       totals.map((t) => [
         t.outletMenuItemId,
-        { id: t.outletMenuItemId, units: t._sum.quantity ?? 0, amount: t._sum.linePriceMinor ?? 0 },
+        {
+          id: t.outletMenuItemId,
+          today: today.get(t.outletMenuItemId) ?? 0,
+          units: t._sum.quantity ?? 0,
+          amount: t._sum.linePriceMinor ?? 0,
+        },
       ]),
     );
     // Return only products available at the selling outlet. Split tickets
@@ -376,9 +396,10 @@ export class AssistedOrderController {
       const destinations = [...new Set([rule.food, rule.drinks].filter((x) => x !== id))];
       const rows = destinations.length
         ? await this.db.$queryRaw<
-            { site: string; product: string; units: number; amount: number }[]
+            { site: string; product: string; today: number; units: number; amount: number }[]
           >`
-        select coalesce(t.destination,o."outletId") site,x."menuItemId" product,sum(i.quantity)::float8 units,sum(i."linePriceMinor")::float8 amount
+        select coalesce(t.destination,o."outletId") site,x."menuItemId" product,sum(i.quantity)::float8 units,sum(i."linePriceMinor")::float8 amount,
+          coalesce(sum(i.quantity) filter(where o."placedAt">=${start} and o."placedAt"<${end}),0)::float8 today
         from active_orders o join order_items i on i."orderId"=o.id
         join outlet_menu_items x on x.id=i."outletMenuItemId"
         left join prep_tickets t on t.order_id=o.id and t.lines @> jsonb_build_array(jsonb_build_object('id',i.id))
@@ -394,7 +415,13 @@ export class AssistedOrderController {
         if (site === id) continue;
         const match = ranked.get(site + '/' + item.menuItemId);
         result.delete(item.id);
-        if (match) result.set(item.id, { id: item.id, units: match.units, amount: match.amount });
+        if (match)
+          result.set(item.id, {
+            id: item.id,
+            today: match.today,
+            units: match.units,
+            amount: match.amount,
+          });
       }
     }
     const ordered = [...result.values()]

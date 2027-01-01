@@ -46,26 +46,25 @@ export async function localTicket(
         price: l.unitPriceMinor,
       })),
       currency: CurrencyCodeSchema.parse(row.currency),
-      totals: kitchen ? undefined : { ...quote, gratuity: null },
-      lines: kitchen
-        ? ['Check against the synced ticket before preparing again.']
-        : [
-            ...(record
-              ? [
-                  new Date(record.at).toLocaleString('en-GB', { timeZone: template.zone }),
-                  ...(record.tendered != null
-                    ? [
-                        'Tendered ' + amount(record.tendered),
-                        'Change ' + amount(record.tendered - record.amount),
-                      ]
-                    : [
-                        (record.method === 'manual_pos' ? 'POS' : 'Transfer') +
-                          ' pending verification. Not proof of payment.',
-                      ]),
-                ]
-              : []),
-            'Provisional • request final receipt after sync',
-          ],
+      totals: { ...quote, gratuity: null },
+      lines: [
+        ...(kitchen ? ['Check against the synced ticket before preparing again.'] : []),
+        ...(record
+          ? [
+              new Date(record.at).toLocaleString('en-GB', { timeZone: template.zone }),
+              ...(record.tendered != null
+                ? [
+                    'Tendered ' + amount(record.tendered),
+                    'Change ' + amount(record.tendered - record.amount),
+                  ]
+                : [
+                    (record.method === 'manual_pos' ? 'POS' : 'Transfer') +
+                      ' pending verification. Not proof of payment.',
+                  ]),
+            ]
+          : []),
+        'Provisional • request final receipt after sync',
+      ],
     },
   );
   return data.slice().buffer as ArrayBuffer;

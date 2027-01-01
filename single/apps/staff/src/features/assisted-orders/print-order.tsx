@@ -17,7 +17,7 @@ export function useEquipment(outletId: string) {
 import { inApp, printPDF } from '../../lib/mobile.js';
 import { Printer } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { submitDocument, orderDocument, printPosOrder } from './order-document.js';
+import { submitDocument, orderDocument, printPosOrder, printableOrder } from './order-document.js';
 
 // Run only after financial confirmation, never on refresh, remount or an unconfirmed attempt.
 export async function automaticReceipt(outletId: string, reference: string, eventId: string) {
@@ -34,7 +34,7 @@ export async function automaticReceipt(outletId: string, reference: string, even
 
     const operator = currentUser()?.id;
     if (!operator) throw Error();
-    const { blob, name, copies, zone } = await orderDocument(outletId, reference, 'print=1');
+    const { blob, name, copies, zone, rules } = await printableOrder(outletId, reference, '');
     if (!name?.startsWith('receipt-')) throw Error();
     return (
       ' ' +
@@ -49,6 +49,8 @@ export async function automaticReceipt(outletId: string, reference: string, even
         false,
         zone,
         copies,
+        undefined,
+        rules,
       ))
     );
   } catch {

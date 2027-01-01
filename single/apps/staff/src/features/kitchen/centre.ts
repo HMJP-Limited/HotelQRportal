@@ -1,5 +1,5 @@
 import { pos, receiptPrinter } from '../../desktop/bridge.js';
-import { route } from '../../desktop/print-rules.js';
+import { route, loadRules } from '../../desktop/print-rules.js';
 import { api } from '../../lib/api.js';
 import { currentUser } from '../../lib/auth.js';
 import { browserDocument } from '../assisted-orders/order-document.js';
@@ -20,10 +20,12 @@ export const save = (site: string, input: object) =>
   });
 export async function preflight(site: string) {
   if (!pos) throw Error('Open Desktop');
-  const rules = await route(site, 'preflight', { kind: 'kot' });
+  const [rows, devices] = await Promise.all([loadRules(site), pos.printers()]);
+  const rules = await route(site, 'preflight', { kind: 'kot', rules: rows }, devices);
   if (rules.original?.copies === 0) throw Error('Printing disabled');
   const name = rules.original?.printer || receiptPrinter();
-  if (!(await pos.printers()).includes(name)) throw Error('Printer unavailable');
+  if (!devices.includes(name)) throw Error('Printer unavailable');
+  return rows;
 }
 export async function output(
   site: string,

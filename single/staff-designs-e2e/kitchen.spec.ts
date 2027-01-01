@@ -602,7 +602,11 @@ test('kitchen terminal bottom menu keeps the current outlet across stages', asyn
   const { state } = await setup(page, 'kitchen');
   const now = Date.now();
   await page.route('**/outlet/*/kds-printing', (r) => r.fulfill({ json: { enabled: true, now } }));
-  await page.route('**/mobile/printing/*/rules', (r) => r.fulfill({ json: [] }));
+  let routingRequests = 0;
+  await page.route('**/mobile/printing/*/rules', (r) => {
+    routingRequests++;
+    return r.fulfill({ json: [] });
+  });
   let executiveDecision = 'NOT YET APPROVED';
   await page.route('**/outlet/*/kds-executive', (r) =>
     r.fulfill({
@@ -705,6 +709,7 @@ test('kitchen terminal bottom menu keeps the current outlet across stages', asyn
   await refresh.click();
   await expect(page.locator('.kds-list')).toContainText('K-104');
   expect(prints).toHaveLength(0);
+  const beforePrint = routingRequests;
   Object.assign(state.tickets.at(-1)!, {
     status: 'accepted',
     acceptedAt: new Date(now + 2000).toISOString(),
@@ -714,6 +719,7 @@ test('kitchen terminal bottom menu keeps the current outlet across stages', asyn
   await refresh.click();
   await expect(page.getByText('#K-104 submitted to Windows.')).toBeVisible();
   expect(prints).toHaveLength(1);
+  expect(routingRequests - beforePrint).toBe(1);
   expect(prints[0]).toContain('/print/K-104?document=kot&autoKitchen=1');
   await fits(page);
   if (process.env.KITCHEN_SCREENSHOTS)

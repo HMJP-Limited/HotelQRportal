@@ -32,11 +32,16 @@ test('counter recalculates a single delivery fee when switching destinations', a
       },
     }),
   );
+  await page.route(prefix + 'outlets/' + outletId + '/favourites**', (route) =>
+    route.fulfill({ json: [{ id: 'dish', today: 3, units: 12, amount: 1500000 }] }),
+  );
   await page.goto('/assisted-orders');
   await page.getByRole('button', { name: 'Counter view' }).click();
   const destination = page.locator('.pos-destination select');
   await destination.selectOption('room/r');
   const item = page.locator('.pos-product').filter({ hasText: 'Jollof rice' });
+  const stats = item.locator('.pos-sales');
+  await expect(stats).toContainText(/3 sold today;\s*12 sold in total\.\s*₦15,000/);
   await item.click();
   await item.click();
   const summary = page.locator('.pos-summary');

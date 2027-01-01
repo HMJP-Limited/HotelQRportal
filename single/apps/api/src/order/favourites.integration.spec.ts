@@ -10,7 +10,9 @@ it('ranks by units credited to this operator and outlet, excluding invalid sales
     await db.$transaction(async (tx) => {
       const propertyId = randomUUID(),
         outletId = randomUUID();
-      await tx.property.create({ data: { id: propertyId, name: 'Favourites QA' } });
+      await tx.property.create({
+        data: { id: propertyId, name: 'Favourites QA', timeZone: 'Africa/Lagos' },
+      });
       await tx.outlet.create({
         data: { propertyId, id: outletId, nameI18n: { en: 'Bar' }, type: 'restaurant' },
       });
@@ -82,7 +84,11 @@ it('ranks by units credited to this operator and outlet, excluding invalid sales
       }
       const b = { ...actor, id: randomUUID() };
       await sale(second, 2);
-      await sale(first, 1);
+      const prior = await sale(first, 1);
+      await tx.order.update({
+        where: { id: prior.id },
+        data: { placedAt: new Date(Date.now() - 86400000) },
+      });
       await sale(first, 3);
       await sale(other, 40, b.id);
       await sale(other, 60, actor.id, 'cancelled');
@@ -112,15 +118,20 @@ it('ranks by units credited to this operator and outlet, excluding invalid sales
         data: { outletId: target, menuItemId, priceMinor: 1000 },
       });
       await sale(drink.id, 7, b.id, 'placed', false, target);
+      const previousDrink = await sale(drink.id, 2, b.id, 'placed', false, target);
+      await tx.order.update({
+        where: { id: previousDrink.id },
+        data: { placedAt: new Date(Date.now() - 86400000) },
+      });
       const settings = {
         enabled: true,
         rules: [{ source: outletId, food: outletId, drinks: target, autoPrint: false }],
       };
       await tx.$executeRaw`insert into pos_options(property_id,area,settings,revision) values(${propertyId},'routing',${JSON.stringify(settings)}::jsonb,1)`;
       expect(await ctrl.favourites(actor, outletId, '1')).toEqual([
-        { id: other, units: 7, amount: 7000 },
-        { id: first, units: 4, amount: 4000 },
-        { id: second, units: 2, amount: 2000 },
+        { id: other, today: 7, units: 9, amount: 9000 },
+        { id: first, today: 3, units: 4, amount: 4000 },
+        { id: second, today: 2, units: 2, amount: 2000 },
       ]);
       throw rollback;
     });
