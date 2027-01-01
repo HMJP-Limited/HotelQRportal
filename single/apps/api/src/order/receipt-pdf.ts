@@ -584,8 +584,10 @@ async function renderReceipt(
     }
     y -= thermal ? (compact ? 9 : 13) : smallSheet ? 14 : 20;
   };
-  if (!ticket || style?.logo || style?.contact) hotelIdentity();
-  const alignment = ticket || internal ? 'left' : 'center';
+  const kitchen = kind === 'kot';
+  const plainHeader = kind === 'bot' || internal;
+  if (kind !== 'bot' || style?.logo || style?.contact) hotelIdentity();
+  const alignment = plainHeader ? 'left' : 'center';
   if (context.synthetic)
     aligned('SAMPLE · NOT VALID FOR PAYMENT', alignment, true, thermal ? 7 : 10);
   if (internal) aligned('INTERNAL · FINANCE ONLY', 'left', true, 10);
@@ -595,7 +597,7 @@ async function renderReceipt(
   const ref =
     kind === 'vat' ? (receipt.firs?.invoiceNumber ?? receipt.order.number) : receipt.order.number;
   const title = ownerMeal && kind === 'check' ? 'EXECUTIVE ORDER' : documentType.toUpperCase();
-  if (ticket || internal) {
+  if (plainHeader) {
     aligned(title, 'left', true, thermal ? 10 : 15);
     aligned(ref, 'left', true, thermal ? 10 : 12);
     if (daily) aligned(daily, 'left', true, thermal ? 10 : 12);
@@ -614,16 +616,21 @@ async function renderReceipt(
     y -= 5;
   } else {
     const headingSize = smallSheet ? 14 : 17;
-    const titleSize = thermal
+    const preferredSize = thermal
       ? compact
         ? 10
         : narrow
           ? 11
           : 12
       : headingSize + (design === 'heritage' ? 2 : design === 'minimal' ? -2 : 0);
+    const titleSize = kitchen
+      ? Math.min(preferredSize, (content - 1) / measured(title, bold, 1))
+      : preferredSize;
+    const units = kitchen ? receipt.order.items.reduce((n, item) => n + item.quantity, 0) : 0;
+    const badge = kitchen ? units + (units === 1 ? ' unit' : ' units') : settlement.status;
     const refSize = thermal ? (narrow ? 7.5 : 8) : smallSheet ? 9 : 11;
     const badgeSize = thermal ? 7.5 : smallSheet ? 8 : 10;
-    const badgeWidth = measured(settlement.status, bold, badgeSize) + (thermal ? 12 : 18);
+    const badgeWidth = measured(badge, bold, badgeSize) + (thermal ? 12 : 18);
     // Measure one column so the order and Record ID share a left edge even on narrow rolls.
     const references = [ref];
     if (daily && ref !== receipt.order.number) references.push(receipt.order.number);
@@ -669,7 +676,7 @@ async function renderReceipt(
         ? left + refWidth + gap
         : width - margin - badgeWidth;
     ensure(badgeSize + 12);
-    const solid = settlement.status === 'Paid' && design !== 'minimal';
+    const solid = badge === 'Paid' && design !== 'minimal';
     page!.drawRectangle({
       x: badgeX + 0.4,
       y: y - 4,
@@ -680,8 +687,8 @@ async function renderReceipt(
       color: solid ? ink : rgb(1, 1, 1),
     });
     draw(
-      settlement.status,
-      badgeX + (badgeWidth - measured(settlement.status, bold, badgeSize)) / 2,
+      badge,
+      badgeX + (badgeWidth - measured(badge, bold, badgeSize)) / 2,
       y,
       bold,
       badgeSize,
@@ -721,6 +728,8 @@ async function renderReceipt(
   type Detail = [string, string | null | undefined];
   const details: Detail[] = [
     ['Outlet', location],
+    ['Destination', kitchen && destination === 'Pickup' ? destination : null],
+    ['Ticket', kitchen ? context.local?.badge : null],
     ['Order time', stamp(context.placedAt, zone) ?? 'Unavailable'],
     ['Supply date', kind === 'vat' ? stamp(context.supplyDate ?? context.placedAt, zone) : null],
     [
@@ -816,7 +825,8 @@ async function renderReceipt(
   const money = (v: string | bigint, c: string = currency) => receiptMoney(String(v), c);
   for (const notice of context.local?.notices ?? []) text(notice, true);
   if (receipt.order.items.length && kind !== 'refund') {
-    if (thermal) divider();
+    if (kitchen) section('Preparation');
+    else if (thermal) divider();
     else section('Items');
     for (const item of receipt.order.items) {
       const detail = context.items?.find((d) => d.id === item.id);
@@ -1064,18 +1074,37 @@ async function renderReceipt(
     }
     y += gap;
   }
-  if (kind === 'kot') {
-    ensure(150);
-    y -= 6;
-    for (const [i, line] of [
-      'KITCHEN COPY - NOT A RECEIPT',
-      'I certify that I checked the prepared items, quantities, changes and allergy instructions against this order before handover.',
-      'Kitchen staff: ______________',
-      'Signature: __________________',
-      'Date / time: ________________',
-    ].entries()) {
-      if (i > 1) y -= 9;
-      aligned(line, 'left', i === 0, thermal ? 8 : 10);
+  if (kitchen) {
+    const certification =
+      'I certify that I checked the prepared items, quantities, changes and allergy instructions against this order before handover.';
+    const copySize = thermal ? 8 : 10;
+    const spacing = Math.max(smallSheet ? 9.5 : lineHeight, copySize * 1.3);
+    const fields = ['Kitchen staff:', 'Signature:', 'Date / time:'];
+    // Reserve the full certification and writing space together, including wrapped lines.
+    const heading = 'KITCHEN COPY - NOT A RECEIPT';
+    ensure(
+      42 +
+        spacing *
+          (wrap(heading, content, bold, copySize).length +
+            wrap(certification, content, regular, copySize).length) +
+        fields.length * (spacing + 10),
+    );
+    if (ownerMeal) y -= 9;
+    divider();
+    aligned(heading, 'center', true, copySize);
+    y -= 4;
+    aligned(certification, 'left', false, copySize);
+    const start = margin + Math.max(...fields.map((label) => measured(label, bold, copySize))) + 6;
+    for (const label of fields) {
+      y -= 10;
+      draw(label, margin, y, bold, copySize);
+      page!.drawLine({
+        start: { x: start, y: y - 1 },
+        end: { x: margin + content, y: y - 1 },
+        thickness: 0.55,
+        color: ink,
+      });
+      y -= spacing;
     }
   }
   const closing = style?.footer ?? (!ticket && !internal ? 'Thank you for choosing us.' : '');

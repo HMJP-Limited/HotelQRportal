@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PDFDocument, PDFPage } from 'pdf-lib';
 import sharp from 'sharp';
 import {
+  standardStyle,
   RECEIPT_DESIGNS,
   RECEIPT_PAPERS,
   type PlaceOrderResponse,
@@ -732,6 +733,57 @@ it.each(['check', 'sales', 'kot', 'bot', 'digital', 'vat'] as const)(
       if (kind === 'kot') expect(text).toContain('Signature:');
     } finally {
       words.mockRestore();
+    }
+  },
+);
+
+it.each(Object.keys(RECEIPT_PAPERS) as ReceiptPaper[])(
+  'uses the branded order header and separates kitchen certification from executive signatures on %s',
+  async (paper) => {
+    const logo = await sharp({
+      create: { width: 120, height: 36, channels: 3, background: 'black' },
+    })
+      .png()
+      .toBuffer();
+    const labels = vi.spyOn(PDFPage.prototype, 'drawText');
+    const images = vi.spyOn(PDFPage.prototype, 'drawImage');
+    const rectangles = vi.spyOn(PDFPage.prototype, 'drawRectangle');
+    try {
+      await buildReceiptPdf(sample, 'Hotel', {
+        ...context,
+        kind: 'kot',
+        paper,
+        style: standardStyle('kot'),
+        hotel: { logo },
+        paymentMethod: 'owner_internal',
+        executiveName: 'Kitchen test',
+        staffName: 'Test operator',
+      });
+      const printed = labels.mock.calls.map(([t]) => t).join(' ');
+      expect(images).toHaveBeenCalled();
+      expect(printed).toContain('KITCHEN ORDER TICKET (KOT)');
+      expect(printed).toContain('3 units');
+      expect(printed).toContain('PREPARATION');
+      expect(printed).toContain('Sauce on the side');
+      expect(printed).not.toMatch(/Subtotal|VAT|NGN/);
+      const box = rectangles.mock.calls.at(-1)![0]!;
+      const headingIndex = labels.mock.calls.findIndex(([t]) => t.startsWith('KITCHEN COPY'));
+      const page = labels.mock.contexts[headingIndex];
+      expect(page).toBeDefined();
+      expect(page).toBe(
+        labels.mock.contexts[labels.mock.calls.findIndex(([t]) => t === 'Date / time:')],
+      );
+      if (page === rectangles.mock.contexts.at(-1)) {
+        const heading = labels.mock.calls[headingIndex]![1]!;
+        expect(box.y! - heading.y!).toBeGreaterThan(12);
+      } else {
+        expect(paper).toBe('a5');
+      }
+      expect(printed).toContain('Kitchen staff: Signature: Date / time:');
+    } finally {
+      labels.mockRestore();
+      images.mockRestore();
+      rectangles.mockRestore();
     }
   },
 );

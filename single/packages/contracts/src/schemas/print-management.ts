@@ -42,7 +42,7 @@ export const PrintStyleSchema = z
 export type PrintStyle = z.infer<typeof PrintStyleSchema>;
 export const standardStyle = (kind: PrintKind): PrintStyle => ({
   paper: fixedSheet(kind) ? 'a4' : null,
-  logo: !['kot', 'bot'].includes(kind),
+  logo: kind !== 'bot',
   contact: ![
     'kot',
     'bot',
