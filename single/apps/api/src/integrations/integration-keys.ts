@@ -40,6 +40,20 @@ export function deploymentGatewayReady(config: ConfigService, provider: string) 
   return Boolean(secretKey && (provider === 'paystack' || webhookSecret));
 }
 
+export function integrationCrypto(config: ConfigService) {
+  // A separate deployment key keeps provider credentials independent of report key rotation.
+  const keyFile = process.env.HOTELQR_INTEGRATION_KEY_FILE;
+  if (keyFile) {
+    const key = readFileSync(keyFile, 'utf8').trim();
+    if (!/^[A-Za-z0-9+/]{43}=$/.test(key)) throw new Error('Invalid integration encryption key');
+    return new ReportCrypto(
+      new ConfigService({ privacy: { encryptionKey: key }, nodeEnv: 'production' }),
+    );
+  } else {
+    return new ReportCrypto(config);
+  }
+}
+
 @Injectable()
 export class IntegrationKeys {
   private readonly crypto: ReportCrypto;
@@ -47,17 +61,7 @@ export class IntegrationKeys {
     private readonly db: PrismaClient,
     private readonly config: ConfigService,
   ) {
-    // A separate deployment key keeps provider credentials independent of report key rotation.
-    const keyFile = process.env.HOTELQR_INTEGRATION_KEY_FILE;
-    if (keyFile) {
-      const key = readFileSync(keyFile, 'utf8').trim();
-      if (!/^[A-Za-z0-9+/]{43}=$/.test(key)) throw new Error('Invalid integration encryption key');
-      this.crypto = new ReportCrypto(
-        new ConfigService({ privacy: { encryptionKey: key }, nodeEnv: 'production' }),
-      );
-    } else {
-      this.crypto = new ReportCrypto(config);
-    }
+    this.crypto = integrationCrypto(config);
   }
   private read(propertyId: string, service: string, ciphertext: string): Values {
     return JSON.parse(this.crypto.decrypt(ciphertext, aad(propertyId, service)));

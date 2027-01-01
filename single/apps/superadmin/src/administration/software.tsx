@@ -1,3 +1,4 @@
+import { CloudflareSettings } from './cloudflare-settings.js';
 import { HotelSkuDownload } from './hotel-sku-download.js';
 import { HotelView } from './hotel-view.js';
 import { RepairDownload, TerminalLog } from './pos-diagnostics.js';
@@ -140,8 +141,6 @@ const tabs = [
   'software/policy',
   'software/history',
   'software/signing',
-  'software/backups',
-  'software/resources',
 ] as const;
 const updateFailure: Record<string, string> = {
   network: 'Windows could not reach the download service. Check the connection and firewall.',
@@ -310,12 +309,34 @@ export function Software(props: Parameters<typeof SoftwarePanel>[0]) {
         <ReleaseRetention key={props.propertyId} propertyId={props.propertyId} />
       </StudioPage>
     );
-  if (props.page === 'software/resources')
-    return <Resources key={props.propertyId} propertyId={props.propertyId} />;
-  if (props.page === 'software/backups')
+  if (props.page === 'infrastructure/cloudflare')
     return (
       <StudioPage
-        eyebrow="Software & Devices"
+        eyebrow="Infrastructure"
+        title="Cloudflare"
+        description="Manage cache access for the LadyLynx POS download site."
+        className="sw-page"
+      >
+        <CloudflareSettings propertyId={props.propertyId} />
+      </StudioPage>
+    );
+  if (props.page === 'infrastructure/ftp')
+    return (
+      <StudioPage
+        eyebrow="Infrastructure"
+        title="FTP & SFTP"
+        description="Configure secure file transfers for Windows signing backups."
+        className="sw-page"
+      >
+        <BackupSettings propertyId={props.propertyId} transfersOnly />
+      </StudioPage>
+    );
+  if (props.page === 'infrastructure/resources')
+    return <Resources key={props.propertyId} propertyId={props.propertyId} />;
+  if (props.page === 'infrastructure/backups')
+    return (
+      <StudioPage
+        eyebrow="Infrastructure"
         title="Backup Settings"
         description="Manage database recovery and Windows signing backups on independent schedules."
         className="sw-page"

@@ -26,18 +26,18 @@ describe('POS Terminals navigation', () => {
     },
   );
 });
-it('makes signing backup settings discoverable once from Software & Devices', () => {
+it('makes signing backup settings discoverable once from Infrastructure', () => {
   const found = navigationGroups
     .flatMap((g) => g.items)
-    .filter((item) => item.section === 'software/backups');
+    .filter((item) => item.section === 'infrastructure/backups');
   expect(found).toHaveLength(1);
   expect(matchesNavigation(found[0]!, 'storage box')).toBe(true);
 });
 
-it('links server resources to Software & Devices and disk cleanup searches', () => {
+it('links server resources to Infrastructure and disk cleanup searches', () => {
   const found = navigationGroups
     .flatMap((g) => g.items)
-    .filter((i) => i.section === 'software/resources');
+    .filter((i) => i.section === 'infrastructure/resources');
   expect(found).toHaveLength(1);
   expect(matchesNavigation(found[0]!, 'disk cleanup')).toBe(true);
 });
@@ -75,4 +75,15 @@ it('groups the four AI pages and finds them using workflow terms', () => {
       .filter((item) => matchesNavigation(item, 'provider health'))
       .map((item) => item.section),
   ).toEqual(['ai/activity']);
+});
+
+it('groups Cloudflare and remote storage with infrastructure', () => {
+  const group = navigationGroups.find((g) => g.id === 'infrastructure')!;
+  expect(group.items.map((i) => i.section)).toEqual([
+    'infrastructure/cloudflare',
+    'infrastructure/ftp',
+    'infrastructure/backups',
+    'infrastructure/resources',
+  ]);
+  expect(matchesNavigation(group.items[0]!, 'cache purge')).toBe(true);
 });

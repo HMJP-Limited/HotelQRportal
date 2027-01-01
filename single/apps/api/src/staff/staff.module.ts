@@ -1,3 +1,4 @@
+import { CloudflareController } from './cloudflare.controller.js';
 import { ChannelController } from '../foundation/channel.controller.js';
 import { DirectController } from '../foundation/direct.controller.js';
 import { NightScheduler } from '../foundation/night-scheduler.js';
@@ -35,6 +36,7 @@ import { ConfigService } from '@nestjs/config';
     ChannelController,
     DeskController,
     BackupSettingsController,
+    CloudflareController,
     ResourcesController,
     UpdateAdmin,
     UpdateClient,

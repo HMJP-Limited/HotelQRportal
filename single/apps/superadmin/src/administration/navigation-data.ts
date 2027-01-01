@@ -1,3 +1,4 @@
+import { Cloud, FolderSync } from 'lucide-react';
 import {
   Archive as RetirementArchive,
   ArchiveRestore as RetirementArchiveRestore,
@@ -65,8 +66,10 @@ export const adminPages = {
   'executive/accounts': 'Beneficiaries',
   'executive/policy': 'Release limits',
   'software/signing': 'Certificates & Signing',
-  'software/backups': 'Backup Settings',
-  'software/resources': 'Server Resources',
+  'infrastructure/cloudflare': 'Cloudflare',
+  'infrastructure/ftp': 'FTP & SFTP',
+  'infrastructure/backups': 'Backup Settings',
+  'infrastructure/resources': 'Server Resources',
   'software/history': 'Update History',
   'software/policy': 'Update Policies',
   'software/releases': 'Release Management',
@@ -455,8 +458,10 @@ const icons: Record<keyof typeof adminPages, LucideIcon> = {
   'software/policy': CalendarClock,
   'software/history': History,
   'software/signing': Certificate,
-  'software/backups': Archive,
-  'software/resources': Activity,
+  'infrastructure/cloudflare': Cloud,
+  'infrastructure/ftp': FolderSync,
+  'infrastructure/backups': Archive,
+  'infrastructure/resources': Activity,
   'access/terminals': MonitorCog,
   'access/staff-mcp': Workflow,
   'inventory/outlets': Boxes,
@@ -530,8 +535,11 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
   'access/job-titles': 'staff employment job title position profile invitation',
   'software/retention':
     'windows automatic installer cleanup archive grace rollback protection storage',
-  'software/resources': 'disk usage memory cpu ram storage monitoring alerts cleanup schedule',
-  'software/backups':
+  'infrastructure/cloudflare': 'cdn cloudflare cache purge zone api token installer',
+  'infrastructure/ftp': 'remote file transfer FTPS SFTP TLS signing storage',
+  'infrastructure/resources':
+    'disk usage memory cpu ram storage monitoring alerts cleanup schedule',
+  'infrastructure/backups':
     'database recovery retention postgres storage box object s3 backup signing keys google drive onedrive dropbox ftp schedule',
   'access/groups': 'roles permissions access groups matrix comparison responsibilities',
   'access/cards': 'badge PIN staff employee ID card issuance',
@@ -544,6 +552,7 @@ export const navigationGroups = [
   { id: 'ai', label: 'AI & Staff Support', icon: BrainCircuit },
   { id: 'promotions', label: 'Promotion & Discount', icon: CreditCard },
   { id: 'software', label: 'Software & Devices', icon: MonitorCog },
+  { id: 'infrastructure', label: 'Infrastructure', icon: ServerCog },
   { id: 'reports', label: 'Reports', icon: FileText },
   { id: 'notifications', label: 'Notification Settings', icon: Bell },
   { id: 'printing', label: 'Print & Document Management', icon: Printer },

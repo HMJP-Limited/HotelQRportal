@@ -1,0 +1,112 @@
+.cf-settings,
+.cf-settings .sw-box,
+.cf-settings label,
+.cf-site div {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  align-content: start;
+}
+.cf-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+}
+.cf-settings .sw-box {
+  padding: clamp(16px, 2vw, 24px);
+  margin: 0;
+}
+.cf-settings h2,
+.cf-actions,
+.cf-site,
+.cf-settings a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 0;
+}
+.cf-settings h2 {
+  font-size: 18px;
+}
+.cf-settings label,
+.cf-site div {
+  gap: 6px;
+}
+.cf-site {
+  background: #14334a;
+  color: white;
+  border-radius: 12px;
+  padding: 18px 22px;
+  gap: 16px;
+}
+.cf-site span {
+  margin-left: auto;
+  background: #ffffff20;
+  border-radius: 18px;
+  padding: 6px 12px;
+  font-weight: 600;
+}
+.cf-site .cf-active {
+  color: #b9f7de;
+  background: #176155;
+}
+.cf-settings p,
+.cf-settings ol {
+  margin: 0;
+  line-height: 1.6;
+}
+.cf-settings ol {
+  padding-left: 22px;
+}
+.cf-settings li {
+  padding: 0 0 12px 5px;
+}
+.cf-settings .cf-primary {
+  background: #176352;
+  color: white;
+}
+.cf-settings [role] {
+  border-inline-start: 4px solid #178260;
+  padding: 10px 14px;
+  background: #eefaf6;
+  color: #14483c;
+}
+.cf-settings [role='alert'] {
+  background: #fff4ef;
+  border-color: #ae4018;
+  color: #832a09;
+}
+.cf-settings summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.cf-settings,
+.cf-urls code {
+  overflow-wrap: anywhere;
+}
+.cf-urls {
+  max-height: 240px;
+  overflow: auto;
+}
+.cf-urls code {
+  display: block;
+  padding: 9px 0;
+  border-bottom: 1px solid #d9e4ec;
+  white-space: normal;
+}
+.cf-settings input {
+  width: 100%;
+  min-width: 0;
+}
+@media (max-width: 900px) {
+  .cf-grid {
+    grid-template-columns: 1fr;
+  }
+  .cf-site span {
+    margin-left: 0;
+  }
+}
+.sw-page .cf-settings .cf-site small {
+  color: #dceaf5;
+}

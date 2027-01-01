@@ -291,7 +291,7 @@ export function Resources({ propertyId }: { propertyId: string }) {
   ];
   return (
     <StudioPage
-      eyebrow="Software & Devices"
+      eyebrow="Infrastructure"
       title="Server Resources"
       description="Monitor this server and manage automatic disk cleanup. Times are shown in Africa/Lagos."
       className="sw-page"

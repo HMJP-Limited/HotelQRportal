@@ -753,7 +753,13 @@ function DatabasePanel({
   );
 }
 
-export function BackupSettings({ propertyId }: { propertyId: string }) {
+export function BackupSettings({
+  propertyId,
+  transfersOnly = false,
+}: {
+  propertyId: string;
+  transfersOnly?: boolean;
+}) {
   const path = '/api/v1/superadmin/backup-settings/' + propertyId;
   const cache = useQueryClient();
   const q = useQuery({
@@ -763,7 +769,7 @@ export function BackupSettings({ propertyId }: { propertyId: string }) {
     refetchInterval: (query) =>
       query.state.data?.busy || query.state.data?.database?.job ? 2000 : 30000,
   });
-  const [sel, select] = useState(''),
+  const [sel, select] = useState(transfersOnly ? 'sftp' : ''),
     [pending, setPending] = useState(false),
     [error, tell] = useState('');
   const lock = useRef(false);
@@ -806,6 +812,66 @@ export function BackupSettings({ propertyId }: { propertyId: string }) {
       setPending(false);
     }
   };
+  const providers = (
+    <section className="sw-box">
+      <h3>Storage providers</h3>
+      <div className="bk-providers">
+        <div className="bk-list">
+          {Object.entries(names)
+            .filter(([v]) => !transfersOnly || v === 'ftp' || v === 'sftp')
+            .map(([v, label]) => (
+              <button
+                key={v}
+                disabled={pending}
+                aria-current={name === v ? 'true' : undefined}
+                onClick={() => {
+                  if (
+                    v !== name &&
+                    window.dispatchEvent(
+                      new Event('hotelqr:before-admin-navigation', { cancelable: true }),
+                    )
+                  ) {
+                    select(v);
+                    tell('');
+                  }
+                }}
+              >
+                {v === 'local' ? <HardDrive size={17} /> : <Cloud size={17} />}
+                <span>
+                  {label}
+                  {data.active === v
+                    ? ' · Active'
+                    : data.providers[v]?.tested
+                      ? ' · Verified'
+                      : data.providers[v]
+                        ? ' · Saved'
+                        : ''}
+                </span>
+              </button>
+            ))}
+        </div>
+        <Connection
+          key={name + JSON.stringify(data.providers[name]?.config)}
+          name={name}
+          entry={data.providers[name]}
+          active={data.active === name}
+          submit={submit}
+          blocked={blocked}
+        />
+      </div>
+    </section>
+  );
+  if (transfersOnly)
+    return (
+      <div className="bk">
+        {(error || q.isError) && <p role="alert">{error || 'Refresh to reconnect.'}</p>}
+        <p>
+          Current destination · {names[data.active]}. Test the connection before activating a new
+          destination. Manage schedules in Backup Settings.
+        </p>
+        {providers}
+      </div>
+    );
   return (
     <div className="bk">
       {(error || q.isError) && (
@@ -943,51 +1009,7 @@ export function BackupSettings({ propertyId }: { propertyId: string }) {
       </div>
 
       <div className="bk-layout">
-        <section className="sw-box">
-          <h3>Storage providers</h3>
-          <div className="bk-providers">
-            <div className="bk-list">
-              {Object.entries(names).map(([v, label]) => (
-                <button
-                  key={v}
-                  disabled={pending}
-                  aria-current={name === v ? 'true' : undefined}
-                  onClick={() => {
-                    if (
-                      v !== name &&
-                      window.dispatchEvent(
-                        new Event('hotelqr:before-admin-navigation', { cancelable: true }),
-                      )
-                    ) {
-                      select(v);
-                      tell('');
-                    }
-                  }}
-                >
-                  {v === 'local' ? <HardDrive size={17} /> : <Cloud size={17} />}
-                  <span>
-                    {label}
-                    {data.active === v
-                      ? ' · Active'
-                      : data.providers[v]?.tested
-                        ? ' · Verified'
-                        : data.providers[v]
-                          ? ' · Saved'
-                          : ''}
-                  </span>
-                </button>
-              ))}
-            </div>
-            <Connection
-              key={name + JSON.stringify(data.providers[name]?.config)}
-              name={name}
-              entry={data.providers[name]}
-              active={data.active === name}
-              submit={submit}
-              blocked={blocked}
-            />
-          </div>
-        </section>
+        {providers}
         <Schedule
           key={JSON.stringify(data.schedule)}
           value={data.schedule}

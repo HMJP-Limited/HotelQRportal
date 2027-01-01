@@ -965,11 +965,11 @@ function HotelCommandCenter({
             </button>
           </div>
         )}
-        {overview.data && propertyId && section !== 'software/resources' && (
+        {overview.data && propertyId && section !== 'infrastructure/resources' && (
           <ResourceAlert
             key={propertyId}
             propertyId={propertyId}
-            open={() => navigate('software/resources')}
+            open={() => navigate('infrastructure/resources')}
           />
         )}
         {overview.isLoading ? <LoadingSkeleton label="Loading the hotel command view…" /> : null}
@@ -1096,14 +1096,15 @@ function HotelCommandCenter({
                 navigate={navigate}
               />
             ) : null}
-            {section.startsWith('software/') && propertyId && (
-              <Software
-                key={propertyId + section}
-                propertyId={propertyId}
-                page={section}
-                navigate={navigate}
-              />
-            )}
+            {(section.startsWith('software/') || section.startsWith('infrastructure/')) &&
+              propertyId && (
+                <Software
+                  key={propertyId + section}
+                  propertyId={propertyId}
+                  page={section}
+                  navigate={navigate}
+                />
+              )}
             {section === 'access/terminals' && (
               <MobileSessions
                 desktop
@@ -1417,6 +1418,16 @@ function PageState({ children, tone }: { children: ReactNode; tone?: 'error' }) 
 
 function sectionFromPath(): Section {
   const path = window.location.pathname.replace(/^\/|\/$/g, '');
+  if (path === 'software/backups' || path === 'software/resources') {
+    const next =
+      path === 'software/backups' ? 'infrastructure/backups' : 'infrastructure/resources';
+    window.history.replaceState(
+      window.history.state,
+      '',
+      '/' + next + window.location.search + window.location.hash,
+    );
+    return next;
+  }
   if (path === 'settings/staff-support') {
     window.history.replaceState(
       window.history.state,
