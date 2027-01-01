@@ -645,6 +645,31 @@ describe('M-2 allergen-safe cart → idempotent order → append-only ledger', (
     await expect(staffService.getKdsTickets(outletId)).resolves.toContainEqual(
       expect.objectContaining({ id: placed.order.id, scheduledFor }),
     );
+    const unchanged = await prisma.order.findUniqueOrThrow({ where: { id: placed.order.id } });
+    const kdsMarker = {
+      propertyId: unchanged.propertyId,
+      actorType: 'system',
+      targetType: 'kds_ticket',
+      targetId: unchanged.id,
+      after: { outletId },
+    };
+    await prisma.auditLog.create({ data: { ...kdsMarker, action: 'kitchen.queue_hidden' } });
+    await expect(staffService.getKdsTickets(outletId)).resolves.not.toContainEqual(
+      expect.objectContaining({ id: unchanged.id }),
+    );
+    await expect(prisma.order.findUnique({ where: { id: unchanged.id } })).resolves.toEqual(
+      unchanged,
+    );
+    await prisma.auditLog.create({
+      data: {
+        ...kdsMarker,
+        action: 'kitchen.queue_restored',
+        createdAt: new Date(Date.now() + 1000),
+      },
+    });
+    await expect(staffService.getKdsTickets(outletId)).resolves.toContainEqual(
+      expect.objectContaining({ id: unchanged.id }),
+    );
     const deliveredBefore = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
     await staffService.acceptOrder(orderId, 'replay-staff');
     await staffService.advanceStatus(orderId, 'ready', 'replay-staff');

@@ -599,7 +599,15 @@ test('kitchen terminal bottom menu keeps the current outlet across stages', asyn
   page,
 }, info) => {
   test.skip(info.project.name === 'mobile');
-  await setup(page, 'kitchen');
+  const { state } = await setup(page, 'kitchen');
+  const now = Date.now();
+  await page.route('**/outlet/*/kds-printing', (r) => r.fulfill({ json: { enabled: true, now } }));
+  await page.route('**/mobile/printing/*/rules', (r) => r.fulfill({ json: [] }));
+  const prints: string[] = [];
+  await page.route('**/print/*?*', (r) => {
+    prints.push(r.request().url());
+    return r.fulfill({ contentType: 'application/pdf', body: '%PDF-1.4' });
+  });
   await page.addInitScript(() => {
     Object.assign(window, {
       hotelPOS: {
@@ -608,7 +616,8 @@ test('kitchen terminal bottom menu keeps the current outlet across stages', asyn
         read: (k: string) => sessionStorage.getItem(k),
         write: () => true,
         keys: () => [],
-        printers: async () => [],
+        printers: async () => ['Xprinter XP-80'],
+        print: async () => 'Submitted to Windows',
         jobs: async () => [
           { state: 'check output', ref: 'K1', reason: 'Paper', printer: 'Kitchen' },
         ],
@@ -632,6 +641,9 @@ test('kitchen terminal bottom menu keeps the current outlet across stages', asyn
 
   await page.goto('/kds?outletId=' + outletId);
   const nav = page.locator('.pos-shortcuts');
+  await expect(nav.locator('a').first()).toHaveText('Home');
+  await expect(page.getByText(/Automatic printing on/)).toBeVisible();
+  expect(prints).toEqual([]);
   for (const [label, n] of [
     ['New ticket', 'K-101'],
     ['Accepted', 'K-102'],
@@ -642,6 +654,20 @@ test('kitchen terminal bottom menu keeps the current outlet across stages', asyn
     await expect(page.locator('.kds-list tbody tr')).toContainText(n);
     expect(new URL(page.url()).searchParams.get('outletId')).toBe(outletId);
   }
+  state.tickets.push({
+    ...state.tickets[1],
+    id: 'fresh',
+    status: 'placed',
+    number: 'K-104',
+    placedAt: new Date(now + 1).toISOString(),
+  });
+  const refresh = page.getByRole('button', { name: 'Refresh kitchen tickets', exact: true });
+  await refresh.click();
+  await expect(page.getByText('#K-104 submitted to Windows.')).toBeVisible();
+  await refresh.click();
+  await expect(page.getByText('#K-104 submitted to Windows.')).toBeVisible();
+  expect(prints).toHaveLength(1);
+  expect(prints[0]).toContain('/print/K-104?document=kot&autoKitchen=1');
   await fits(page);
   if (process.env.KITCHEN_SCREENSHOTS)
     await page.screenshot({ path: process.env.KITCHEN_SCREENSHOTS + '/table.png' });

@@ -161,6 +161,7 @@ export function KitchenPage() {
     queryKey: ['kds', outletId],
     queryFn: () => api<Ticket[]>(`/api/v1/staff/outlet/${outletId}/kds`),
     enabled: Boolean(outletId),
+    refetchIntervalInBackground: true,
     refetchInterval: 15_000,
   });
   useEffect(() => {
@@ -401,7 +402,8 @@ export function KitchenPage() {
           <h1>Kitchen display</h1>
           {selected && canReject && (
             <KitchenAuto
-              key={outletId}
+              key={account + ':' + outletId}
+              autoStart={assignments.some((r) => r.role === 'kitchen')}
               outlet={outletId}
               tickets={tickets.data}
               online={online && !tickets.isError}

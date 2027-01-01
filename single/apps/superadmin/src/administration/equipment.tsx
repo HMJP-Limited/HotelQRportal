@@ -252,9 +252,9 @@ function RouteEditor({
           </label>
           <p>
             Leave the hotel printer gateway disabled for Windows printing. Install and test the
-            kitchen printer on one dedicated POS, open Kitchen for this outlet and start automatic
-            printing. Keep that page open. Only new kitchen tickets print. Split tickets use their
-            own preparation routes.
+            kitchen printer on one dedicated POS. Printing starts automatically when kitchen staff
+            open Kitchen for this outlet in RC48.370 or later. Keep that page open. Only new kitchen
+            tickets print. Split tickets use their own preparation routes.
           </p>
           <div className="equipment-fields">
             {(Object.keys(destinations) as (keyof typeof destinations)[]).map((k) => (

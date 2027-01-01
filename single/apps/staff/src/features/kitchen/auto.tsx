@@ -16,15 +16,19 @@ export function eligible(t: Ticket, start: number) {
 export function KitchenAuto({
   outlet,
   tickets,
+  autoStart,
   online,
 }: {
   outlet: string;
   tickets?: Ticket[];
+  autoStart: boolean;
   online: boolean;
 }) {
   const available = !!pos && !pos.practice;
   const policy = useQuery({
-    queryKey: ['kds-printing', outlet],
+    queryKey: ['kds-printing', outlet, currentUser()?.id],
+    refetchOnMount: 'always',
+    refetchIntervalInBackground: true,
     enabled: available,
     queryFn: () =>
       api<{ enabled: boolean; now: number }>(`/api/v1/staff/outlet/${outlet}/kds-printing`),
@@ -38,17 +42,39 @@ export function KitchenAuto({
     operator: string;
     chain: Promise<void>;
   } | null>(null);
+  const stopped = useRef(false);
   useEffect(
     () => () => {
       session.current = null;
     },
     [],
   );
-  const allowed = online && policy.data?.enabled && !policy.isError;
+  const allowed = available && online && policy.data?.enabled && !policy.isError;
+  // Server time separates newly released work from the backlog, even on a PC with clock drift.
+  function start(operator: string, now: number) {
+    session.current = { operator, start: now, seen: new Set(), chain: Promise.resolve() };
+    set(true);
+    show('Automatic printing on. Keep Kitchen open on this PC.');
+  }
+  useEffect(() => {
+    const operator = currentUser()?.id;
+    if (
+      autoStart &&
+      allowed &&
+      operator &&
+      !stopped.current &&
+      !session.current &&
+      policy.isFetchedAfterMount &&
+      policy.data
+    )
+      start(operator, policy.data.now);
+  }, [autoStart, allowed, policy.isFetchedAfterMount, policy.data]);
+
   useEffect(() => {
     const run = session.current;
     if (!active || !run) return;
     if (!allowed || currentUser()?.id !== run.operator) {
+      stopped.current = true;
       session.current = null;
       set(false);
       show('Printing paused. Review missed orders manually.');
@@ -66,6 +92,7 @@ export function KitchenAuto({
         })
         .catch(() => {
           if (session.current === run) {
+            stopped.current = true;
             session.current = null;
             set(false);
             show('Paused at #' + t.number + '. Check the printer and queue before manual reprint.');
@@ -83,6 +110,7 @@ export function KitchenAuto({
           disabled={!tickets || policy.isFetching}
           onClick={async () => {
             if (active) {
+              stopped.current = true;
               session.current = null;
               set(false);
               show('Automatic printing stopped.');
@@ -91,14 +119,7 @@ export function KitchenAuto({
             const operator = currentUser()?.id,
               check = await policy.refetch();
             if (!operator || !check.data?.enabled || check.isError) return;
-            session.current = {
-              operator,
-              start: check.data.now,
-              seen: new Set(tickets?.map((t) => t.id)),
-              chain: Promise.resolve(),
-            };
-            set(true);
-            show('New tickets only. Keep Kitchen open on this PC.');
+            if (operator === currentUser()?.id) start(operator, check.data.now);
           }}
         >
           {active
