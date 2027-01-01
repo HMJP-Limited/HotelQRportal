@@ -1,3 +1,4 @@
+import { KitchenBackground } from '../features/kitchen/auto.js';
 import { isReportingDirector } from '@hotelqr/contracts';
 import { redirect } from '@tanstack/react-router';
 import { api } from '../lib/api.js';
@@ -214,6 +215,7 @@ function RootLayout() {
             Stocktaking & approvals ↗
           </a>
         )}
+      {pathname !== '/kds' && <KitchenBackground operator={user.id} />}
       <Outlet />
     </StaffShell>
   );

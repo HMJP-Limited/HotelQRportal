@@ -5248,6 +5248,7 @@ export async function storeWrite(
   user: StaffUserData,
   grant: boolean,
   b: Command,
+  kitchenSite?: string,
 ) {
   if (b.action === 'Device') {
     const c = await context(db, p, user, grant);
@@ -5291,8 +5292,17 @@ export async function storeWrite(
           );
         let d: Doc;
         if (!b.id) {
-          if (!c.forms.includes(b.action)) throw new ForbiddenException();
-          validateFields(formKeys(c, b.action), b.values, c);
+          const kitchenRequest =
+            kitchenSite &&
+            b.values.source === kitchenSite &&
+            ['Issue', 'Production', 'Substitute'].includes(b.action);
+          if (!c.forms.includes(b.action) && !kitchenRequest) throw new ForbiddenException();
+          let validated = b.values;
+          if (kitchenSite && b.action === 'Transfer' && c.scope) {
+            const { source, ...rest } = b.values;
+            validated = { ...rest, fromStore: source };
+          }
+          validateFields(formKeys(c, b.action), validated, c);
           d = {
             id: randomUUID(),
             ref: '',

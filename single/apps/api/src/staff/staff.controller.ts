@@ -104,6 +104,26 @@ export class StaffController {
 
   // ─── Kitchen KDS ───
 
+  @Get('outlet/:id/kitchen-operations')
+  @AllowTask('kitchen.read', 'kitchen.items', 'kitchen.advance', 'kitchen.availability')
+  @Roles('kitchen', 'bar', 'manager', 'property_admin', 'group_admin')
+  @Header('Cache-Control', 'private, no-store')
+  operations(
+    @Param('id') id: string,
+    @CurrentUser() actor: StaffUserData,
+    @Query() query: unknown,
+  ) {
+    return this.staffService.kitchenOps(id, actor, query);
+  }
+  @Post('outlet/:id/kitchen-operations')
+  @Roles('kitchen', 'bar', 'manager', 'property_admin', 'group_admin')
+  recordOperation(
+    @Param('id') id: string,
+    @CurrentUser() actor: StaffUserData,
+    @Body() input: unknown,
+  ) {
+    return this.staffService.kitchenOps(id, actor, input, true);
+  }
   @Get('outlet/:id/kds-daily')
   @AllowTask('kitchen.read', 'kitchen.items', 'kitchen.advance', 'kitchen.availability')
   @Roles('kitchen', 'bar', 'manager', 'property_admin')

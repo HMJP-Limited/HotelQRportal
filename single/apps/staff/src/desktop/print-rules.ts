@@ -13,7 +13,23 @@ export async function route(outlet: string, eventId: string | undefined, source:
     source.rules ??
       (await api('/api/v1/staff/mobile/printing/' + encodeURIComponent(outlet) + '/rules')),
   );
-  const original = printRule(rows, source.kind, eventId && !source.manual ? 'automatic' : 'manual');
+  let original = printRule(rows, source.kind, eventId && !source.manual ? 'automatic' : 'manual');
+  if (source.kind === 'kot' && eventId && !source.manual && original?.copies !== 0) {
+    const backup = localStorage.getItem('kds-backup:' + outlet);
+    if (backup) {
+      const { pos, receiptPrinter } = await import('./bridge.js');
+      const installed = await pos?.printers();
+      if (installed?.includes(backup) && !installed.includes(original?.printer || receiptPrinter()))
+        original = {
+          kind: 'kot',
+          event: 'automatic',
+          gateway: null,
+          copies: source.embedded || 1,
+          ...original,
+          printer: backup,
+        };
+    }
+  }
   const repeat = printRule(rows, source.kind, 'reprint');
   return {
     ...(source.a4 && source.kind === 'summary' && !eventId && { a4: true }),

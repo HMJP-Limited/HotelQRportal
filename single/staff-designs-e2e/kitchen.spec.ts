@@ -762,3 +762,85 @@ test('kitchen terminal bottom menu keeps the current outlet across stages', asyn
   await page.getByRole('button', { name: 'Back to queue' }).click();
   await expect(page.getByRole('heading', { name: 'Kitchen display' })).toBeVisible();
 });
+
+test('operations register separates collection from delivery and exposes reports and production', async ({
+  page,
+}) => {
+  await setup(page, 'kitchen');
+  let stage = 'ready';
+  const now = new Date().toISOString();
+  const actions: string[] = [];
+  await page.route('**/outlet/*/kitchen-operations*', (route) => {
+    const req = route.request();
+    if (req.method() === 'POST') {
+      const b = req.postDataJSON();
+      actions.push(b.action);
+      stage = b.action === 'collect' ? 'collected' : 'delivered';
+      return route.fulfill({ json: { saved: true } });
+    }
+    return route.fulfill({
+      json: {
+        today: now.slice(0, 10),
+        start: now,
+        end: now,
+        zone: 'Africa/Lagos',
+        profiles: [],
+        targets: [],
+        shifts: [],
+        notes: [],
+        rights: { claim: true, handoff: true, review: true, production: true, inventory: true },
+        team: [{ id: 'runner', roles: ['runner'], name: 'Ada' }],
+        stock: [
+          {
+            id: 'rice',
+            name: 'Rice',
+            sku: 'rice',
+            balance: 4,
+            used: 1,
+            opening: 5,
+            closing: 4,
+            cost: 2500,
+          },
+        ],
+        rows: [
+          {
+            id: 'abc',
+            number: 'QA-383',
+            origin: 'Pool',
+            stage,
+            orderedBy: 'James',
+            placed: now,
+            elapsed: 4,
+            minutes: 20,
+            level: 'On time',
+            eta: now,
+            split: true,
+            actions: [],
+            trace: [],
+            items: [{ name: 'Rice', qty: 1, station: 'hot', status: 'ready' }],
+          },
+        ],
+      },
+    });
+  });
+  await page.goto('/kds?stage=ready');
+  await page.getByRole('button', { name: 'View QA-383' }).click();
+  const panel = page.getByRole('dialog');
+  await panel.locator('select').selectOption('runner');
+  await panel.locator('input').fill('Table 12');
+  await panel.getByText('Record collection').click();
+  await expect(panel.getByText('Confirm handover delivered')).toBeVisible();
+  await panel.locator('input').fill('Delivered at table 12');
+  await panel.getByText('Confirm handover delivered').click();
+  await expect(panel.locator('h3').first()).toContainText('delivered');
+  expect(actions).toEqual(['collect', 'deliver']);
+  await panel.getByText('Close', { exact: true }).click();
+  await page.getByRole('button', { name: 'Reports & sign-off' }).click();
+  await expect(page.getByText('Whole period handover')).toBeVisible();
+  await page.getByRole('button', { name: 'Kitchen stock' }).click();
+  await expect(page.locator('.ko-grid')).toContainText('Rice');
+  await page.locator('.ko form select').first().selectOption('Production');
+  await expect(page.getByPlaceholder('Batch', { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fits(page);
+});

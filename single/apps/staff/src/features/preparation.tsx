@@ -50,7 +50,7 @@ export type Ticket = {
   lines: { qty: number; options: string[]; notes: string; name: string; allergens: string[] }[];
 };
 const next: Record<string, string> = { waiting: 'accept', accepted: 'prepare', preparing: 'ready' };
-async function printTicket(t: Ticket, operator: string, repeat: boolean, auto: boolean) {
+export async function printTicket(t: Ticket, operator: string, repeat: boolean, auto: boolean) {
   const { renderLocal, templateFor } = await import('../desktop/print-template.js');
   const { api } = await import('../lib/api.js');
   const template = await api<import('../desktop/print-template.js').Templates>(

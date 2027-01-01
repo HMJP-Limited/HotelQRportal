@@ -9,7 +9,7 @@ import { stationName } from './types.js';
 import type { Report } from '../../desktop/summary-document.js';
 import './daily.css';
 
-type Daily = Pick<
+export type Daily = Pick<
   Report,
   'property' | 'logo' | 'design' | 'style' | 'paper' | 'zone' | 'issued' | 'outlet'
 > & {

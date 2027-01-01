@@ -1,3 +1,4 @@
+import { Operations, sections } from './operations.js';
 import { KitchenDaily } from './daily.js';
 import { ExecutiveNotices, type RequestNotice } from '../executive-notices';
 import { Register, compareTickets } from './register';
@@ -552,7 +553,24 @@ export function KitchenPage() {
           </button>
         )}
       </section>
-      {daily ? (
+      <nav className="ko-nav" aria-label="Kitchen workspace">
+        {Object.entries(sections).map(([k, label]) => (
+          <button key={k} type="button" aria-pressed={stage === k} onClick={() => setStage(k)}>
+            {label}
+          </button>
+        ))}
+      </nav>
+      {stage in sections && stage !== 'placed' ? (
+        selected && (
+          <Operations
+            key={[outletId, stage, station, kitchen].join(':')}
+            outlet={outletId}
+            station={station}
+            kitchen={kitchen}
+            view={stage}
+          />
+        )
+      ) : daily ? (
         selected && (
           <KitchenDaily key={outletId} outlet={outletId} station={station} kitchen={kitchen} />
         )

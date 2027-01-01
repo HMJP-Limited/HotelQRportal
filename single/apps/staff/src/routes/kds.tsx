@@ -8,7 +8,19 @@ export const Route = createFileRoute('/kds')({
   validateSearch: (search: Record<string, unknown>) => ({
     ...validateWorkspaceSearch(search),
     ...(typeof search.stage === 'string' &&
-    ['placed', 'accepted', 'preparing', 'daily'].includes(search.stage)
+    [
+      'placed',
+      'accepted',
+      'preparing',
+      'daily',
+      'ready',
+      'operations',
+      'history',
+      'prints',
+      'stores',
+      'team',
+      'reports',
+    ].includes(search.stage)
       ? { stage: search.stage }
       : {}),
     ...(search.layout === 'board' ? { layout: 'board' } : {}),
