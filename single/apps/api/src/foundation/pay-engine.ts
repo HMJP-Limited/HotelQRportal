@@ -1,7 +1,8 @@
+import { unpaidPortions } from './leave-accounting.js';
 import { premiums } from './rota.js';
 import { amount, dayOffset, days, requireThat, type Data } from './model.js';
 
-export type Entry = { id: string; kind: string; fields: Data };
+export type Entry = { id: string; kind: string; fields: Data; decided?: Date | null };
 export const money = (n: number) => (n / 100).toFixed(2);
 function ratio(n: number, numerator: number, denominator: number) {
   requireThat(
@@ -75,11 +76,32 @@ export function interval(v: Data) {
   const start = stamp(v.arrival),
     end = stamp(v.departure);
   requireThat(
-    end > start && end - start <= 1440 && Number(v.breakMinutes) < end - start,
+    end > start &&
+      end - start <= 1440 &&
+      /^\d+$/.test(v.breakMinutes) &&
+      Number(v.breakMinutes) < end - start,
     'Check clock times and unpaid breaks',
   );
   return { start, end, minutes: end - start - Number(v.breakMinutes) };
 }
+export function enforceLimits(
+  rows: Entry[],
+  start: string,
+  gross: number,
+  charges: Record<string, number>,
+) {
+  for (const { fields: f } of rows.filter(
+    (r) => r.kind === 'RecoveryLimit' && r.fields.start <= start && r.fields.end >= start,
+  )) {
+    const value = charges[f.recoveryClass];
+    requireThat(
+      Number.isSafeInteger(value) &&
+        BigInt(value) * 10000n <= BigInt(gross) * BigInt(amount(f.percent)),
+      'Review recovery limit for ' + f.recoveryClass,
+    );
+  }
+}
+
 // Inputs are approved, latest approval first. All monetary arithmetic is in kobo.
 export function payslip(rows: Entry[], employee: string, period: string) {
   const start = period + '-01';
@@ -101,13 +123,19 @@ export function payslip(rows: Entry[], employee: string, period: string) {
   const exit = person.find((x) => x.kind === 'Exit')?.fields.day;
   const components = ['basic', 'housing', 'transport', 'other'];
   const sums = [0, 0, 0, 0];
-  let paidDays = 0,
-    unpaidDays = 0;
+  const leave = unpaidPortions(person, start, end);
+  let paidUnits = 0,
+    unpaidUnits = 0;
+  const applied = new Set<string>();
   const rates = new Set<string>();
   for (let i = 0; i < count; i++) {
     const day = dayOffset(start, i);
     const job = (latest(person, 'Assignment', day) ?? latest(terms, 'Contract', day))?.fields;
-    if (!job || (exit && day > exit)) continue;
+    if (!job || (exit && day > exit)) {
+      for (const item of leave)
+        if (item.v.start <= day && item.v.end >= day) item.bases.add('inactive');
+      continue;
+    }
     const grade = latest(
       rows.filter((x) => x.fields.code === job.grade),
       'Grade',
@@ -119,19 +147,6 @@ export function payslip(rows: Entry[], employee: string, period: string) {
       'StepPolicy',
       day,
     )?.fields;
-    if (
-      rule?.unpaidRule === 'Prorate' &&
-      person.some(
-        (x) =>
-          x.kind === 'Leave' &&
-          x.fields.leaveType === 'Unpaid' &&
-          x.fields.start <= day &&
-          day <= x.fields.end,
-      )
-    ) {
-      unpaidDays++;
-      continue;
-    }
     const baseDay = latest(terms, 'Contract', day)?.fields.start ?? job.start;
     const anniversary = Math.max(
       0,
@@ -143,21 +158,48 @@ export function payslip(rows: Entry[], employee: string, period: string) {
       'Monthly rate below configured floor',
     );
     rates.add(job.grade + (rate !== grade ? ' (override)' : ''));
-    components.forEach((k, j) => {
+    const values = components.map((k) => {
       const base = amount(rate[k]);
-      const increment =
-        rule && rate === grade ? ratio(base, anniversary * amount(rule.percent), 10000) : 0;
-      sums[j] += base + increment;
+      return (
+        base + (rule && rate === grade ? ratio(base, anniversary * amount(rule.percent), 10000) : 0)
+      );
     });
-    paidDays++;
+    const current = leave.filter((item) => item.v.start <= day && day <= item.v.end);
+    requireThat(current.length <= 1, 'Resolve overlapping approved unpaid leave');
+    let deduction = 0;
+    for (const item of current) {
+      const basis = rule?.unpaidRule ?? 'Review only';
+      applied.add(basis);
+      item.bases.add(basis === 'Prorate' ? JSON.stringify([basis, values]) : basis);
+      if (basis === 'Prorate') {
+        item.prorated = true;
+        requireThat(
+          !item.partial || (start <= item.v.start && item.v.end <= end),
+          'List unpaid dates across payroll months',
+        );
+        deduction = item.unitsFor(day);
+      } else if (basis === 'Calendar dates') deduction = 100;
+    }
+    values.forEach((v, j) => {
+      sums[j] += v * (100 - deduction);
+    });
+    paidUnits += 100 - deduction;
+    unpaidUnits += deduction;
   }
+  for (const item of leave)
+    requireThat(
+      !item.partial || item.bases.size <= 1 || !item.prorated,
+      'List exact unpaid working dates across changes in salary, policy or employment',
+    );
   requireThat(
-    paidDays > 0,
-    unpaidDays
+    paidUnits > 0,
+    unpaidUnits
       ? 'Entire period unpaid. Review separately before approving payroll.'
       : 'No active employment in this month',
   );
-  const [basic, housing, transport, other] = sums.map((x) => ratio(x, 1, count));
+  const paidDays = paidUnits / 100,
+    unpaidDays = unpaidUnits / 100;
+  const [basic, housing, transport, other] = sums.map((x) => ratio(x, 1, count * 100));
   const lines = person.filter(
     (x) =>
       (x.kind === 'Adjustment' && x.fields.period === period) ||
@@ -314,10 +356,33 @@ export function payslip(rows: Entry[], employee: string, period: string) {
   const employerHealth = scheme('Employer health', gross, config.coverRate);
   const nsitf = scheme('NSITF', gross, config.compensationRate);
   const itf = scheme('ITF', gross, config.trainingRate);
+  const taxMode =
+    latest(
+      person.filter((x) => x.fields.scheme === 'PAYE'),
+      'Exception',
+      end,
+    )?.fields.mode ?? config.PAYE;
+  const benefits = person.filter((r) => r.kind === 'BenefitValue' && r.fields.period === period);
+  const nonCash = benefits.reduce((n, x) => n + amount(x.fields.value), 0);
+  const taxableBenefit = benefits
+    .filter((b) => b.fields.benefitBasis === 'Include in PAYE estimate')
+    .reduce((n, x) => n + amount(x.fields.value), 0);
+  requireThat(
+    !taxableBenefit || taxMode === 'Enabled',
+    'Use the approved provider treatment for non-cash benefits',
+  );
+  requireThat(
+    taxMode === 'External' ||
+      !benefits.some((b) => b.fields.benefitBasis === 'Included by provider'),
+    'Confirm external PAYE treatment for benefits',
+  );
+  if (nonCash) notes.push('Non-cash benefit valuation excludes cash pay');
   const rentRelief = Math.min(50000000, ratio(amount(proof.rent), 20, 100));
   const chargeable = Math.max(
     0,
-    (gross - employeePension - nhf - health) * 12 - rentRelief - amount(proof.otherRelief),
+    (gross + taxableBenefit - employeePension - nhf - health) * 12 -
+      rentRelief -
+      amount(proof.otherRelief),
   );
   const table = rows
     .filter((x) => x.kind === 'TaxTable' && x.fields.start <= start)
@@ -336,7 +401,17 @@ export function payslip(rows: Entry[], employee: string, period: string) {
     .reduce((sum, x) => sum + interval(x.fields).minutes, 0);
   const deductions = gross - net,
     employerCost = gross + employerPension + employerHealth + nsitf + itf;
+  enforceLimits(rows, start, gross, {
+    Loans: scheduled + total('Loan'),
+    Advances: total('Advance'),
+    Dues: total('Dues'),
+    Welfare: total('Welfare'),
+    'Staff purchases': staffPurchases,
+    Corrections: correction('Recovery'),
+    'Total deductions': deductions,
+  });
   const results = {
+    ...(nonCash ? { nonCash, taxableBenefit } : {}),
     basic,
     housing,
     transport,
@@ -370,7 +445,18 @@ export function payslip(rows: Entry[], employee: string, period: string) {
     employerCost,
   };
   return {
-    ruleVersion: 'NG · 2026 / monthly estimate v1',
+    ruleVersion: table
+      ? 'NG · ' + table.fields.start + ' / ' + table.id
+      : 'NG · baseline 2026 / monthly estimate v1',
+    taxYear: period.slice(0, 4),
+    taxApprovedOn:
+      table?.decided?.toISOString() ?? (table ? 'See approval record' : 'Built-in estimate'),
+    taxSource: table?.id ?? 'baseline-2026-v1',
+    taxEffective: table?.fields.start ?? '2026-01-01',
+    taxMode,
+    leaveBasis: [...applied].join(', ') || 'No unpaid leave',
+    calendarDays: String(count),
+    timeBasis: 'Arrival month',
     grades: [...rates].join(', '),
     paidDays: String(paidDays),
     unpaidDays: String(unpaidDays),

@@ -65,6 +65,20 @@ it('checks independent staff intake and payroll readiness on a real property', a
   };
   const start = '2026-01-01',
     reference = 'test evidence';
+  const year = new Date().getUTCFullYear();
+  const table = {
+    start: year + '-01-01',
+    instructions: '800000,0\nunlimited,10',
+    reference: 'Fictional QA only',
+  };
+  await expect(create(admin, 'TaxTable', { ...table, start: year + '-02-01' })).rejects.toThrow();
+  await expect(
+    create(admin, 'TaxTable', { ...table, start: year - 1 + '-01-01' }),
+  ).rejects.toThrow();
+  const rule = await create(admin, 'TaxTable', table);
+  await expect(approve(admin, rule)).rejects.toThrow();
+  await approve(manager, rule);
+  await expect(create(admin, 'TaxTable', table)).rejects.toThrow();
   const policy = Object.fromEntries(
     forms.Policy.keys.map((k) => [k, descriptor(k).initial ?? 'Enabled']),
   );

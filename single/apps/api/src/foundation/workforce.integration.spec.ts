@@ -1,3 +1,4 @@
+import * as pilotMode from './payroll-pilot.js';
 import { ClockBridge } from './time-bridge.js';
 import { createHmac } from 'node:crypto';
 import { pensionDraft } from './annual.js';
@@ -127,6 +128,100 @@ it('separates employee records, approvals, previews, provider totals and self-se
   const approvals = await Promise.allSettled([approve(b, employee), approve(b, employee)]);
   expect(approvals.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
   await expect(create(a, 'Employee', profile)).rejects.toThrow();
+  await db.staffShift.create({
+    data: {
+      propertyId,
+      userId: worker.id,
+      createdBy: manager.id,
+      role: 'waiter',
+      origin: 'staff_login',
+      startsAt: new Date(Date.now() - 26 * 3600000),
+      endsAt: new Date(),
+    },
+  });
+  await db.user.create({
+    data: {
+      propertyId,
+      name: 'Expired invitation',
+      email: uuid() + '@example.invalid',
+      status: 'invited',
+      credentialTokens: {
+        create: { tokenHash: uuid(), purpose: 'invite', expiresAt: new Date(Date.now() - 300000) },
+      },
+    },
+  });
+  const sandbox = await member('waiter');
+  await db.user.update({
+    where: { id: sandbox.id },
+    data: { isTestAccount: true, name: 'Exclude from HR' },
+  });
+  const hrView = await call(a);
+  expect(hrView).toMatchObject({
+    pilotOnly: true,
+    sheets: expect.arrayContaining([
+      expect.objectContaining({
+        title: 'Account invitations · hotel local time',
+        rows: [expect.objectContaining({ action: expect.stringContaining('Expired') })],
+      }),
+      expect.objectContaining({
+        title: expect.stringContaining('Operational shift windows'),
+        rows: [expect.objectContaining({ windows: '1', over24h: '1' })],
+      }),
+    ]),
+  });
+  expect(JSON.stringify(hrView)).not.toContain('Exclude from HR');
+  expect(JSON.stringify(await call(worker))).not.toContain('Expired invitation');
+  await expect(
+    create(a, 'Employee', { ...profile, login: sandbox.id, number: 'NEW' }),
+  ).rejects.toThrow();
+  const sync = { employee, number: profile.number, reference };
+  await expect(create(worker, 'DirectoryNumber', sync)).rejects.toThrow();
+  await expect(create(a, 'DirectoryNumber', { ...sync, number: 'BAD' })).rejects.toThrow();
+  const linkNumber = await create(a, 'DirectoryNumber', sync);
+  await expect(approve(a, linkNumber)).rejects.toThrow();
+  await expect(create(a, 'DirectoryNumber', sync)).rejects.toThrow('pending');
+  expect((await db.user.findUniqueOrThrow({ where: { id: worker.id } })).employeeNumber).toBeNull();
+  await db.user.update({ where: { id: outsider.id }, data: { employeeNumber: 'qa001' } });
+  await expect(approve(b, linkNumber)).rejects.toThrow('different directory account');
+  await db.user.update({ where: { id: outsider.id }, data: { employeeNumber: null } });
+  await approve(b, linkNumber);
+  expect((await db.user.findUniqueOrThrow({ where: { id: worker.id } })).employeeNumber).toBe(
+    'QA001',
+  );
+  expect(
+    await db.auditLog.count({
+      where: { propertyId, action: 'staff.number.approved', targetId: worker.id },
+    }),
+  ).toBe(1);
+  await expect(create(a, 'DirectoryNumber', sync)).rejects.toThrow();
+  const exclusion = {
+    login: outsider.id,
+    verifiedThrough: '2099-12-31',
+    outcomeNote: 'External service account',
+    reference: 'Signed exception',
+  };
+  await expect(create(a, 'StaffExclusion', { ...exclusion, login: worker.id })).rejects.toThrow(
+    'unlinked',
+  );
+  await expect(
+    create(a, 'StaffExclusion', { ...exclusion, verifiedThrough: '2026-01-01' }),
+  ).rejects.toThrow();
+  const waiver = await create(a, 'StaffExclusion', exclusion);
+  await expect(approve(a, waiver)).rejects.toThrow();
+  await approve(b, waiver);
+  const afterExclusion = await call(a);
+  expect(afterExclusion).toMatchObject({
+    sheets: expect.arrayContaining([
+      expect.objectContaining({
+        title: 'Staff migration register',
+        rows: expect.arrayContaining([
+          expect.objectContaining({ login: outsider.id, status: 'Excluded' }),
+        ]),
+      }),
+    ]),
+  });
+  expect((await db.user.findUniqueOrThrow({ where: { id: outsider.id } })).status).toBe('active');
+  await expect(create(a, 'StaffExclusion', { ...exclusion, reference: 'again' })).rejects.toThrow();
   const contacts = {
     contact: 'Test change',
     emergency: 'Test emergency',
@@ -147,6 +242,41 @@ it('separates employee records, approvals, previews, provider totals and self-se
     outlet: 'Bar',
     reference,
   });
+  const valued = {
+    employee,
+    benefit: 'Meals',
+    period: '2026-01',
+    benefitBasis: 'Documented exemption',
+    value: '850',
+    reference: 'Meals evidence',
+  };
+  await expect(create(pay, 'BenefitValue', valued)).rejects.toThrow('enrolment');
+  await submit(a, b, 'Benefit', {
+    employee,
+    benefit: 'Meals',
+    start,
+    end: '2026-12-31',
+    provider: 'Training',
+    reference,
+  });
+  const valId = await create(pay, 'BenefitValue', valued);
+  await expect(approve(peer, valId)).rejects.toThrow();
+  await approve(reviewer, valId);
+  await expect(
+    create(pay, 'BenefitValue', { ...valued, reference: 'meals again' }),
+  ).rejects.toThrow();
+  const cap = {
+    start,
+    end: '2026-03-31',
+    percent: '5',
+    recoveryClass: 'Staff purchases',
+    reference: 'Approved cap',
+  };
+  await expect(create(pay, 'RecoveryLimit', { ...cap, percent: '101' })).rejects.toThrow();
+  await submit(pay, reviewer, 'RecoveryLimit', cap);
+  await expect(create(pay, 'RecoveryLimit', { ...cap, reference: 'Another cap' })).rejects.toThrow(
+    'Overlapping',
+  );
   const asset = {
     employee,
     assetType: 'Bed',
@@ -307,6 +437,28 @@ it('separates employee records, approvals, previews, provider totals and self-se
   await approve(manager, leaveId);
   expect(await call(worker)).toMatchObject({ balances: [{ type: 'Annual', days: 0 }] });
   await expect(create(worker, 'ApplyLeave', ownLeave)).rejects.toThrow();
+  const cancel = { employee, leaveId, reference: 'leave reversal' };
+  await expect(create(worker, 'CancelLeave', cancel)).rejects.toThrow();
+  await submit(a, b, 'CancelLeave', cancel);
+  await expect(create(a, 'CancelLeave', { ...cancel, reference: 'attempt two' })).rejects.toThrow();
+  expect(await call(worker)).toMatchObject({ balances: [{ type: 'Annual', days: 1 }] });
+  const credit = {
+    employee,
+    leaveType: 'Annual',
+    period: '2026-02',
+    units: '1.25',
+    reference: 'Monthly 02',
+  };
+  await submit(a, b, 'Accrual', credit);
+  await expect(create(a, 'Accrual', { ...credit, reference: 'Duplicate' })).rejects.toThrow(
+    'already credited',
+  );
+  await expect(
+    create(a, 'Accrual', { ...credit, period: '2099-12', reference: 'Future' }),
+  ).rejects.toThrow();
+  expect(await call(worker)).toMatchObject({ balances: [{ type: 'Annual', days: 2.25 }] });
+  await submit(worker, manager, 'ApplyLeave', ownLeave);
+  expect(await call(worker)).toMatchObject({ balances: [{ type: 'Annual', days: 1.25 }] });
   await submit(pay, peer, 'Loan', {
     employee,
     day: '2026-01-01',
@@ -392,7 +544,9 @@ it('separates employee records, approvals, previews, provider totals and self-se
   });
   expect(
     await db.$queryRaw`select decision,reviewer from workforce_records where id=${instant}`,
-  ).toEqual([{ decision: 'Approved', reviewer: admin.id }]);
+  ).toEqual([{ decision: null, reviewer: null }]);
+  await expect(approve(root, instant)).rejects.toThrow();
+  await approve(director, instant);
   await expect(create(manager, 'StaffPurchase', { ...purchase, value: '1' })).rejects.toThrow();
   await expect(create(worker, 'StaffPurchase', purchase)).rejects.toThrow();
   const charge = await create(manager, 'StaffPurchase', { ...purchase });
@@ -410,7 +564,9 @@ it('separates employee records, approvals, previews, provider totals and self-se
   const immediate = await create(root, 'StaffPurchase', purchase);
   expect(
     await db.$queryRaw`select decision,reviewer from workforce_records where id=${immediate}`,
-  ).toEqual([{ decision: 'Approved', reviewer: admin.id }]);
+  ).toEqual([{ decision: null, reviewer: null }]);
+  await expect(approve(root, immediate)).rejects.toThrow();
+  await approve(director, immediate);
   expect(await db.payment.count({ where: { orderId: ticket.id } })).toBe(0);
   const stale = await create(pay, 'Run', { period, reference: 'first draft' });
   await submit(pay, peer, 'Adjustment', {
@@ -437,6 +593,7 @@ it('separates employee records, approvals, previews, provider totals and self-se
   if (!board || !('records' in board)) throw Error('Missing workspace');
   const data = board.records.find((x) => x.id === run)!.lines![0].details;
   expect(data.gross).toBe('127950.00');
+  expect(data.nonCash).toBe('850.00');
   expect(data.recovery).toBe('3000.00');
   expect(data.staffPurchases).toBe('2000.00');
   expect(await db.payment.count({ where: { orderId: ticket.id } })).toBe(0);
@@ -444,10 +601,18 @@ it('separates employee records, approvals, previews, provider totals and self-se
   const providerLines = ['QA001', data.gross, data.deductions, data.net, data.employerCost].join(
     ',',
   );
+  await expect(
+    create(reviewer, 'Reconcile', {
+      run,
+      providerLines: providerLines.replace('QA001', 'CONTROL'),
+      reference,
+    }),
+  ).rejects.toThrow();
   await submit(reviewer, other, 'Reconcile', { run, providerLines, reference });
-  expect(await db.payment.findMany({ where: { orderId: ticket.id } })).toMatchObject([
-    { method: 'salary_deduction', amountMinor: 200000 },
-  ]);
+  await expect(
+    create(a, 'Leave', { ...leave, start: '2026-01-08', end: '2026-01-08' }),
+  ).rejects.toThrow('reconciled leave');
+  expect(await db.payment.count({ where: { orderId: ticket.id } })).toBe(0);
   await submit(a, b, 'Vacancy', {
     code: 'REC',
     position: 'Receptionist',
@@ -1168,6 +1333,27 @@ it('separates employee records, approvals, previews, provider totals and self-se
   await expect(approve(peer, extraId)).rejects.toThrow();
   await approve(reviewer, extraId);
   expect(await call(worker)).toMatchObject({ supplements: [{ net: '1500' }] });
+  const { purpose: _, ...proof } = extra;
+  await expect(create(pay, 'YearOpening', proof)).rejects.toThrow('precede internal pay');
+  await expect(create(worker, 'YearCheck', proof)).rejects.toThrow();
+  await submit(pay, reviewer, 'YearCheck', proof);
+  expect(await call(pay)).toMatchObject({
+    sheets: expect.arrayContaining([
+      expect.objectContaining({
+        title: expect.stringContaining('Year-to-date register'),
+        rows: [
+          expect.objectContaining({
+            number: 'QA001',
+            months: '1',
+            supplements: '1',
+            gross: '129950.00',
+            check: expect.stringContaining('System less independent'),
+          }),
+        ],
+      }),
+    ]),
+  });
+  expect(JSON.stringify(await call(worker))).not.toContain('Year-to-date register');
   expect(await call(admin)).toMatchObject({ trends: [{ payees: 1 }], supplements: [] });
   expect(JSON.stringify(await call(admin))).not.toContain(data.employerCost);
   const correction = {
@@ -1236,7 +1422,7 @@ it('separates employee records, approvals, previews, provider totals and self-se
     run: next,
     reference: 'internal',
     providerLines: [
-      'CONTROL',
+      'QA001',
       netLine.gross,
       netLine.deductions,
       netLine.net,
@@ -1288,7 +1474,11 @@ it('separates employee records, approvals, previews, provider totals and self-se
       netLine.gross,
       netLine.paye,
       netLine.employeePension,
+      (Number(netLine.deductions) - Number(netLine.paye) - Number(netLine.employeePension)).toFixed(
+        2,
+      ),
       netLine.net,
+      netLine.employerCost,
     ].join(','),
     reference,
   };
@@ -1312,6 +1502,18 @@ it('separates employee records, approvals, previews, provider totals and self-se
       reference,
       instructions: 'acct1\nsend2\ntime3\nrej04\nrev05',
     });
+    await expect(
+      create(admin, 'PayoutPolicy', {
+        gateway,
+        activation: 'Live',
+        value: '900000',
+        verifiedThrough,
+        reference,
+      }),
+    ).rejects.toThrow('disabled');
+    await expect(create(clerk, 'Disburse', order)).rejects.toThrow();
+    // Exercise the original adapter path with a test-only module spy and fake transport.
+    const payments = vi.spyOn(pilotMode, 'livePayrollEnabled').mockReturnValue(true);
     await submit(admin, manager, 'PayoutPolicy', {
       gateway,
       activation: 'Live',
@@ -1384,6 +1586,14 @@ it('separates employee records, approvals, previews, provider totals and self-se
       activation: 'Live',
       reference: 'resume-02',
     });
+    payments.mockReturnValue(false);
+    const forbidden = vi.fn(mock);
+    await service.tick(forbidden);
+    expect(forbidden).not.toHaveBeenCalled();
+    expect(
+      await db.$queryRaw`select status from payroll_dispatch where property_id=${propertyId}`,
+    ).toEqual([{ status: 'queued' }]);
+    payments.mockReturnValue(true);
     await service.tick(mock);
     await db.$executeRaw`update payroll_dispatch set due=now() where property_id=${propertyId}`;
     await Promise.all([service.tick(mock), service.tick(mock)]);
@@ -1410,8 +1620,41 @@ it('separates employee records, approvals, previews, provider totals and self-se
     expect(events.some((x) => x.type === 'transfer.queued')).toBe(false);
     expect(JSON.stringify(events)).not.toContain(accountNo);
   } finally {
+    vi.restoreAllMocks();
     vi.unstubAllEnvs();
   }
+  const newcomer = await submit(a, b, 'Employee', {
+    ...profile,
+    number: 'QA002',
+    login: '',
+    legalName: 'New starter',
+  });
+  const yearStart = {
+    ...proof,
+    employee: newcomer,
+    period: '2026-05',
+    reference: 'Opening evidence',
+  };
+  const yId = await create(pay, 'YearOpening', yearStart);
+  await expect(approve(peer, yId)).rejects.toThrow();
+  await approve(reviewer, yId);
+  await expect(
+    create(pay, 'YearOpening', { ...yearStart, reference: 'duplicate' }),
+  ).rejects.toThrow('once per employee');
+  await expect(
+    create(pay, 'Supplement', { ...extra, employee: newcomer, reference: 'already included' }),
+  ).rejects.toThrow('covered');
+  await submit(pay, reviewer, 'YearCheck', { ...yearStart, reference: 'Compare opening' });
+  expect(await call(reviewer)).toMatchObject({
+    sheets: expect.arrayContaining([
+      expect.objectContaining({
+        title: expect.stringContaining('Year-to-date register'),
+        rows: expect.arrayContaining([
+          expect.objectContaining({ number: 'QA002', opening: '2026-05', check: 'Matched' }),
+        ]),
+      }),
+    ]),
+  });
   const raw =
     await db.$queryRaw`select sealed from workforce_records where property_id=${propertyId}`;
   expect(JSON.stringify(raw)).not.toContain('PRIVATEQA');

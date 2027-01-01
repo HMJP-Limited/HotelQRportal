@@ -1,5 +1,5 @@
 import type { Entry } from './pay-engine.js';
-import type { Data } from './model.js';
+import type { Data, Member } from './model.js';
 const of = (rows: Entry[], kind: string) =>
   rows.filter((r) => r.kind === kind).map((r) => r.fields);
 export const launchTasks = [
@@ -12,7 +12,7 @@ export const launchTasks = [
   'Independent approval routing',
   'Parallel payroll sign-off',
 ];
-export function launchSteps(rows: Entry[], today: string): Data[] {
+export function launchSteps(rows: Entry[], today: string, staff: Member[] = []): Data[] {
   const active = rows.filter(
     (r) =>
       r.kind === 'Employee' &&
@@ -29,11 +29,33 @@ export function launchSteps(rows: Entry[], today: string): Data[] {
     (g) =>
       g.action === 'Grant' && g.duty === 'review' && (!g.accessUntil || g.accessUntil >= today),
   );
+  const reviewersByUser = new Set(
+    staff
+      .filter(
+        (m) =>
+          !m.outlet &&
+          reviewers.some((g) => g.assignment === m.assignment) &&
+          !staff.some((a) => a.id === m.id && a.duty === 'Payroll'),
+      )
+      .map((m) => m.id),
+  );
   const approvedTrial = of(rows, 'ParallelSignoff')[0];
   const valid = [
     has('Policy'),
     !!active.length && active.every((e) => e.fields.department && e.fields.employment),
-    !!active.length && new Set(logins).size === logins.length,
+    !!active.length &&
+      new Set(logins).size === logins.length &&
+      logins.every((login) => staff.some((m) => m.id === login)) &&
+      staff.every(
+        (m) =>
+          logins.includes(m.id) ||
+          rows.some(
+            (r) =>
+              r.kind === 'StaffExclusion' &&
+              r.fields.login === m.id &&
+              r.fields.verifiedThrough >= today,
+          ),
+      ),
     !!active.length &&
       active.every((e) =>
         of(rows, 'Contract').some(
@@ -45,8 +67,8 @@ export function launchSteps(rows: Entry[], today: string): Data[] {
         ),
       ),
     has('Policy'),
-    true,
-    new Set(reviewers.map((g) => g.assignment)).size >= 2,
+    has('OpeningTrial'),
+    reviewersByUser.size >= 2,
     !!approvedTrial &&
       comparePeriod(rows).some((r) => r.period === approvedTrial.period && r.next === 'Complete') &&
       acceptance(rows, today).every((v) => v.next === 'Complete'),

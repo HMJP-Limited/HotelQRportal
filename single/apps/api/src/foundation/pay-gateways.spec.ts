@@ -1,7 +1,9 @@
 import { afterEach, it, expect, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { balance, transact, credentials } from './pay-gateways.js';
+import * as pilot from './payroll-pilot.js';
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
 const number = '0123456789',
@@ -11,6 +13,10 @@ const number = '0123456789',
 for (const gateway of ['Paystack', 'Monnify', 'Flutterwave', 'CoralPay'])
   it(gateway + ' verifies the destination, initiates once and checks independently', async () => {
     const i = { number, bank, holder, reference, minor: 12345, gateway };
+    const refused = vi.fn();
+    await expect(transact('hotel', i, true, refused)).rejects.toThrow('disabled');
+    expect(refused).not.toHaveBeenCalled();
+    vi.spyOn(pilot, 'livePayrollEnabled').mockReturnValue(true);
     const config = {
       source: '1234567890',
       secret: 'mock-only-test-password',

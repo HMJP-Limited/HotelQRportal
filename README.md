@@ -21,6 +21,8 @@ Hotel owners can [correct invitation emails, delete unaccepted invitations and c
 
 [Staff MCP discovery](docs/staff-portal-access.md#refresh-and-verify-a-connection) reports changes to authorised tools and input fields. The guide covers client refresh and read-only verification.
 
+[Staff records and parallel payroll](docs/staff-payroll-pilot.md) covers account matching, leave, benefits, payroll controls and payslip queries. This branch disables live salary transfers and bank instruction files.
+
 ## How it works
 
 ![Current deployment architecture](docs/images/architecture.svg)

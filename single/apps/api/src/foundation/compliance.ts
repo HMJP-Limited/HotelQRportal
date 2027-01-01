@@ -101,13 +101,19 @@ export function obligations(rows: Entry[], today: string) {
     })
     .sort((a, b) => a.deadline.localeCompare(b.deadline));
 }
-export function comparison(lines: { number: string; details: Data }[], file: string) {
+export function comparison(
+  lines: { number: string; details: Data }[],
+  file: string,
+  requireFull = false,
+) {
   const records = new Map<string, number[]>();
   for (const row of file.split(/\r?\n/)) {
     const [number, ...values] = row.split(',').map((x) => x.trim());
     requireThat(
-      number && values.length === 4 && !records.has(number),
-      'Use one staff number and four amounts per row',
+      number &&
+        (values.length === 6 || (!requireFull && values.length === 4)) &&
+        !records.has(number),
+      'Use one staff number and six amounts per row',
     );
     records.set(
       number,
@@ -119,8 +125,19 @@ export function comparison(lines: { number: string; details: Data }[], file: str
     const expected = records.get(number);
     requireThat(expected, 'Unknown or missing employee');
     const row: Data = { staff: number };
-    let ok = true;
-    for (const [i, key] of ['gross', 'paye', 'employeePension', 'net'].entries()) {
+    // Four-column historical evidence remains readable but cannot pass a full comparison.
+    let ok = expected.length === 6;
+    const keys = ok
+      ? ['gross', 'paye', 'employeePension', 'otherDeductions', 'net', 'employerCost']
+      : ['gross', 'paye', 'employeePension', 'net'];
+    if (ok)
+      details = {
+        ...details,
+        otherDeductions: money(
+          amount(details.deductions) - amount(details.paye) - amount(details.employeePension),
+        ),
+      };
+    for (const [i, key] of keys.entries()) {
       const delta = amount(details[key]) - expected[i];
       row[key] = details[key];
       row[key + 'Expected'] = money(expected[i]);

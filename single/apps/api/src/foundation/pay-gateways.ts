@@ -1,3 +1,4 @@
+import { livePayrollEnabled } from './payroll-pilot.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { requireThat } from './model.js';
@@ -76,6 +77,7 @@ export async function transact(
   initiate: boolean,
   request = fetch,
 ): Promise<Result> {
+  requireThat(!initiate || livePayrollEnabled(), 'Live salary payments are disabled');
   const c = credentials(property, i.gateway, i.vault);
   requireThat(
     /^[0-9]{10}$/.test(i.number) &&

@@ -60,6 +60,7 @@ type Settlement = {
   liabilities: { creditor: string; due: string; applied: string; remaining: string }[];
 };
 type State = {
+  pilotOnly?: boolean;
   documents?: { id: string; title: string; expires: string }[];
   training?: Fields[];
   setup?: { kind: string; task: string; status: string; employee?: string }[];
@@ -97,6 +98,11 @@ type State = {
   forms: Form[];
 };
 const labels: Fields = {
+  leaveDates: 'Unpaid working dates and fractions',
+  leaveId: 'Approved leave to cancel',
+  unpaidRule: 'Unpaid leave deduction method',
+  taxMode: 'PAYE method',
+  calendarDays: 'Calendar days in pay month',
   number: 'Staff number',
   login: 'Linked staff account',
   end: 'Through',
@@ -772,8 +778,13 @@ export function People({
         )}
       </details>
       <p className="pp-preview">
-        Only approved live batches send funds. Tax estimates require review. File separately. Use
-        secure references for supporting documents.
+        {state?.pilotOnly && (
+          <>
+            <strong>Parallel payroll only.</strong> Live salary payments and bank files are
+            disabled. Rehearsals leave staff purchases unpaid in the POS.{' '}
+          </>
+        )}
+        Review tax estimates and file separately. Use secure references for supporting documents.
       </p>
       {error && <p role="alert">{error}</p>}
       {message && <p role="status">{message}</p>}
@@ -835,58 +846,60 @@ export function People({
               ))}
           {area === 'People' && forms.some((f) => f.kind === 'Employee') && (
             <MigrationDesk
-              key={url}
+              key={'migration-' + url}
               open={openTask}
               rows={state.sheets?.find((s) => s.title === 'Staff migration register')?.rows ?? []}
             />
           )}
-          {area === 'People' && unlinked.length > 0 && (
-            <details className="pp-batch">
-              <summary>Accounts without a staff file · {unlinked.length}</summary>
-              <p>
-                Confirm identity and number before creating a file. Existing roles stay unchanged.
-              </p>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Staff login</th>
-                    <th>Identity check</th>
-                    <th>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {unlinked.map(([id, name]) => (
-                    <tr key={id}>
-                      <td>
-                        {name} · {id.slice(-6)}
-                      </td>
-                      <td>
-                        {unlinked.filter((x) => x[1] === name).length > 1
-                          ? 'Same name · verify account'
-                          : 'Check staff number'}
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            editForm('Employee');
-                            setSubject(id);
-                            requestAnimationFrame(() =>
-                              document
-                                .querySelector('.pp-fields')
-                                ?.scrollIntoView({ block: 'center' }),
-                            );
-                          }}
-                        >
-                          Prepare file
-                        </button>
-                      </td>
+          {area === 'People' &&
+            !state.sheets?.some((s) => s.title === 'Staff migration register') &&
+            unlinked.length > 0 && (
+              <details className="pp-batch">
+                <summary>Accounts without a staff file · {unlinked.length}</summary>
+                <p>
+                  Confirm identity and number before creating a file. Existing roles stay unchanged.
+                </p>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Staff login</th>
+                      <th>Identity check</th>
+                      <th>Action</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </details>
-          )}
+                  </thead>
+                  <tbody>
+                    {unlinked.map(([id, name]) => (
+                      <tr key={id}>
+                        <td>
+                          {name} · {id.slice(-6)}
+                        </td>
+                        <td>
+                          {unlinked.filter((x) => x[1] === name).length > 1
+                            ? 'Same name · verify account'
+                            : 'Check staff number'}
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              editForm('Employee');
+                              setSubject(id);
+                              requestAnimationFrame(() =>
+                                document
+                                  .querySelector('.pp-fields')
+                                  ?.scrollIntoView({ block: 'center' }),
+                              );
+                            }}
+                          >
+                            Prepare file
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </details>
+            )}
           {area === 'Self service' &&
             forms.some((f) => f.kind === 'Starter') &&
             state.sheets
@@ -985,7 +998,7 @@ export function People({
           )}
           {(area === 'Overview' || area === 'QR Admin' || area === 'People') && (
             <Commission
-              key={url}
+              key={'checks-' + url}
               records={records}
               forms={forms}
               open={(f, id) => {
@@ -1257,7 +1270,7 @@ export function People({
           )}
           {area === 'Payroll' && forms.some((f) => f.kind === 'Run') && (
             <SalaryScenario
-              key={url}
+              key={'batch-' + url}
               rates={state.sheets?.find((s) => s.title.startsWith('Contract cost'))?.rows ?? []}
             />
           )}
@@ -1602,8 +1615,29 @@ export function People({
                     trusted device.
                   </p>
                   <button disabled={busy} onClick={() => download('Slip', { period: x.period })}>
-                    Download preview PDF
+                    Download payslip PDF
                   </button>
+                  {forms.some(
+                    (f) =>
+                      f.kind === 'Request' &&
+                      f.fields
+                        .find((field) => field.key === 'requestType')
+                        ?.options?.includes('Payslip correction'),
+                  ) && (
+                    <button
+                      disabled={busy}
+                      onClick={() =>
+                        openTask('Request', {
+                          requestType: 'Payslip correction',
+                          start: x.period + '-01',
+                          end: x.period + '-01',
+                          reference: 'Payslip ' + x.period + ' - ',
+                        })
+                      }
+                    >
+                      Query this payslip
+                    </button>
+                  )}
                   <button
                     disabled={busy}
                     onClick={() => download('TaxStatement', { period: x.period })}

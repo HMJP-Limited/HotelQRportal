@@ -71,6 +71,15 @@ export function career(k: string, v: Data, rows: Entry[], today: string) {
     );
   }
 }
+export const exitRoles = [
+  'waiter',
+  'runner',
+  'cashier',
+  'kitchen',
+  'front_desk',
+  'housekeeping',
+  'bartender',
+];
 export async function revokeAtExit(
   tx: Tx,
   p: string,
@@ -90,19 +99,7 @@ export async function revokeAtExit(
   const assignments = await tx.roleAssignment.findMany({ where: { userId: login } });
   permit(
     assignments.length &&
-      assignments.every(
-        (a) =>
-          a.propertyId === p &&
-          [
-            'waiter',
-            'runner',
-            'cashier',
-            'kitchen',
-            'front_desk',
-            'housekeeping',
-            'bartender',
-          ].includes(a.role),
-      ),
+      assignments.every((a) => a.propertyId === p && exitRoles.includes(a.role)),
   );
   if (apply) {
     const changed = await tx.user.updateMany({

@@ -306,3 +306,192 @@ it('rehearses a year of synthetic staff without dispatching or posting', () => {
     }
   }
 });
+
+describe('January staff and payroll review cases', () => {
+  const leave = {
+    employee,
+    start: '2026-04-03',
+    end: '2026-04-06',
+    leaveType: 'Unpaid',
+    units: '2',
+  };
+  const step = (unpaidRule = 'Prorate') =>
+    entry('StepPolicy', { grade: 'G5', percent: '0', start, unpaidRule });
+  it.each([
+    ['Prorate', '2', '280000.00', '2'],
+    ['Prorate', '1.5', '285000.00', '1.5'],
+    ['Review only', '2', '300000.00', '0'],
+    ['Calendar dates', '2', '260000.00', '4'],
+  ])('calculates %s for %s working days', (policy, units, gross, unpaidDays) => {
+    expect(preview([step(policy), entry('Leave', { ...leave, units })])).toMatchObject({
+      gross,
+      unpaidDays,
+      calendarDays: '30',
+      leaveBasis: policy,
+    });
+  });
+  it('will not guess when the pay rate changes in an unpaid interval', () => {
+    const change = entry('Salary', { employee, start: '2026-04-06', ...salary, basic: '210000' });
+    expect(() => preview([step(), change, entry('Leave', leave)])).toThrow('exact unpaid');
+    expect(
+      preview([step(), change, entry('Leave', { ...leave, leaveDates: '2026-04-03,2026-04-06' })])
+        .gross,
+    ).toBe('304000.00');
+    expect(preview([step('Review only'), change, entry('Leave', leave)]).gross).toBe('325000.00');
+  });
+  it.each([
+    '2026-04-03,2026-04-03',
+    '2026-04-03=1.5,2026-04-06=0.5',
+    '2026-04-03,2026-04-07',
+    '2026-04-03',
+    '2026-04-31',
+    '2026-04-06=0.799',
+  ])('rejects invalid breakdown %s', (leaveDates) => {
+    expect(() => preview([step(), entry('Leave', { ...leave, leaveDates })])).toThrow();
+  });
+  it('allocates fractions once across months and checks component rounding', () => {
+    const f = { ...leave, start: '2026-04-29', end: '2026-05-03', units: '1.50' };
+    expect(() => preview([step(), entry('Leave', f)])).toThrow('across payroll months');
+    const rows = [
+      step(),
+      entry('Leave', { ...f, leaveDates: '2026-04-30=0.50,2026-05-02' }),
+      ...inputs,
+    ];
+    expect(payslip(rows, employee, '2026-04')).toMatchObject({
+      unpaidDays: '0.5',
+      gross: '295000.00',
+    });
+    expect(payslip(rows, employee, '2026-05')).toMatchObject({
+      unpaidDays: '1',
+      paidDays: '30',
+      calendarDays: '31',
+      gross: '290322.59',
+    });
+  });
+  it('holds a fully unpaid month for independent review', () => {
+    expect(() =>
+      preview([
+        step(),
+        entry('Leave', { ...leave, start: '2026-04-01', end: '2026-04-30', units: '30' }),
+      ]),
+    ).toThrow('Entire period unpaid');
+  });
+  it('counts leap days and retains the arrival month for overnight work', () => {
+    const time = {
+      employee,
+      arrival: '2026-04-30T22:00',
+      departure: '2026-05-01T06:00',
+      breakMinutes: '30',
+    };
+    expect(() => interval({ ...time, breakMinutes: '-1' })).toThrow();
+    const records = [...inputs, entry('Time', time)];
+    expect(payslip(records, employee, '2026-04')).toMatchObject({
+      timeBasis: 'Arrival month',
+      approvedMinutes: '450',
+    });
+    expect(payslip(records, employee, '2026-05').approvedMinutes).toBe('0');
+    expect(
+      payslip(
+        [entry('Declaration', { ...inputs[3].fields, year: '2028' }), ...inputs],
+        employee,
+        '2028-02',
+      ),
+    ).toMatchObject({ paidDays: '29', calendarDays: '29', gross: '300000.00' });
+  });
+  it('identifies effective PAYE bands and the exact approval of a fictional table', () => {
+    const rows = [entry('Declaration', { ...inputs[3].fields, year: '2027' }), ...inputs];
+    const base = payslip(rows, employee, '2027-01');
+    const table = {
+      ...entry('TaxTable', { start: '2027-01-01', instructions: '800000,0\nunlimited,10' }),
+      id: 'trial',
+      decided: new Date('2026-12-03T13:00:00Z'),
+    };
+    const next = payslip([table, ...rows], employee, '2027-01');
+    expect(base).toMatchObject({
+      paye: '29012.00',
+      taxSource: 'baseline-2026-v1',
+      taxYear: '2027',
+    });
+    expect(next).toMatchObject({
+      paye: '19173.33',
+      taxSource: 'trial',
+      taxYear: '2027',
+      taxEffective: '2027-01-01',
+      taxApprovedOn: table.decided.toISOString(),
+    });
+    expect(next.ruleVersion).not.toBe(base.ruleVersion);
+    expect(preview([table]).taxSource).toBe(base.taxSource);
+  });
+  it('does not allow netting errors across employees or using only totals', () => {
+    const rows = ['A', 'B'].map((number) => ({ employee: number, number, details: preview() }));
+    expect(() => reconcile(rows, 'CONTROL,600000,101224,498776,666000')).toThrow('each employee');
+    expect(() =>
+      reconcile(rows, 'A,300000,50612,249387,333000\nB,300000,50612,249389,333000'),
+    ).toThrow();
+    expect(() => reconcile([rows[0], rows[0]], 'A,300000,50612,249388,333000')).toThrow();
+    expect(() => reconcile([], '')).toThrow();
+  });
+});
+
+describe('Benefit valuations and authorised limits', () => {
+  const benefit = (benefitBasis: string) =>
+    entry('BenefitValue', { employee, period: '2026-04', value: '10000', benefitBasis });
+  it('keeps approved non-cash value out of cash earnings and pension', () => {
+    const base = preview(),
+      exempt = preview([benefit('Documented exemption')]);
+    expect(exempt).toMatchObject({ nonCash: '10000.00', taxableBenefit: '0.00', net: base.net });
+    expect(preview([benefit('Include in PAYE estimate')])).toMatchObject({
+      gross: base.gross,
+      employeePension: base.employeePension,
+      employerCost: base.employerCost,
+      taxableBenefit: '10000.00',
+      paye: '30812.00',
+    });
+    expect(() => preview([benefit('Included by provider')])).toThrow('external PAYE');
+    const external = [
+      entry('Policy', { ...policy, PAYE: 'External' }),
+      entry('External', { employee, period: '2026-04', scheme: 'PAYE', value: '4500' }),
+    ];
+    expect(preview([...external, benefit('Included by provider')]).paye).toBe('4500.00');
+    expect(() => preview([...external, benefit('Include in PAYE estimate')])).toThrow(
+      'provider treatment',
+    );
+  });
+  it.each([
+    ['Loan', 'Loans'],
+    ['Advance', 'Advances'],
+    ['Welfare', 'Welfare'],
+    ['Dues', 'Dues'],
+  ])('applies %s limits to the kobo', (category, recoveryClass) => {
+    const limit = entry('RecoveryLimit', { recoveryClass, percent: '1', start, end: '2026-04-30' });
+    const debit = (value: string) =>
+      entry('Adjustment', { employee, period: '2026-04', category, value });
+    expect(preview([limit, debit('3000')]).recovery).toBe('3000.00');
+    expect(() => preview([limit, debit('3000.01')])).toThrow('recovery limit');
+    expect(() => preview([limit, debit('2000'), debit('1100')])).toThrow();
+  });
+  it('counts recoveries, prior pay and scheme deductions against configured caps', () => {
+    for (const [recoveryClass, kind] of [
+      ['Corrections', 'Correction'],
+      ['Staff purchases', 'StaffPurchase'],
+      ['Total deductions', 'CycleReceipt'],
+    ]) {
+      const limit = entry('RecoveryLimit', {
+        recoveryClass,
+        percent: '0',
+        start,
+        end: '2026-04-30',
+      });
+      const debit = entry(kind, {
+        employee,
+        treatment: 'Recovery',
+        period: '2026-04',
+        value: '0.01',
+      });
+      expect(() => preview([limit, debit])).toThrow('recovery limit');
+      expect(
+        preview([{ ...limit, fields: { ...limit.fields, end: '2026-03-31' } }, debit]).recovery,
+      ).toBe('0.01');
+    }
+  });
+});

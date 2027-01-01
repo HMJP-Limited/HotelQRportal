@@ -10,6 +10,8 @@ it('keeps incomplete setup blocked and reopens expired checks', () => {
       milestoneStatus: 'Completed',
     }),
   ];
+  expect(launchSteps(a, '2026-01-01')[5].next).toBe('Review source records');
+  a.push(row('OpeningTrial'));
   expect(launchSteps(a, '2026-01-01')[5].next).toBe('Complete');
   expect(launchSteps(a, '2026-01-02')[5].progress).toBe('0%');
 });
@@ -172,11 +174,58 @@ it('invalidates the launch check when a reviewer grant is revoked', () => {
     }),
     ...grants,
   ];
-  expect(launchSteps(v, '2026-12-30')[6].next).toBe('Complete');
+  const members = grants.map(({ fields: { assignment } }) => ({
+    assignment,
+    id: assignment,
+    name: 'Reviewer',
+    role: 'accountant',
+    duty: null,
+    outlet: null,
+  }));
+  expect(
+    launchSteps(
+      v,
+      '2026-12-30',
+      members.map((m) => ({ ...m, id: 'one' })),
+    )[6].next,
+  ).toBe('Review source records');
+  expect(
+    launchSteps(
+      v,
+      '2026-12-30',
+      members.map((m) => ({ ...m, duty: 'Payroll' })),
+    )[6].next,
+  ).toBe('Review source records');
+  expect(launchSteps(v, '2026-12-30', members)[6].next).toBe('Complete');
   expect(
     launchSteps(
       [row('Grant', { assignment: 'a', duty: 'review', action: 'Revoke' }), ...v],
       '2026-12-30',
+      members,
     )[6].next,
   ).not.toBe('Complete');
+});
+
+it('requires a current reviewed explanation for each unlinked account at launch', () => {
+  const account = (id: string) => ({
+    id,
+    name: 'Test',
+    assignment: id,
+    role: 'accountant',
+    duty: null,
+    outlet: null,
+  });
+  const staff = [account('in'), account('out')];
+  const inputs = [
+    row('Employee', { login: 'in', number: 'X' }),
+    row('LaunchStep', {
+      launchTask: 'Staff import and login matching',
+      verifiedThrough: '2027-12-31',
+      milestoneStatus: 'Completed',
+    }),
+  ];
+  expect(launchSteps(inputs, '2027-01-01', staff)[2].next).toBe('Review source records');
+  inputs.push(row('StaffExclusion', { login: 'out', verifiedThrough: '2027-01-01' }));
+  expect(launchSteps(inputs, '2027-01-01', staff)[2].next).toBe('Complete');
+  expect(launchSteps(inputs, '2027-01-02', staff)[2].next).toBe('Review source records');
 });

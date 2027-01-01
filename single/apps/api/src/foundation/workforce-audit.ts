@@ -1,4 +1,4 @@
-import { amount, type Data } from './model.js';
+import { amount, type Data, type Member } from './model.js';
 import { money, type Entry } from './pay-engine.js';
 type Row = Entry & {
   decision?: string | null;
@@ -234,8 +234,8 @@ export function recoveryDrill(): Data[] {
   }));
 }
 import { acceptance, launchSteps } from './workforce-launch.js';
-export function readiness(rows: Entry[], today: string): Data[] {
-  const steps = launchSteps(rows, today);
+export function readiness(rows: Entry[], today: string, staff: Member[] = []): Data[] {
+  const steps = launchSteps(rows, today, staff);
   const trials = acceptance(rows, today);
   const actions = trials.map((x) => ({
     ...x,

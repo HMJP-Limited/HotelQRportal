@@ -303,3 +303,36 @@
 .workforce-checks > div > button:hover:enabled {background:#e2f2ef;color:#143e42}
 .workforce-checks span {justify-content:space-between;color:#125c51}
 .workforce-checks span[data-warning=true] {color:#9b4200;font-weight:700}
+
+@media (max-width: 760px) {
+  .pp-module .pp-migration, .pp-migration tbody, .pp-migration tr {
+    display: block;
+    min-width: 0;
+    width: 100%;
+  }
+  .pp-migration thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .pp-migration tr {
+    border-top: 2px solid var(--line);
+    margin-top: 12px;
+  }
+  .pp-module .pp-migration td {
+    display: grid;
+    grid-template-columns: 35% minmax(0, 1fr);
+    column-gap: 8px;
+    align-items: center;
+    max-width: none;
+    padding: 7px 0;
+  }
+  .pp-migration td::before {
+    content: attr(data-label);
+    font-weight: 600;
+    font-size: 12px;
+  }
+  .pp-migration td button {grid-column:2;}
+}

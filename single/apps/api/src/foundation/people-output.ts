@@ -75,42 +75,113 @@ export async function privateSlip(x: Data, closed = false, live = false) {
   text(x.period, 555, 790, 13, true, true);
   text('Staff number  ' + x.number, 40, 756, 16, true);
   text('NGN', 555, 756, 12, true, true);
-  let y = 730;
-  for (const [label, key] of [
+  const clip = (value: string, width: number) => {
+    const printable = value.replace(/[^ -~]/g, ' ');
+    if (normal.widthOfTextAtSize(printable, 10) <= width) return printable;
+    let length = printable.length;
+    while (length && normal.widthOfTextAtSize(printable.slice(0, length) + '...', 10) > width)
+      length--;
+    return printable.slice(0, length) + '...';
+  };
+  text(
+    clip('Monthly grade / rate basis   ' + (x.grades || 'See original register'), 510),
+    42,
+    731,
+    10,
+  );
+  text(
+    clip(
+      'Paid days ' +
+        (x.paidDays ?? '-') +
+        '   /   Unpaid ' +
+        (x.unpaidDays ?? '-') +
+        '   /   Calendar days ' +
+        (x.calendarDays ?? '-') +
+        '   /   ' +
+        (x.leaveBasis ?? 'See original policy'),
+      510,
+    ),
+    42,
+    716,
+    10,
+  );
+  text(
+    clip(
+      'Approved minutes ' +
+        (x.approvedMinutes ?? '-') +
+        '   /   ' +
+        (x.timeBasis ?? 'See original register') +
+        '   /   PAYE ' +
+        (x.taxMode ?? 'See original policy') +
+        '   /   Year ' +
+        (x.taxYear || x.period.slice(0, 4)),
+      510,
+    ),
+    42,
+    701,
+    10,
+  );
+  text(clip('Tax rule   ' + (x.ruleVersion || 'See original register'), 510), 42, 686, 10);
+  let y = 676;
+  const detail = {
+    ...x,
+    staffPurchases: x.staffPurchases || '0',
+    paidPeriods: x.paidPeriods || '0',
+    scheduled: x.scheduled || '0',
+  } as Data;
+  const rest =
+    amount(x.recovery || '0') -
+    amount(detail.staffPurchases) -
+    amount(detail.paidPeriods) -
+    amount(detail.scheduled);
+  detail.otherRecovery = money(rest);
+  const lines = [
     ['Basic', 'basic'],
     ['Housing', 'housing'],
     ['Transport', 'transport'],
     ['Other fixed pay', 'other'],
     ['Variable pay (includes overtime and service share)', 'variable'],
     ['Gross pay', 'gross'],
+    ...(x.nonCash ? [['Non-cash valuation (excluded from cash gross)', 'nonCash']] : []),
     ['Employee pension', 'employeePension'],
     ['PAYE', 'paye'],
     ['Housing fund', 'nhf'],
     ['Health', 'health'],
-    ['Other deductions', 'recovery'],
+    ['Scheduled loan instalments', 'scheduled'],
+    ['Staff purchases', 'staffPurchases'],
+    ['Earlier pay in this month', 'paidPeriods'],
+    ['Other deductions', 'otherRecovery'],
     ['Total deductions', 'deductions'],
     [closed ? 'Closed monthly net' : 'Estimated net', 'net'],
+    ['Employer pension', 'employerPension'],
+    ['Employer health', 'employerHealth'],
+    ['NSITF', 'nsitf'],
+    ['ITF', 'itf'],
+    ['Total employer cost (includes gross pay)', 'employerCost'],
     ['Reconciled monthly previews this year', ''],
     ['Gross', 'ytdGross'],
     ['PAYE', 'ytdPaye'],
     ['Employee pension', 'ytdEmployeePension'],
     ['Deductions', 'ytdDeductions'],
     ['Net', 'ytdNet'],
-  ]) {
-    y -= 29;
-    const highlight = ['gross', 'net', 'deductions', ''].includes(key);
+  ];
+  for (const [label, key] of lines) {
+    y -= 567 / lines.length;
+    const highlight = ['gross', 'net', 'deductions', 'employerCost', ''].includes(key);
     if (highlight)
-      page.drawRectangle({ x: 36, y: y - 7, width: 523, height: 25, color: rgb(0.87, 0.95, 0.93) });
-    text(label, 42, y, 11, highlight);
+      page.drawRectangle({ x: 36, y: y - 5, width: 523, height: 19, color: rgb(0.87, 0.95, 0.93) });
+    text(label, 42, y, 10, highlight);
     if (key)
       text(
-        Number(x[key]).toLocaleString('en-NG', {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        }),
+        detail[key] === undefined
+          ? 'See register'
+          : Number(detail[key]).toLocaleString('en-NG', {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            }),
         550,
         y,
-        11,
+        10,
         highlight,
         true,
       );
@@ -120,14 +191,20 @@ export async function privateSlip(x: Data, closed = false, live = false) {
       ? 'Check transfer status separately. This document does not certify filing.'
       : 'Parallel calculation only. This document does not certify payment or filing.',
     40,
-    110,
+    83,
     10,
     true,
   );
   text(
-    'Year totals include only reconciled monthly previews in HotelQR through this period.',
+    'Year totals exclude opening figures and off-cycle pay. Employer costs do not reduce net pay.',
     40,
-    90,
+    66,
+    10,
+  );
+  text(
+    'Questions? Choose Query this payslip in My Employment or contact HR with the period and staff number.',
+    40,
+    49,
     10,
   );
   return Buffer.from(await pdf.save()).toString('base64');

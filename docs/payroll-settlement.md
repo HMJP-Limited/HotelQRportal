@@ -2,6 +2,8 @@
 
 Use this workflow for a parallel monthly payroll check. Keep the existing payment, filing and accounting processes in place. HotelQR records evidence supplied by staff. It cannot confirm a bank transaction independently.
 
+See the [staff and payroll pilot guide](staff-payroll-pilot.md) for employee-level comparisons and the payment restrictions in this branch.
+
 ## Enable the desk
 
 In QR Admin → Settlement controls, enable the settlement desk, enter the change reference and reason, and send for approval by a different administrator. The desk starts disabled. Enable certificates and payroll exports to allow Payroll Review to download the private A4 report. Restrict downloads to trusted devices.

@@ -24,7 +24,8 @@ export function MigrationDesk({
       </summary>
       <p>
         Confirm staff identity against the register before inviting a login. Use the employee
-        workbook for batch entry. Keep account permissions unchanged.
+        workbook for batch entry. Confirm missing numbers after file approval. Shift windows are for
+        review only.
       </p>
       <input
         aria-label="Filter staff migration"
@@ -44,10 +45,17 @@ export function MigrationDesk({
       >
         Download follow-up list ({visible.length})
       </button>
-      <table>
+      <table className="pp-migration">
         <thead>
           <tr>
-            {['Account', 'Role', 'Staff file', 'Invitation expires', 'Next step'].map((x) => (
+            {[
+              'Account',
+              'Role and shift windows',
+              'Directory number',
+              'Staff file',
+              'HR invitation expires',
+              'Next step',
+            ].map((x) => (
               <th key={x}>{x}</th>
             ))}
           </tr>
@@ -55,23 +63,53 @@ export function MigrationDesk({
         <tbody>
           {visible.map((r) => (
             <tr key={r.login}>
-              <td>
+              <td data-label="Account">
                 {r.name} · {r.login?.slice(-6)}
                 {r.check}
               </td>
-              <td>{r.role}</td>
-              <td>
+              <td data-label="Role and shifts">
+                {r.role} · {r.windows || '0'} in 30 days
+              </td>
+              <td data-label="Directory no.">{r.directoryNumber || 'Missing'}</td>
+              <td data-label="Staff file">
                 {r.number} {r.status}
               </td>
-              <td>{r.expiry}</td>
-              <td>
+              <td data-label="HR invite expires">{r.expiry || '—'}</td>
+              <td data-label="Action">
                 {r.login && r.status && ['Unlinked', 'Expired'].includes(r.status) && (
                   <button onClick={() => open('StaffInvite', { login: r.login! })}>
                     Prepare invitation
                   </button>
                 )}
+                {r.fileId && !r.directoryNumber && r.number && !r.pendingNumber && (
+                  <button
+                    onClick={() =>
+                      open('DirectoryNumber', { employee: r.fileId!, number: r.number! })
+                    }
+                  >
+                    Confirm directory number
+                  </button>
+                )}
+                {r.pendingNumber && <span>Number awaiting approval</span>}
+                {r.fileId && r.directoryNumber && (
+                  <span>
+                    {r.directoryNumber.trim().toUpperCase() === r.number
+                      ? 'Matched'
+                      : 'Check numbers'}
+                  </span>
+                )}
                 {r.login && !r.number && r.status !== 'Pending review' && (
-                  <button onClick={() => open('Employee', { login: r.login! })}>
+                  <button
+                    onClick={() =>
+                      open('Employee', {
+                        login: r.login!,
+                        legalName: r.name || '',
+                        number: r.directoryNumber || '',
+                        department: r.department || '',
+                        position: r.position || '',
+                      })
+                    }
+                  >
                     Prepare file
                   </button>
                 )}

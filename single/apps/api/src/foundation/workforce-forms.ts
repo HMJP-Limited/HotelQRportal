@@ -1,3 +1,4 @@
+import { recoveryClasses } from './payroll-controls.js';
 import { outcomes } from './treasury-rehearsal.js';
 import { devices } from './clock-punch.js';
 import { providers, columns } from './compliance.js';
@@ -59,7 +60,7 @@ form(
   'Settlement',
   'pay',
   'run providerLines reference',
-  'Compare reconciled employee amounts. Enter one headerless row per employee with staff number, gross, PAYE, employee pension and net in NGN. Submit a corrected check after resolving differences.',
+  'Compare reconciled employee amounts. Enter one headerless row per employee with staff number, gross, PAYE, employee pension, other deductions, net and employer cost in NGN. Submit a corrected check after resolving differences.',
 );
 form(
   'GatewayTest',
@@ -374,7 +375,7 @@ form(
   'QR Admin',
   'admin',
   'start instructions reference',
-  'Use a verified law reference. Enter one band per line as width in whole NGN,percentage. Finish with unlimited,percentage. Use only for future tax years after independent legal verification.',
+  'Use a verified law reference. Enter one band per line as width in whole NGN,percentage. Finish with unlimited,percentage. Use the first day of an unprocessed tax year. Independently verify the reference before approval.',
 );
 form(
   'Grade',
@@ -493,8 +494,8 @@ form(
   'Leave ledger',
   'Attendance',
   'time',
-  'employee leaveType start end units reference',
-  'Record approved working days against the contract. Keep unpaid adjustments separate.',
+  'employee leaveType start end units leaveDates reference',
+  'Use approved working days. For unpaid leave spanning rates or months list dates, for example 2027-01-08, 2027-01-11=0.5. The sum must equal the units.',
 );
 form(
   'Balance',
@@ -646,7 +647,7 @@ form(
   'Payroll',
   'creditManager',
   'employee period value reference',
-  'Set the maximum authorised purchases for one payroll month. Enter zero to stop new requests. Record the signed authority and legal basis. Director approval required except for Super Admin.',
+  'Set the maximum authorised purchases for one payroll month. Enter zero to stop new requests. Record the signed authority and legal basis. Requires independent director approval.',
 );
 form(
   'ReleasePurchase',
@@ -654,7 +655,7 @@ form(
   'Payroll',
   'creditManager',
   'orderNumber reference',
-  'Release an incorrectly assigned order before a payroll run is approved. Director approval required except for Super Admin.',
+  'Release an incorrectly assigned order before a payroll run is approved. Requires independent director approval.',
 );
 form(
   'StaffPurchase',
@@ -662,7 +663,7 @@ form(
   'Payroll',
   'creditManager',
   'employee orderNumber period value reference',
-  'Select the authorised buyer, not the cashier. Enter the full unpaid order number, payroll month, NGN amount and signed authorisation reference. Director approval required except for Super Admin.',
+  'Select the authorised buyer, not the cashier. Enter the full unpaid order number, payroll month, NGN amount and signed authorisation reference. Requires independent director approval.',
 );
 form(
   'Adjustment',
@@ -702,7 +703,7 @@ form(
   'Settlement',
   'review',
   'run providerLines reference',
-  'For independent internal totals enter CONTROL,gross,deductions,net,employer cost using NGN amounts. Or paste independent NGN results without a header. One row per employee in the order staff number, gross, deductions, net, employer cost. Exact match required.',
+  'Paste independent NGN results without a header. Totals alone are not sufficient. One row per employee in the order staff number, gross, deductions, net, employer cost. Exact match required.',
 );
 form(
   'Payment',
@@ -765,8 +766,8 @@ form(
   'Request leave',
   'Self service',
   'self',
-  'leaveType start end units reference',
-  'Choose the full absence interval and the working days to deduct. Your supervisor or HR must approve it. Use a reference without medical details.',
+  'leaveType start end units leaveDates reference',
+  'Enter the full absence and working days. For unpaid leave across rate or month boundaries list dates, e.g. 2027-01-08, 2027-01-11=0.5. Omit medical details.',
 );
 form(
   'Request',
@@ -828,6 +829,8 @@ const toggle: Record<string, string[]> = Object.fromEntries(
   features.map((k) => [k, ['Disabled', 'Enabled']]),
 );
 const choices: Record<string, string[]> = {
+  recoveryClass: recoveryClasses,
+  benefitBasis: ['Documented exemption', 'Include in PAYE estimate', 'Included by provider'],
   filingStep: [
     'Prepared',
     'Reviewed',
@@ -898,7 +901,7 @@ const choices: Record<string, string[]> = {
   lossType: ['Stock shortage', 'Till shortage', 'Till overage', 'Breakage', 'Damage'],
   investigation: ['Open', 'Investigating', 'Cleared', 'Referred'],
   scenario: outcomes,
-  unpaidRule: ['Review only', 'Prorate'],
+  unpaidRule: ['Review only', 'Prorate', 'Calendar dates'],
   provider: providers,
   terminalModel: [...devices],
   response: ['Submitted', 'Accepted', 'Rejected'],
@@ -1070,7 +1073,7 @@ const defaults: Data = {
   otherRelief: '0',
   rent: '0',
 };
-export function descriptor(k: string) {
+export function descriptor(k: string, kind?: string) {
   const type = ['day', 'start', 'end', 'verifiedThrough', 'deadline', 'accessUntil'].includes(k)
     ? 'date'
     : ['arrival', 'departure'].includes(k)
@@ -1081,24 +1084,29 @@ export function descriptor(k: string) {
             k.endsWith('Rate') ||
             ['minutes', 'payDay', 'points', 'units', 'percent', 'breakMinutes'].includes(k)
           ? 'number'
-          : k === 'providerLines' || k === 'instructions'
+          : k === 'leaveDates' || k === 'providerLines' || k === 'instructions'
             ? 'textarea'
             : 'text';
   return {
     key: k,
     type,
-    options: choices[k],
+    options: kind === 'Benefit' && k === 'provider' ? undefined : choices[k],
     initial: defaults[k],
-    optional: k === 'accessUntil' || k === 'login' || k === 'payPeriod',
+    optional:
+      k === 'leaveDates' ||
+      k === 'accessUntil' ||
+      (k === 'login' && kind !== 'StaffExclusion') ||
+      k === 'payPeriod',
   };
 }
 export function validate(kind: string, v: Data) {
   const form = forms[kind];
   requireThat(form && Object.keys(v).every((k) => form.keys.includes(k)), 'Unexpected fields');
   for (const k of form.keys) {
-    const { type, options, optional } = descriptor(k),
+    const { type, options, optional } = descriptor(k, kind),
       val = v[k];
-    if (['accessUntil', 'payPeriod'].includes(k) && (val === undefined || val === '')) continue;
+    if (['accessUntil', 'payPeriod', 'leaveDates'].includes(k) && (val === undefined || val === ''))
+      continue;
     requireThat(
       typeof val === 'string' &&
         (optional || !!val) &&
@@ -1194,7 +1202,7 @@ form(
   'QR Admin',
   'admin',
   'grade start end percent unpaidRule reference',
-  'Apply a simple annual increase to grade components on the anniversary of the contract. Overrides remain fixed. Prorate excludes approved unpaid leave days. Schedule future terms only.',
+  'Apply a simple annual increase to grade components on the anniversary of the contract. Overrides remain fixed. Prorate deducts approved working-day units. Calendar dates deducts the entire unpaid interval, including rest days. Review only leaves gross unchanged.',
 );
 form(
   'FilingImage',
@@ -1906,4 +1914,74 @@ form(
   'self',
   'inviteId legalName contact emergency residence previousEmployment documentReference bank lastFour pensionReference taxReference attestation',
   'Enter the invitation ID from My Employment. Use protected document references only. Never enter full bank, identity or tax numbers. HR checks the details before opening a staff record.',
+);
+
+form(
+  'Accrual',
+  'Monthly leave accrual',
+  'Attendance',
+  'hr',
+  'employee leaveType period units reference',
+  'Credit the approved working days once per completed month and type. Supply the policy reference.',
+);
+form(
+  'CancelLeave',
+  'Cancel approved leave',
+  'Attendance',
+  'hr',
+  'employee leaveId reference',
+  'Return the original leave units and remove the absence after independent review. Reconciled periods require a correction.',
+);
+
+form(
+  'DirectoryNumber',
+  'Confirm directory number',
+  'People',
+  'hr',
+  'employee number reference',
+  'After independent approval, fill a blank staff number on the linked local account. Existing numbers and roles cannot be changed here.',
+);
+
+const yearFields =
+  'employee period gross paye employeePension otherDeductions net employerCost reference';
+form(
+  'YearOpening',
+  'Prior payroll through month',
+  'Payroll',
+  'pay',
+  yearFields,
+  'Enter verified prior year-to-date figures through the last completed external month, before the first internal pay for this employee. Exclude PAYE and employee pension from other deductions. Control register only.',
+);
+form(
+  'YearCheck',
+  'Independent year-to-date comparison',
+  'Payroll',
+  'pay',
+  yearFields,
+  'Enter independent totals through the latest month including opening figures, reconciled monthly pay and approved supplements. Other deductions exclude PAYE and employee pension. Review differences in the year-to-date register.',
+);
+form(
+  'RecoveryLimit',
+  'Deduction limits by class',
+  'Payroll',
+  'pay',
+  'recoveryClass start end percent reference',
+  'Set an approved maximum percentage of cash gross. Use full months and a signed policy reference. A breach holds the preview for review. A zero limit blocks that category.',
+);
+form(
+  'BenefitValue',
+  'Non-cash benefit valuation',
+  'Payroll',
+  'pay',
+  'employee period benefit value benefitBasis reference',
+  'Use an enrolled benefit and signed valuation. Only Include in PAYE estimate adds the approved value to the estimate base. Provider treatment requires External PAYE. These values never add cash or create deductions for the benefit itself.',
+);
+
+form(
+  'StaffExclusion',
+  'Explain a non-payroll account',
+  'People',
+  'hr',
+  'login outcomeNote verifiedThrough reference',
+  'Record a signed reason for excluding an unlinked account from onboarding. This does not disable the account or remove an employee from payroll. A new staff file supersedes this exception.',
 );
