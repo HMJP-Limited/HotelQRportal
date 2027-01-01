@@ -641,6 +641,30 @@ form(
   'Enter only the last four digits. Check payee changes independently with a previously verified contact. Store full bank data with the bank.',
 );
 form(
+  'PurchaseLimit',
+  'Staff purchase limits',
+  'Payroll',
+  'creditManager',
+  'employee period value reference',
+  'Set the maximum authorised purchases for one payroll month. Enter zero to stop new requests. Record the signed authority and legal basis. Director approval required except for Super Admin.',
+);
+form(
+  'ReleasePurchase',
+  'Release staff purchase',
+  'Payroll',
+  'creditManager',
+  'orderNumber reference',
+  'Release an incorrectly assigned order before a payroll run is approved. Director approval required except for Super Admin.',
+);
+form(
+  'StaffPurchase',
+  'Assign staff purchase',
+  'Payroll',
+  'creditManager',
+  'employee orderNumber period value reference',
+  'Select the authorised buyer, not the cashier. Enter the full unpaid order number, payroll month, NGN amount and signed authorisation reference. Director approval required except for Super Admin.',
+);
+form(
   'Adjustment',
   'Variable pay',
   'Payroll',

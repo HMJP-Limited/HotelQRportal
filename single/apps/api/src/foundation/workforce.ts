@@ -1,3 +1,4 @@
+import { purchaseOrder, checkLimit, recoverPurchases } from './staff-purchases.js';
 import * as review364 from './review364.js';
 import * as rollout344 from './operations344.js';
 import * as rollout from './operations334.js';
@@ -170,6 +171,8 @@ const gates: Data = {
   Leave: 'leave',
   Balance: 'leave',
   Adjustment: 'benefits',
+  PurchaseLimit: 'benefits',
+  StaffPurchase: 'benefits',
   Pool: 'servicePool',
   TeamPool: 'servicePool',
   HireLink: 'recruitment',
@@ -305,7 +308,12 @@ export async function workforce(
     ...JSON.parse(crypto.decrypt(sealed)),
     comment: reason ? crypto.decrypt(reason) : undefined,
   }));
-  const rows = all.filter((x) => x.decision === 'Approved');
+  const released = new Set(
+    all
+      .filter((x) => x.kind === 'ReleasePurchase' && x.decision === 'Approved')
+      .map((x) => x.fields.referenceId),
+  );
+  const rows = all.filter((x) => x.decision === 'Approved' && !released.has(x.id));
   const grant = (d: string) =>
     ops.specialist(
       rows,
@@ -340,7 +348,32 @@ export async function workforce(
     CandidateStage: 'recruitmentDesk',
     WelfareAward: 'welfareDesk',
   };
+  const creditRole = (role: string, site?: string) =>
+    mine.some(
+      (r) =>
+        r.role === role &&
+        (!r.outlet ||
+          (!['group_admin', 'director'].includes(role) && (!site || r.outlet === site))) &&
+        user.roles.some(
+          (u) => u.propertyId === p && u.role === role && (u.outletId ?? null) === r.outlet,
+        ),
+    );
+  const directCredit = creditRole('group_admin');
+  const creditDirector = creditRole('director');
+  const managesCredit = (outlet?: string) =>
+    ['group_admin', 'director', 'property_admin', 'hotel_manager', 'accountant', 'manager'].some(
+      (r) => creditRole(r, outlet),
+    );
+  const creditKind = (k: string) =>
+    ['PurchaseLimit', 'StaffPurchase', 'ReleasePurchase'].includes(k);
+  const eligibleBuyer = (e: RecordRow) =>
+    !!e.fields.login &&
+    staff.some((s) => s.id === e.fields.login) &&
+    rows.some(
+      (x) => x.kind === 'PurchaseLimit' && x.fields.employee === e.id && amount(x.fields.value) > 0,
+    );
   const rights: Record<string, boolean> = {
+    creditManager: managesCredit(),
     admin,
     hr,
     pay,
@@ -431,6 +464,7 @@ export async function workforce(
                 a.kind === 'Starter' && a.decision !== 'Declined' && a.fields.inviteId === r.id,
             ),
         ))) &&
+    (k !== 'StaffPurchase' || (policy?.preview === 'Enabled' && employees.some(eligibleBuyer))) &&
     (k !== 'MyContacts' || (!!me && enabled('Personnel files'))) &&
     (k !== 'OpeningTrial' || policy?.preview === 'Enabled') &&
     (k !== 'PayInquiry' || (desk && review)) &&
@@ -451,6 +485,14 @@ export async function workforce(
   const teamScope = (v: Data) => hr || team.some((x) => x.id === v.employee);
   const canSee = (r: RecordRow) => {
     const k = r.kind;
+    if (creditKind(k))
+      return (
+        creditDirector ||
+        directCredit ||
+        pay ||
+        r.author === who ||
+        (!!me && me.id === r.fields.employee)
+      );
     if (fullAccess) return true;
     if (k === 'PayInquiry') return review && desk;
     if (k === 'FilingStage' || k === 'FilingLayout') return pay || review;
@@ -514,6 +556,8 @@ export async function workforce(
   };
   const canReview = (r: RecordRow) => {
     if (r.decision || !canSee(r)) return false;
+    if (creditKind(r.kind))
+      return creditDirector && r.author !== who && (!me || r.fields.employee !== me.id);
     if (
       fullAccess &&
       !(r.kind === 'Grant' && mine.some((a) => a.assignment === r.fields.assignment))
@@ -1253,6 +1297,10 @@ export async function workforce(
           s,
           s.replaceAll('_', ' '),
         ]);
+      if (key === 'employee' && k === 'StaffPurchase')
+        return employees
+          .filter((e) => eligibleBuyer(e) && e.fields.login !== who)
+          .map((e) => [e.id, e.fields.number + ' · ' + e.fields.legalName]);
       if (key === 'employee' && scoped[k] && !hr)
         return employees.map((e) => [e.id, e.fields.number]);
       if (key === 'employee')
@@ -3129,7 +3177,12 @@ export async function workforce(
     requireThat(!all.some((x) => x.id === input.id), 'Already submitted');
   }
   const k = deciding ? target!.kind : input.kind,
-    v = deciding ? target!.fields : input.fields;
+    v = deciding ? target!.fields : { ...input.fields };
+  const direct = !deciding && creditKind(k) && directCredit;
+  if (direct) {
+    permit(independent === 'Executive MFA');
+    await evidence(tx, p, who, 'workforce_records', input.id, independent);
+  }
   permit(enabled(modules[k]));
   if (deciding && k === 'PersonnelCase' && v.caseType) {
     v.personnelStage = v.caseType;
@@ -3172,7 +3225,103 @@ export async function workforce(
     delete copy.sampled;
     delete copy.merchant;
     validate(k, copy);
+  } else if (k === 'StaffPurchase') {
+    const employee = employees.find((e) => e.id === v.employee);
+    permit(employee && eligibleBuyer(employee) && employee.fields.login !== who);
+    if (deciding) {
+      const { orderId: __, revision: ___, ...original } = v;
+      validate(k, original);
+    } else validate(k, v);
+    const bill = await purchaseOrder(tx, p, v);
+    permit(deciding || managesCredit(bill.outletId));
+    Object.assign(v, {
+      employee: employee.id,
+      orderNumber: bill.number,
+      orderId: bill.id,
+      revision: String(bill.financialRevision),
+    });
+    requireThat(
+      v.period >=
+        new Intl.DateTimeFormat('sv-SE', { timeZone: hotel.tz }).format(bill.placedAt).slice(0, 7),
+      'Select a payroll month on or after the purchase',
+    );
+    checkLimit(
+      all.filter((r) => !released.has(r.id)),
+      v,
+      deciding ? target!.id : undefined,
+    );
+    if (deciding || direct)
+      await tx.auditLog.create({
+        data: {
+          propertyId: p,
+          actorId: who,
+          actorType: 'staff',
+          action: 'staff.purchase.assigned',
+          targetType: 'order',
+          targetId: bill.id,
+          after: {
+            purchase: deciding ? target!.id : input.id,
+            login: employee.fields.login,
+            period: v.period,
+          },
+        },
+      });
+  } else if (k === 'ReleasePurchase') {
+    if (deciding) {
+      const { referenceId: _, ...original } = v;
+      validate(k, original);
+    } else validate(k, v);
+    const charge = rows.find(
+      (r) =>
+        r.kind === 'StaffPurchase' && r.fields.orderNumber === v.orderNumber.trim().toUpperCase(),
+    );
+    requireThat(
+      charge && (!deciding || v.referenceId === charge.id),
+      'Select a current approved staff purchase',
+    );
+    requireThat(
+      !rows.some((r) => r.kind === 'Run' && r.fields.period === charge.fields.period),
+      'Purchase already included in approved payroll',
+    );
+    permit(direct || (who !== charge.author && (!deciding || target!.author !== who)));
+    v.referenceId = charge.id;
+    if (!deciding)
+      permit(
+        managesCredit(
+          (await tx.order.findUniqueOrThrow({ where: { id: charge.fields.orderId } })).outletId,
+        ),
+      );
+    if (deciding || direct)
+      await tx.auditLog.create({
+        data: {
+          propertyId: p,
+          actorId: who,
+          actorType: 'staff',
+          action: 'staff.purchase.released',
+          targetType: 'order',
+          targetId: charge.fields.orderId,
+          after: { purchase: charge.id },
+        },
+      });
   } else if (k !== 'MyContacts') validate(k, v);
+  if (k === 'PurchaseLimit' || k === 'StaffPurchase') {
+    permit(
+      policy?.benefits === 'Enabled' && policy.preview === 'Enabled' && hotel.currency === 'NGN',
+    );
+    requireThat(
+      employees.some(
+        (e) =>
+          e.id === v.employee &&
+          e.fields.login &&
+          !['Agency', 'Contractor'].includes(e.fields.employment),
+      ),
+      'Choose an employee with a linked login',
+    );
+    requireThat(
+      !rows.some((r) => r.kind === 'Run' && r.fields.period === v.period),
+      'Payroll already approved for this period',
+    );
+  }
   if (k === 'Rehearsal') {
     permit(desk);
     dryRun(v);
@@ -5045,7 +5194,18 @@ export async function workforce(
       ),
       'Period already reconciled',
     );
+    requireThat(
+      !all.some(
+        (r) =>
+          ((r.kind === 'StaffPurchase' && r.fields.period === v.period) ||
+            (r.kind === 'ReleasePurchase' &&
+              rows.some((c) => c.id === r.fields.referenceId && c.fields.period === v.period))) &&
+          !r.decision,
+      ),
+      'Review pending staff purchases before closing payroll',
+    );
     lines = preview(rows, v.period);
+    await recoverPurchases(tx, p, rows, v.period, lines, false, who, target?.id ?? input.id);
     requireThat(
       payBridge({ kind: k, id: 'draft', fields: v, lines }, []).every(
         (x) => x.check === 'Balanced',
@@ -5074,6 +5234,7 @@ export async function workforce(
         'Recalculate after changes',
       );
       reconcile(run.lines, v.providerLines);
+      await recoverPurchases(tx, p, rows, run.fields.period, run.lines, deciding, who, run.id);
     } else {
       unique('reference');
       requireThat(
@@ -5098,7 +5259,10 @@ export async function workforce(
     await tx.$executeRaw`update workforce_records set decision='Approved',reason=${crypto.encrypt(input.reason)},reviewer=${who},decided=clock_timestamp() where property_id=${p} and id=${target!.id}`;
   } else {
     const sealed = crypto.encrypt(JSON.stringify({ fields: v, reason: input.reason, lines }));
-    await tx.$executeRaw`insert into workforce_records(property_id,id,author,kind,sealed) values(${p},${input.id},${who},${k},${sealed})`;
+    if (direct)
+      await tx.$executeRaw`insert into workforce_records(property_id,id,author,kind,sealed,decision,reviewer,decided) values(${p},${input.id},${who},${k},${sealed},'Approved',${who},clock_timestamp())`;
+    else
+      await tx.$executeRaw`insert into workforce_records(property_id,id,author,kind,sealed) values(${p},${input.id},${who},${k},${sealed})`;
     if (k === 'FilingImage' || k === 'Document' || k === 'Guide') {
       const page = crypto.encrypt(await cleanScan(input.scan!));
       await tx.$executeRaw`insert into workforce_scans(property_id,record_id,sealed) values(${p},${input.id},${page})`;

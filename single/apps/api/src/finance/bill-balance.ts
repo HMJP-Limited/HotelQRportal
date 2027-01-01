@@ -65,6 +65,21 @@ export function portionPaymentState(portion: {
 }
 
 export async function assertNoPendingCorrection(tx: Prisma.TransactionClient, orderId: string) {
+  const hold = await tx.auditLog.findFirst({
+    where: {
+      targetType: 'order',
+      targetId: orderId,
+      action: {
+        in: ['staff.purchase.assigned', 'staff.purchase.released', 'staff.purchase.deducted'],
+      },
+    },
+    orderBy: { createdAt: 'desc' },
+    select: { action: true },
+  });
+  if (hold?.action === 'staff.purchase.assigned')
+    throw new ConflictException(
+      'Assigned to salary credit. Ask Payroll to release the purchase before collecting another payment.',
+    );
   const count = await tx.managerActionRequest.count({
     where: { orderId, status: { in: ['pending', 'approved', 'executing', 'failed'] } },
   });

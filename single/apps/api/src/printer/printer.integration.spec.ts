@@ -85,6 +85,8 @@ describe('FR-KT-008 durable thermal-printer fallback', () => {
   });
 
   afterAll(async () => {
+    await prisma.payment.deleteMany({ where: { orderId: { in: orderIds } } });
+    await prisma.orderEvent.deleteMany({ where: { orderId: { in: orderIds } } });
     await prisma.printJob.deleteMany({ where: { orderId: { in: orderIds } } });
     await prisma.orderItem.deleteMany({ where: { orderId: { in: orderIds } } });
     await prisma.order.deleteMany({ where: { id: { in: orderIds } } });
@@ -130,7 +132,39 @@ describe('FR-KT-008 durable thermal-printer fallback', () => {
   it('queues one immutable ESC/POS payload per eligible order and excludes synthetic orders', async () => {
     const orderId = await createOrder(false);
     const syntheticId = await createOrder(true);
+    expect(await printers.enqueueOrder(orderId)).toEqual({ skipped: true });
+    await prisma.payment.create({
+      data: {
+        orderId,
+        provider: 'hotel_manual',
+        method: 'manual_pos',
+        status: 'captured',
+        amountMinor: 500,
+        idempotencyKey: randomUUID(),
+        capturedAt: new Date(),
+      },
+    });
+    expect(await printers.enqueueEligible()).toBe(0);
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).status).toBe(
+      'placed',
+    );
+    await prisma.payment.create({
+      data: {
+        orderId,
+        provider: 'hotel_manual',
+        method: 'manual_pos',
+        status: 'captured',
+        amountMinor: 500,
+        idempotencyKey: randomUUID(),
+        capturedAt: new Date(),
+      },
+    });
     expect(await printers.enqueueEligible()).toBe(1);
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).status).toBe(
+      'accepted',
+    );
+    expect(await printers.enqueueEligible()).toBe(0);
+    expect(await prisma.orderEvent.count({ where: { orderId, toStatus: 'accepted' } })).toBe(1);
     const job = await printers.enqueueOrder(orderId);
     expect(job).toMatchObject({
       propertyId,
@@ -245,6 +279,10 @@ describe('FR-KT-008 durable thermal-printer fallback', () => {
         throw Error('rollback kitchen routing fixture');
       }),
     ).rejects.toThrow('rollback kitchen routing fixture');
+    await prisma.order.update({
+      where: { id },
+      data: { status: 'accepted', acceptedAt: new Date() },
+    });
     await printers.enqueueOrder(id);
     adapter.sends = [];
     adapter.failAt = 2;
@@ -283,6 +321,10 @@ describe('FR-KT-008 durable thermal-printer fallback', () => {
           unitPriceMinor: 150,
           linePriceMinor: 150,
         },
+      });
+      await prisma.order.update({
+        where: { id },
+        data: { status: 'accepted', acceptedAt: new Date() },
       });
       await printers.enqueueOrder(id);
       adapter.sends = [];

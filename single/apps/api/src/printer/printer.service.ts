@@ -1,3 +1,4 @@
+import { acceptPaidKitchen } from './paid-kitchen.js';
 import { timedBill, orderClock } from '../finance/bill-balance.js';
 import { outletRules } from './profiles.js';
 import { printRule } from '@hotelqr/contracts';
@@ -128,7 +129,7 @@ export class PrinterService {
     if (
       !order ||
       order.isSynthetic ||
-      order.status !== 'placed' ||
+      !['accepted', 'preparing'].includes(order.status) ||
       (order.releaseAt && order.releaseAt > new Date())
     ) {
       return { skipped: true } as const;
@@ -279,9 +280,11 @@ export class PrinterService {
   }
 
   async enqueueEligible(limit = 100) {
+    await acceptPaidKitchen(this.prisma, limit);
     const orders = await this.prisma.order.findMany({
       where: {
-        status: 'placed',
+        status: { in: ['accepted', 'preparing'] },
+        acceptedAt: { gte: new Date(Date.now() - 600_000) },
         isSynthetic: false,
         OR: [{ releaseAt: null }, { releaseAt: { lte: new Date() } }],
         printJob: null,

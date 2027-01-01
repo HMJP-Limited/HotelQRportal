@@ -686,6 +686,7 @@ test('kitchen terminal bottom menu keeps the current outlet across stages', asyn
     await expect(page.locator('.kds-list tbody tr')).toContainText(n);
     expect(new URL(page.url()).searchParams.get('outletId')).toBe(outletId);
   }
+  await nav.getByRole('link', { name: 'New ticket', exact: true }).click();
   state.tickets.push({
     ...state.tickets[1],
     id: 'fresh',
@@ -694,6 +695,13 @@ test('kitchen terminal bottom menu keeps the current outlet across stages', asyn
     placedAt: new Date(now + 1).toISOString(),
   });
   const refresh = page.getByRole('button', { name: 'Refresh kitchen tickets', exact: true });
+  await refresh.click();
+  await expect(page.locator('.kds-list')).toContainText('K-104');
+  expect(prints).toHaveLength(0);
+  Object.assign(state.tickets.at(-1)!, {
+    status: 'accepted',
+    acceptedAt: new Date(now + 2000).toISOString(),
+  });
   await refresh.click();
   await expect(page.getByText('#K-104 submitted to Windows.')).toBeVisible();
   await refresh.click();

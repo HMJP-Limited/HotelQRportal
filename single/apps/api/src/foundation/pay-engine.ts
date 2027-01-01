@@ -250,7 +250,11 @@ export function payslip(rows: Entry[], employee: string, period: string) {
   const paidPeriods = person
     .filter((x) => x.kind === 'CycleReceipt' && x.fields.period === period)
     .reduce((s, x) => s + amount(x.fields.value), 0);
+  const staffPurchases = person
+    .filter((x) => x.kind === 'StaffPurchase' && x.fields.period === period)
+    .reduce((sum, x) => sum + amount(x.fields.value), 0);
   const recovery =
+    staffPurchases +
     paidPeriods +
     scheduled +
     correction('Recovery') +
@@ -321,6 +325,11 @@ export function payslip(rows: Entry[], employee: string, period: string) {
   const annual = annualTax(chargeable, table ? parseTable(table.fields.instructions) : undefined);
   const paye = scheme('PAYE', ratio(annual, 1, 12), '100');
   const net = gross - employeePension - nhf - health - paye - recovery;
+  if (staffPurchases)
+    requireThat(
+      (gross - net) * 3 <= gross,
+      'Review deductions exceeding one third of gross pay before recovering staff purchases',
+    );
   requireThat(net >= 0 && gross > 0, 'Check pay and deductions');
   const time = person
     .filter((x) => x.kind === 'Time' && x.fields.arrival.startsWith(period))
@@ -354,6 +363,7 @@ export function payslip(rows: Entry[], employee: string, period: string) {
     paye,
     ...(paidPeriods ? { paidPeriods } : {}),
     scheduled,
+    ...(staffPurchases ? { staffPurchases } : {}),
     recovery,
     deductions,
     net,

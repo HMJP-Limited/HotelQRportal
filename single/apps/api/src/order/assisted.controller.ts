@@ -745,12 +745,10 @@ export class AssistedOrderController {
           id: order.id,
           outletId,
           isSynthetic: false,
-          status: { in: ['placed', 'accepted', 'preparing'] },
+          status: { in: ['accepted', 'preparing'] },
           printJob: null,
-          OR: [
-            { releaseAt: null, placedAt: { gte: after, lte: now } },
-            { releaseAt: { gte: after, lte: now } },
-          ],
+          acceptedAt: { gte: after, lte: now },
+          OR: [{ releaseAt: null }, { releaseAt: { lte: now } }],
         },
         select: { id: true },
       });

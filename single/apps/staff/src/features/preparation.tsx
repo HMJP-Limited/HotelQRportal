@@ -269,7 +269,12 @@ export function Preparation({
     )
       return;
     const t = cross.find(
-      (t) => t.work && t.auto && t.destination === receiver && t.print_state === 'pending',
+      (t) =>
+        t.work &&
+        t.auto &&
+        t.destination === receiver &&
+        t.print_state === 'pending' &&
+        (t.section !== 'food' || ['accepted', 'preparing'].includes(t.stage)),
     );
     if (t) void act(t, 'auto_claim');
   }, [receiver, board.dataUpdatedAt, busy, page]);

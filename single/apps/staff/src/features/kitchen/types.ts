@@ -36,6 +36,7 @@ export interface Ticket extends OrderTiming {
   revision: number;
   placedAt: string;
   releaseAt?: string | null;
+  acceptedAt?: string | null;
   scheduledFor: string | null;
   notes: string | null;
   items: TicketItem[];

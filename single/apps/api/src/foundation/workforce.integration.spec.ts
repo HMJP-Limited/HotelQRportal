@@ -345,6 +345,73 @@ it('separates employee records, approvals, previews, provider totals and self-se
   ).rejects.toThrow();
   await submit(pay, peer, 'CostBase', { period, value: '1000000', units: '100', reference });
 
+  const purchaseSite = await db.outlet.create({
+    data: { propertyId, type: 'restaurant', nameI18n: { en: 'Staff meals' } },
+  });
+  const ticket = await db.order.create({
+    data: {
+      propertyId,
+      outletId: purchaseSite.id,
+      number: uuid().toUpperCase(),
+      paymentMethod: 'manual_pos',
+      status: 'delivered',
+      subtotalMinor: 200000,
+      totalMinor: 200000,
+      taxMinor: 0,
+      serviceChargeMinor: 0,
+      placedAt: new Date('2026-01-04'),
+    },
+  });
+  const purchase = { orderNumber: ticket.number, period, value: '2000', employee, reference };
+  await expect(create(worker, 'StaffPurchase', purchase)).rejects.toThrow();
+  const director = await member('director');
+  const ceiling = await create(pay, 'PurchaseLimit', {
+    employee,
+    period,
+    value: '2000',
+    reference,
+  });
+  await expect(approve(peer, ceiling)).rejects.toThrow();
+  await approve(director, ceiling);
+  const { verifyAdminAction } = await import('../auth/super-admin-action.js');
+  const root = { ...admin, mfaAt: Date.now() };
+  const authorizeRoot = () =>
+    verifyAdminAction(db, root, 'test', () => ({
+      type: 'step_up',
+      sub: root.id,
+      fid: root.familyId,
+      jti: uuid(),
+      exp: Math.floor(Date.now() / 1000) + 120,
+    }));
+  await authorizeRoot();
+  const instant = await create(root, 'PurchaseLimit', {
+    employee,
+    period: '2026-02',
+    value: '2000',
+    reference,
+  });
+  expect(
+    await db.$queryRaw`select decision,reviewer from workforce_records where id=${instant}`,
+  ).toEqual([{ decision: 'Approved', reviewer: admin.id }]);
+  await expect(create(manager, 'StaffPurchase', { ...purchase, value: '1' })).rejects.toThrow();
+  await expect(create(worker, 'StaffPurchase', purchase)).rejects.toThrow();
+  const charge = await create(manager, 'StaffPurchase', { ...purchase });
+  await expect(approve(manager, charge)).rejects.toThrow();
+  await expect(create(manager, 'StaffPurchase', purchase)).rejects.toThrow();
+  await expect(approve(pay, charge)).rejects.toThrow();
+  await approve(director, charge);
+  const release = await create(director, 'ReleasePurchase', {
+    orderNumber: ticket.number,
+    reference,
+  });
+  await expect(approve(director, release)).rejects.toThrow();
+  await approve(await member('director'), release);
+  await authorizeRoot();
+  const immediate = await create(root, 'StaffPurchase', purchase);
+  expect(
+    await db.$queryRaw`select decision,reviewer from workforce_records where id=${immediate}`,
+  ).toEqual([{ decision: 'Approved', reviewer: admin.id }]);
+  expect(await db.payment.count({ where: { orderId: ticket.id } })).toBe(0);
   const stale = await create(pay, 'Run', { period, reference: 'first draft' });
   await submit(pay, peer, 'Adjustment', {
     employee,
@@ -370,12 +437,17 @@ it('separates employee records, approvals, previews, provider totals and self-se
   if (!board || !('records' in board)) throw Error('Missing workspace');
   const data = board.records.find((x) => x.id === run)!.lines![0].details;
   expect(data.gross).toBe('127950.00');
-  expect(data.recovery).toBe('1000.00');
+  expect(data.recovery).toBe('3000.00');
+  expect(data.staffPurchases).toBe('2000.00');
+  expect(await db.payment.count({ where: { orderId: ticket.id } })).toBe(0);
   expect(data.approvedMinutes).toBe(String(450 + 120));
   const providerLines = ['QA001', data.gross, data.deductions, data.net, data.employerCost].join(
     ',',
   );
   await submit(reviewer, other, 'Reconcile', { run, providerLines, reference });
+  expect(await db.payment.findMany({ where: { orderId: ticket.id } })).toMatchObject([
+    { method: 'salary_deduction', amountMinor: 200000 },
+  ]);
   await submit(a, b, 'Vacancy', {
     code: 'REC',
     position: 'Receptionist',

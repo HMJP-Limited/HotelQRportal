@@ -1,6 +1,7 @@
 import './order-times.css';
 export type OrderTiming = {
   placedAt?: string;
+  staffPurchase?: string;
   executiveRequestedAt?: string;
   executiveDecision?: string;
   executiveZone?: string;
@@ -24,6 +25,7 @@ export function OrderTimes({ order, zone }: { order: OrderTiming; zone?: string 
   const state = order.clockState;
   return (
     <span className="order-times">
+      {order.staffPurchase && <span>{order.staffPurchase}</span>}
       {order.executiveDecision && (
         <>
           <span className="executive-kind">EXECUTIVE ORDER</span>

@@ -308,6 +308,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     cash: 0,
     transfer: 0,
     terminal: 0,
+    payroll: 0,
     online: 0,
     room: 0,
     payout: 0,
@@ -631,11 +632,13 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       const at = (c.provider === 'hotel_manual' ? c.paidAt : null) ?? c.capturedAt!;
       if (who && !confirmations.has(c.id)) continue;
       const method =
-        c.method === 'manual_transfer'
-          ? 'transfer'
-          : c.method === 'manual_pos'
-            ? 'terminal'
-            : 'online';
+        c.method === 'salary_deduction'
+          ? 'payroll'
+          : c.method === 'manual_transfer'
+            ? 'transfer'
+            : c.method === 'manual_pos'
+              ? 'terminal'
+              : 'online';
       totals[method] += c.amountMinor;
       totals.refunded += c.refundedAmountMinor ?? 0;
       const proof = confirmations.get(c.id);
@@ -653,7 +656,8 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
         c.provider === 'hotel_manual' &&
         c.status === 'captured' &&
         !c.refundedAmountMinor &&
-        method !== 'online'
+        method !== 'online' &&
+        method !== 'payroll'
           ? { correctionOutlet: c.order.outletId }
           : {}),
       });

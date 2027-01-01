@@ -718,6 +718,7 @@ export async function ticketAction(
         'automatic',
       );
       if (
+        (ticket.section === 'food' && !['accepted', 'preparing'].includes(ticket.stage)) ||
         !source?.auto ||
         source.source === ticket.destination ||
         !(rule ? rule.copies > 0 : print[ticket.section === 'drinks' ? 'bar' : 'kitchen'])

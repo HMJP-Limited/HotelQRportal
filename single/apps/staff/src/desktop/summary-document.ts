@@ -75,6 +75,7 @@ export type Report = {
     cash: number;
     transfer: number;
     terminal: number;
+    payroll?: number;
     online: number;
     room: number;
     payout: number;
@@ -294,6 +295,7 @@ export function fields(r: Report): [string, number][] {
     ['Bank transfers', t.transfer],
     ['POS terminals', t.terminal],
     ['Online', t.online],
+    ...(t.payroll ? [['Salary deductions (non-cash)', t.payroll] as [string, number]] : []),
     ['Room postings', t.room],
     ['Cash paid out', t.payout],
     ['Refunds on captures', t.refunded],
@@ -1535,6 +1537,7 @@ export async function documentPdf(
   if (variant === 'full' || variant === 'payments') {
     const tender: Record<string, string> = {
       terminal: 'POS',
+      payroll: 'Salary deduction',
       transfer: 'Bank transfer',
       online: 'Online',
       Room: 'Room charge',

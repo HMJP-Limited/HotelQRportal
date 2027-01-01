@@ -8,8 +8,8 @@ import type { Ticket } from './types.js';
 export function eligible(t: Ticket, start: number) {
   return (
     !t.printJob &&
-    ['placed', 'accepted', 'preparing'].includes(t.status) &&
-    Date.parse(t.releaseAt ?? t.placedAt) >= start &&
+    ['accepted', 'preparing'].includes(t.status) &&
+    Date.parse(t.acceptedAt ?? '') >= start &&
     t.items.some((i) => i.outletMenuItem.kitchenStation !== 'bar')
   );
 }
@@ -50,11 +50,11 @@ export function KitchenAuto({
     [],
   );
   const allowed = available && online && policy.data?.enabled && !policy.isError;
-  // Server time separates newly released work from the backlog, even on a PC with clock drift.
+  // Server time separates newly accepted work from the backlog, even on a PC with clock drift.
   function start(operator: string, now: number) {
     session.current = { operator, start: now, seen: new Set(), chain: Promise.resolve() };
     set(true);
-    show('Automatic printing on. Keep Kitchen open on this PC.');
+    show('Automatic printing on. Accepted tickets print here. Keep Kitchen open.');
   }
   useEffect(() => {
     const operator = currentUser()?.id;

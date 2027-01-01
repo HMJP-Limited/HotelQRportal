@@ -432,6 +432,14 @@ async function readOrders(
       : [],
   );
   const links = await executiveLinks(db, propertyId, ids);
+  const purchases = new Map(
+    (ids.length
+      ? await db.$queryRaw<
+          { id: string; state: string; name: string }[]
+        >`select distinct on (a."targetId") a."targetId" id,a.action state,u.name from audit_logs a left join users u on u.id=a.after->>'login' where a."propertyId"=${propertyId} and a."targetType"='order' and a."targetId"=any(${ids}::text[]) and a.action in ('staff.purchase.assigned','staff.purchase.released','staff.purchase.deducted') order by a."targetId",a."createdAt" desc`
+      : []
+    ).map((r) => [r.id, r]),
+  );
   const executiveRequests =
     view === 'mine' &&
     query.page === 1 &&
@@ -491,6 +499,11 @@ async function readOrders(
         ...orderDiscountLabels({ ...row, items: scopedItems }, !!share),
         ...orderClock(row),
         ...links.get(row.id),
+        ...(purchases.get(row.id)?.state === 'staff.purchase.assigned'
+          ? { staffPurchase: 'Staff credit · ' + (purchases.get(row.id)?.name ?? 'Payroll') }
+          : purchases.get(row.id)?.state === 'staff.purchase.deducted'
+            ? { staffPurchase: 'Salary deducted' }
+            : {}),
         paymentState: share?.voided
           ? null
           : share && billPaymentState(row) && row.paymentMethod !== 'owner_internal'
