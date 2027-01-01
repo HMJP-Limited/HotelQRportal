@@ -1,3 +1,14 @@
+import { Breakfast } from './breakfast.js';
+import {
+  ListChecks,
+  PackageCheck,
+  History,
+  Printer,
+  Boxes,
+  UsersRound,
+  ChartColumn,
+  Coffee,
+} from 'lucide-react';
 import { Operations, sections } from './operations.js';
 import { KitchenDaily } from './daily.js';
 import { ExecutiveNotices, type RequestNotice } from '../executive-notices';
@@ -56,6 +67,17 @@ import {
   type Ticket,
 } from './types.js';
 const queueKey = 'hotelqr.kds.offline-actions.v1';
+const tools: Record<string, typeof Inbox> = {
+  placed: Inbox,
+  operations: ListChecks,
+  ready: PackageCheck,
+  history: History,
+  prints: Printer,
+  stores: Boxes,
+  team: UsersRound,
+  reports: ChartColumn,
+  breakfast: Coffee,
+};
 const stages = [
   { id: 'placed', title: 'New tickets', description: 'Review and accept', icon: Inbox },
   {
@@ -261,6 +283,8 @@ export function KitchenPage() {
       await Promise.all([
         client.invalidateQueries({ queryKey: ['kds', outletId] }),
         client.invalidateQueries({ queryKey: ['staff-outlets'] }),
+        client.invalidateQueries({ queryKey: ['kitchen-ops', account, outletId] }),
+        client.invalidateQueries({ queryKey: ['kitchen-day', account, outletId] }),
       ]);
     },
   });
@@ -552,15 +576,28 @@ export function KitchenPage() {
             Outlet controls
           </button>
         )}
+        <nav className="ko-nav kitchen-tools" aria-label="Kitchen workspace">
+          {Object.entries(sections).map(([k, label]) => {
+            const Icon = tools[k]!;
+            return (
+              <button
+                key={k}
+                type="button"
+                aria-label={label}
+                title={label}
+                data-tip={label}
+                aria-pressed={stage === k}
+                onClick={() => setStage(k)}
+              >
+                <Icon aria-hidden="true" size={18} />
+              </button>
+            );
+          })}
+        </nav>
       </section>
-      <nav className="ko-nav" aria-label="Kitchen workspace">
-        {Object.entries(sections).map(([k, label]) => (
-          <button key={k} type="button" aria-pressed={stage === k} onClick={() => setStage(k)}>
-            {label}
-          </button>
-        ))}
-      </nav>
-      {stage in sections && stage !== 'placed' ? (
+      {stage === 'breakfast' ? (
+        selected && <Breakfast key={outletId} site={outletId} />
+      ) : stage in sections && stage !== 'placed' ? (
         selected && (
           <Operations
             key={[outletId, stage, station, kitchen].join(':')}
@@ -708,7 +745,9 @@ export function KitchenPage() {
           )}
           {action.error && !prompt && (
             <p className="kitchen-feedback is-error" role="alert">
-              {action.error.message}
+              {action.error.message.includes('403')
+                ? 'Update refused. Check your kitchen access and station, then refresh before retrying.'
+                : action.error.message}
             </p>
           )}
           {outlets.isPending || (outletId && tickets.isPending) ? (
@@ -965,7 +1004,13 @@ export function KitchenPage() {
                     print={printEntry}
                     details={(entry) => (
                       <>
-                        {action.error && !prompt && <p role="alert">{action.error.message}</p>}
+                        {action.error && !prompt && (
+                          <p role="alert">
+                            {action.error.message.includes('403')
+                              ? 'Update refused. Check your kitchen access and station, then refresh before retrying.'
+                              : action.error.message}
+                          </p>
+                        )}
                         {notice && <p role="status">{notice}</p>}
                         {entry.items.length !== entry.ticket.items.length && (
                           <p className="kitchen-feedback is-warning">

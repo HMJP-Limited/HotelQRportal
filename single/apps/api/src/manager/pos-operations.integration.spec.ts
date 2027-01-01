@@ -1,3 +1,4 @@
+import { dailyKitchen } from '../staff/kitchen-report.js';
 import { reviewTerminal, terminalStatement } from '../payment/terminal-review.js';
 import { loadSupply, reserveOrderStock } from '../catalog/catalog-inventory.js';
 import { correctSplit } from './split-correction.js';
@@ -155,6 +156,15 @@ it('routes mixed bills atomically and matches one payment with separate simulate
     await route();
     expect((await board()).tickets).toHaveLength(2);
     const foodTicket = (await prepBoard(db, propertyId, cook)).tickets.find((t) => t.work)!;
+    expect(foodTicket.lines[0]).toMatchObject({ amount: 35000 });
+    const incoming = await dailyKitchen(db, bar, undefined, {});
+    expect(incoming.transactions).toMatchObject([
+      { number, incoming: true, split: true, total: 35000, due: 35000 },
+    ]);
+    const ownKitchen = await dailyKitchen(db, source, undefined, {});
+    expect(ownKitchen.transactions.filter((t) => t.number === number)).toMatchObject([
+      { incoming: false, split: true, total: 35000, due: 35000 },
+    ]);
     const barView = await prepBoard(db, propertyId, bartender);
     expect(barView.tickets).toHaveLength(1);
     const drinkTicket = barView.tickets[0]!;

@@ -1,3 +1,4 @@
+import { empty, kitchenValues, sumValues } from './kitchen-values.js';
 import { BadRequestException, ForbiddenException, ConflictException } from '@nestjs/common';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { z } from 'zod';
@@ -22,7 +23,7 @@ const range = z.object({
   shift: key.optional(),
   station: station.optional(),
   kitchen: key.optional(),
-  view: z.enum(['live', 'history', 'stores', 'prints']).default('live'),
+  view: z.enum(['breakfast', 'live', 'history', 'stores', 'prints']).default('live'),
 });
 const action = z
   .object({
@@ -45,6 +46,7 @@ const action = z
       'retry',
       'escalate',
       'count',
+      'breakfast',
     ]),
     note: z.string().trim().max(450).default(''),
     value: z.int().min(0).max(100000000).optional(),
@@ -79,6 +81,7 @@ type Entry = {
   detail: z.infer<typeof action> & { number?: string };
 };
 type Item = {
+  lineId: string;
   name: string;
   sku: string;
   qty: number;
@@ -236,7 +239,7 @@ left join print_jobs j on j."orderId"=o.id
 left join lateral(select action from audit_logs where "targetId"=o.id and "targetType"='kds_ticket' and action in ('kitchen.queue_hidden','kitchen.queue_restored') order by "createdAt" desc limit 1) hidden on true
 left join lateral(select action from audit_logs where "targetId"=o.id and "targetType"='kot' and action in ('document.original_reserved','document.copy_requested') order by "createdAt" desc limit 1) pr on true
 join lateral (
- select jsonb_agg(jsonb_build_object('name',coalesce(l->>'name',i."menuItemSnapshot"->>'name',m.sku),'sku',m.sku,'qty',coalesce((l->>'qty')::int,i.quantity),'station',x."kitchenStation",'category',c."nameI18n"->>'en','categoryId',m."categoryId",'notes',i."menuItemSnapshot"->>'notes','allergens',i."menuItemSnapshot"->'allergenTags','status',i.status,'cost',case when ${costs} then rc.unit_cost end) order by i.id) items
+ select jsonb_agg(jsonb_build_object('lineId',i.id,'name',coalesce(l->>'name',i."menuItemSnapshot"->>'name',m.sku),'sku',m.sku,'qty',coalesce((l->>'qty')::int,i.quantity),'station',x."kitchenStation",'category',c."nameI18n"->>'en','categoryId',m."categoryId",'notes',i."menuItemSnapshot"->>'notes','allergens',i."menuItemSnapshot"->'allergenTags','status',i.status,'cost',case when ${costs} then rc.unit_cost end) order by i.id) items
  from order_items i join outlet_menu_items x on x.id=i."outletMenuItemId" join menu_items m on m.id=x."menuItemId"
  left join menu_categories c on c.id=m."categoryId" left join store_recipe25 rc on rc.line_id=i.id
  left join lateral jsonb_array_elements(t.lines) l on l->>'id'=i.id
@@ -298,6 +301,13 @@ async function data(
     targets: config.filter((e) => e.action === 'target'),
     today: localToday(zone),
   };
+  if (q.view === 'breakfast') {
+    permit(!lock);
+    const day = q.from ?? common.today;
+    const food =
+      await db.$queryRaw`select distinct on(subject) k.id,subject,detail,created,u.name from kitchen_log k left join users u on u.id=k.actor where site=${site} and action='breakfast' and detail->>'day'=${day} order by subject,created desc`;
+    return { ...common, food, rows: [] };
+  }
   if (q.view === 'prints') {
     const notices = lock
       ? []
@@ -340,6 +350,7 @@ async function data(
   );
   const ids = rows.map((r) => r.id),
     orders = rows.map((r) => r.orderId);
+  const amounts = await kitchenValues(db, [...new Set(orders)]);
   const events = await log(db, site, ids);
   const changes = await db.$queryRaw<
     { subject: string; action: string; name: string; created: Date; note: string }[]
@@ -389,6 +400,8 @@ async function data(
       const chef = actions.find((e) => e.action === 'claim');
       return {
         ...r,
+        items: r.items.map((i) => ({ ...i, amount: amounts.get(i.lineId)?.total ?? 0 })),
+        amounts: sumValues(r.items.map((i) => amounts.get(i.lineId) ?? empty())),
         stage,
         issue: issue?.action === 'issue' ? issue.detail.note : r.issue,
         priority,
@@ -508,6 +521,22 @@ export async function kitchenWrite(
           'Choose a target from 1 to 1,440 minutes.',
         );
         detail.value = b.value;
+      } else if (k === 'breakfast') {
+        permit(!lock && (rights.claim || rights.production || rights.manager));
+        const day = b.scope?.from ?? localToday(o.property.timeZone);
+        const name = b.note.replace(/\s+/g, ' ').trim();
+        check(
+          name.length > 1 &&
+            name.length <= 100 &&
+            b.value !== undefined &&
+            b.value <= 100000 &&
+            day >= localToday(o.property.timeZone),
+          'Enter a breakfast dish and available quantity for today or later.',
+        );
+        subject = day + '/' + name.toLowerCase();
+        const [previous] = await log(tx, site, [subject]);
+        check((previous?.id ?? 'new') === b.subject, 'Quantity changed. Refresh before saving.');
+        Object.assign(detail, { note: name, value: b.value, day });
       } else if (k === 'count') {
         permit(rights.inventory);
         const balance = await tx.stockBalance.findFirst({

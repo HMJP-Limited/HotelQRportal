@@ -20,6 +20,7 @@ export const Route = createFileRoute('/kds')({
       'stores',
       'team',
       'reports',
+      'breakfast',
     ].includes(search.stage)
       ? { stage: search.stage }
       : {}),

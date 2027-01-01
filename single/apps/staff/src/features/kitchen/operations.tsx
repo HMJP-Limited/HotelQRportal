@@ -1,3 +1,4 @@
+import { cash, totals, type Amounts } from './service-reports.js';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, RefreshCw, Printer, Clock3 } from 'lucide-react';
@@ -14,6 +15,7 @@ export const sections: Record<string, string> = {
   history: 'Ticket history',
   prints: 'Print centre',
   stores: 'Kitchen stock',
+  breakfast: 'Breakfast availability',
   team: 'Team & timing',
   reports: 'Reports & sign-off',
 };
@@ -33,6 +35,7 @@ type Event = {
   };
 };
 type Row = {
+  amounts?: Amounts;
   revision: number;
   id: string;
   orderId: string;
@@ -63,6 +66,7 @@ type Row = {
   priority?: string;
   eta: string;
   items: {
+    amount?: number;
     name: string;
     sku: string;
     category: string;
@@ -257,6 +261,7 @@ export function Operations({
       M(typeof result === 'string' ? result : 'Saved.');
       N('');
       await client.invalidateQueries({ queryKey: ['kitchen-ops', user.id, outlet] });
+      await client.invalidateQueries({ queryKey: ['kitchen-day', user.id, outlet] });
     } catch (e) {
       M(e instanceof Error ? e.message : 'Check the current record before retrying.');
     } finally {
@@ -416,6 +421,15 @@ export function Operations({
     ]),
     ...(d.documents ?? []).map((x) => [x.number, x.name, x.kind, x.state, x.qty, x.author]),
   ];
+  const amounts = list.some((o) => !!o.amounts)
+    ? [
+        ...totals(list.flatMap((o) => (o.amounts && !o.executive ? [o.amounts] : []))),
+        [
+          'Executive orders',
+          cash(list.reduce((sum, o) => sum + (o.executive ? (o.amounts?.total ?? 0) : 0), 0)),
+        ],
+      ]
+    : [];
   const summary = [
     [time(d.start) + ' – ' + time(d.end), d.zone],
     [station, kitchen || 'All kitchens', filter, text],
@@ -423,6 +437,7 @@ export function Operations({
       ? stockLines
       : [
           stats(list),
+          ...amounts,
           ...chefs,
           [
             'Ticket',
@@ -435,6 +450,10 @@ export function Operations({
             'Timing',
             'Print',
             'Issue',
+            'Service',
+            'VAT',
+            'Total',
+            'Due',
           ],
           ...list.flatMap((o) => [
             [
@@ -448,6 +467,9 @@ export function Operations({
               o.elapsed + '/' + o.minutes + ' min',
               o.print,
               o.issue || o.reason || '',
+              ...(o.amounts
+                ? [o.amounts.service, o.amounts.vat, o.amounts.total, o.amounts.due].map(cash)
+                : []),
             ],
             ...o.items.map((i) => [
               i.name,
@@ -455,6 +477,7 @@ export function Operations({
               i.station,
               i.status,
               money(i.cost == null ? null : i.cost * i.qty),
+              i.amount == null ? '' : 'Sales ' + cash(i.amount),
             ]),
             ...logs([...o.actions, ...o.trace]),
           ]),
@@ -1007,6 +1030,14 @@ export function Operations({
                       {time(d.start)} – {time(d.end)}
                     </h3>
                     <p>{stats(list).join(' · ')}</p>
+                    <div className="k-money">
+                      {amounts.map(([k, v]) => (
+                        <div key={k}>
+                          <span>{k}</span>
+                          <strong>{v}</strong>
+                        </div>
+                      ))}
+                    </div>
                     {chefs.map((line) => (
                       <p key={line[0]}>{line.join(' · ')}</p>
                     ))}
@@ -1059,6 +1090,7 @@ export function Operations({
                             <small>
                               {o.origin} · {o.split ? 'Split' : 'Direct'}{' '}
                               {o.executive ? '· Executive' : ''}
+                              {o.amounts && <strong> · {cash(o.amounts.total)}</strong>}
                             </small>
                           </td>
                           <td>
@@ -1130,6 +1162,12 @@ export function Operations({
                         <b data-warn="true">{i.allergens?.join(', ')}</b>
                       </p>
                     ))}
+                    {selected.amounts && (
+                      <p>
+                        Service {cash(selected.amounts.service)} · VAT {cash(selected.amounts.vat)}{' '}
+                        · Total {cash(selected.amounts.total)} · Due {cash(selected.amounts.due)}
+                      </p>
+                    )}
                     <p>{selected.reason || selected.issue}</p>
                     <p>
                       Accepted {time(selected.accepted)} · Ready {time(selected.ready)} · Runner{' '}

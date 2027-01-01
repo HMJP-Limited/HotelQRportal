@@ -246,17 +246,25 @@ export function Desk(p: Props) {
   const ranking = useQuery({
     queryKey: ['personal-favourites', p.user, p.outletId],
     queryFn: ({ signal }) =>
-      api<string[]>('/api/v1/staff/assisted-orders/outlets/' + p.outletId + '/favourites', {
-        signal,
-      }),
+      api<(string | { id: string; units: number; amount: number })[]>(
+        '/api/v1/staff/assisted-orders/outlets/' + p.outletId + '/favourites?sales=1',
+        {
+          signal,
+        },
+      ),
     enabled: !!p.outletId && !!p.connected && !pos?.practice && p.user !== 'practice',
     staleTime: 30000,
     refetchInterval: 60000,
     retry: false,
   });
+  const sold = new Map(
+    (ranking.data ?? []).flatMap((v) => (typeof v === 'string' ? [] : [[v.id, v] as const])),
+  );
   const favourites = favouriteMenu(
     items,
-    active !== 'services' && Array.isArray(ranking.data) ? ranking.data : [],
+    active !== 'services' && Array.isArray(ranking.data)
+      ? ranking.data.map((t) => (typeof t === 'string' ? t : t.id))
+      : [],
     favs,
   );
   const category = menuCategory(active, selectedCategory, query, favourites.items.length);
@@ -600,6 +608,11 @@ export function Desk(p: Props) {
                           (i.serviceType && Number(i.priceMinor) === 0
                             ? 'Request service'
                             : money(i.priceMinor))}
+                        {sold.has(i.id) && (
+                          <small className="pos-sales" title="Total sales · units and value">
+                            {sold.get(i.id)!.units} sold · {money(String(sold.get(i.id)!.amount))}
+                          </small>
+                        )}
                       </strong>
                       <span className="pos-plus">
                         <Plus size={19} />
@@ -624,7 +637,7 @@ export function Desk(p: Props) {
                     <button
                       className="pos-fav"
                       aria-label={'Favourite ' + i.name}
-                      title={favourites.automatic.has(i.id) ? 'Top 24 by units sold' : undefined}
+                      title={favourites.automatic.has(i.id) ? 'Top 45 by units sold' : undefined}
                       disabled={favourites.automatic.has(i.id)}
                       aria-pressed={favourites.automatic.has(i.id) || favs.includes(i.id)}
                       onClick={() => {

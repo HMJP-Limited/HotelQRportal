@@ -53,11 +53,12 @@ it('ranks by units credited to this operator and outlet, excluding invalid sales
         actorId = actor.id,
         status = 'placed',
         isSynthetic = false,
+        site = outletId,
       ) {
         return tx.order.create({
           data: {
             propertyId,
-            outletId,
+            outletId: site,
             number: randomUUID(),
             paymentMethod: 'manual_pos',
             status,
@@ -98,6 +99,29 @@ it('ranks by units credited to this operator and outlet, excluding invalid sales
       expect(await ctrl.favourites(actor, outletId)).toEqual([first, second]);
       expect(await ctrl.favourites(b, outletId)).toEqual([other]);
       await expect(ctrl.favourites(actor, randomUUID())).rejects.toMatchObject({ status: 404 });
+      const target = randomUUID();
+      await tx.outlet.create({
+        data: { propertyId, id: target, nameI18n: { en: 'Inner Bar' }, type: 'bar' },
+      });
+      const { menuItemId } = await tx.outletMenuItem.findUniqueOrThrow({ where: { id: other } });
+      await tx.menuItem.update({
+        where: { id: menuItemId },
+        data: { sku: 'TDH-RED-' + randomUUID() },
+      });
+      const drink = await tx.outletMenuItem.create({
+        data: { outletId: target, menuItemId, priceMinor: 1000 },
+      });
+      await sale(drink.id, 7, b.id, 'placed', false, target);
+      const settings = {
+        enabled: true,
+        rules: [{ source: outletId, food: outletId, drinks: target, autoPrint: false }],
+      };
+      await tx.$executeRaw`insert into pos_options(property_id,area,settings,revision) values(${propertyId},'routing',${JSON.stringify(settings)}::jsonb,1)`;
+      expect(await ctrl.favourites(actor, outletId, '1')).toEqual([
+        { id: other, units: 7, amount: 7000 },
+        { id: first, units: 4, amount: 4000 },
+        { id: second, units: 2, amount: 2000 },
+      ]);
       throw rollback;
     });
   } catch (error) {

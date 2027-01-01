@@ -86,6 +86,7 @@ interface TicketInput {
   notes: string | null;
   items: {
     quantity: number;
+    lineMinor?: number;
     name: string;
     modifiers: string[];
     allergens: string[];
@@ -230,6 +231,7 @@ export class PrinterService {
             );
             return {
               quantity: item.quantity,
+              lineMinor: item.linePriceMinor,
               name: text(snapshot.name) || text(snapshot.baseName) || 'Menu item',
               modifiers: array(snapshot.modifierDescriptions).length
                 ? array(snapshot.modifierDescriptions).filter(
@@ -452,12 +454,24 @@ export function renderEscPosTicket(ticket: TicketInput) {
     '-'.repeat(columns),
     ...ticket.items.flatMap((item) => [
       `${item.quantity} x ${item.name}`,
+      ...(ticket.kind === 'kot' && !ticket.department && item.lineMinor != null
+        ? ['  NGN ' + (item.lineMinor / 100).toFixed(2)]
+        : []),
       ...item.modifiers.map((modifier) => `  + ${modifier}`),
       ...(item.allergens.length
         ? [`!! ALLERGENS: ${item.allergens.join(', ').toUpperCase()} !!`]
         : []),
       ...(item.notes ? [`  SPECIAL: ${item.notes}`] : []),
     ]),
+    ...(ticket.kind === 'kot' &&
+    !ticket.department &&
+    ticket.items.every((i) => i.lineMinor != null)
+      ? [
+          '-'.repeat(columns),
+          'TICKET TOTAL NGN ' +
+            (ticket.items.reduce((n, i) => n + i.lineMinor!, 0) / 100).toFixed(2),
+        ]
+      : []),
     ...(ticket.notes ? ['-'.repeat(columns), `SPECIAL: ${ticket.notes}`] : []),
   ].flatMap((line) => wrap(sanitize(line), columns));
   if (ticket.internal) {

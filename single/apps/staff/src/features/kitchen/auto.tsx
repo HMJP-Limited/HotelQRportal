@@ -180,7 +180,7 @@ export function KitchenAuto({
   }, [tickets, allowed, active, outlet, updates.data]);
   if (!available || (!allowed && !message)) return null;
   return (
-    <div>
+    <div className="kitchen-auto-status">
       {allowed && (
         <button
           className="kitchen-button"

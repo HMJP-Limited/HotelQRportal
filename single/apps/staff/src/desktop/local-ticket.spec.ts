@@ -59,7 +59,7 @@ const record: Entry = {
     },
   },
 };
-it('identifies the same unpaid order on the local guest check and price-free kitchen ticket', async () => {
+it('identifies the same unpaid order on the local guest check and priced kitchen ticket', async () => {
   const draw = vi.spyOn(PDFPage.prototype, 'drawText');
   try {
     for (const kitchen of [false, true]) {
@@ -73,7 +73,8 @@ it('identifies the same unpaid order on the local guest check and price-free kit
       expect(text).toContain(offlineNumber(record));
       expect(text).toContain('No pepper');
       expect(text).toContain('Vegetarian');
-      expect(text.includes('NGN')).toBe(!kitchen);
+      expect(text).toContain('NGN 6,000.00');
+      if (kitchen) expect(text).toContain('TICKET TOTAL');
       if (!kitchen) expect(text).toContain('NGN 6,000.00 TOTAL');
     }
   } finally {

@@ -43,7 +43,7 @@ export async function localTicket(
         qty: l.quantity,
         notes: l.notes ?? undefined,
         options: l.options ? [l.options] : [],
-        price: kitchen ? undefined : l.unitPriceMinor,
+        price: l.unitPriceMinor,
       })),
       currency: CurrencyCodeSchema.parse(row.currency),
       totals: kitchen ? undefined : { ...quote, gratuity: null },

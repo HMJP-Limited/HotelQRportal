@@ -138,3 +138,135 @@
   color: #102530;
   background: white;
 }
+.kitchen-page .kitchen-scope {
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+}
+.kitchen-page .kitchen-scope > label:first-child {
+  max-width: 240px;
+}
+.kitchen-page .kitchen-tools.ko-nav {
+  margin: 0 0 0 auto;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.kitchen-tools.ko-nav button {
+  display: grid;
+  place-items: center;
+  position: relative;
+  min-height: 38px;
+  min-width: 38px;
+  padding: 6px;
+  border-radius: 9px;
+}
+.kitchen-tools button:is(:hover, :focus-visible)::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  white-space: nowrap;
+  font-size: 12px;
+  background: #142940;
+  color: white;
+  padding: 6px 9px;
+  z-index: 10;
+  border-radius: 6px;
+}
+.kitchen-page .kitchen-metric {
+  padding: 10px 14px;
+  min-height: 0;
+  gap: 4px;
+}
+.kitchen-page .kitchen-metrics {
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.kitchen-page > .staff-page__header {
+  margin-bottom: 12px;
+  gap: 8px;
+  align-items: center;
+}
+.kitchen-page > .staff-page__header > div > p {
+  display: none;
+}
+.k-money {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  margin: 12px 0;
+}
+.k-money > div {
+  display: grid;
+  gap: 5px;
+  padding: 12px;
+  border-radius: 9px;
+  background: #64748b10;
+  border: 1px solid #64748b33;
+  font-variant-numeric: tabular-nums;
+}
+.k-money span {
+  font-size: 12px;
+}
+.k-money [data-total='true'] {
+  color: white;
+  background: #125642;
+}
+.kd-scroll {
+  overflow: auto;
+  max-width: 100%;
+  max-height: 55vh;
+}
+.kd-scroll table {
+  width: 100%;
+  font-size: 13px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.kd-scroll :is(td, th) {
+  padding: 10px;
+  white-space: nowrap;
+  border-bottom: 1px solid #64748b33;
+}
+.kd-scroll th {
+  background: #172f42;
+  color: white;
+  position: sticky;
+  top: 0;
+}
+.kd-tabs.ko-nav {
+  margin: 0 0 12px;
+}
+.ko > form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-block: 18px;
+}
+
+.kitchen-auto-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  margin-top: 6px;
+}
+.kitchen-auto-status > .kitchen-button {
+  font-size: 12px;
+  min-height: 34px;
+}
+.kitchen-page .kitchen-scope .kitchen-outlet-state small {
+  font-size: 11px;
+}
+.kitchen-page .kd-panel {
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 640px) {
+  .kitchen-tools button:nth-child(-n + 3)::after {
+    left: 0;
+    right: auto;
+  }
+}

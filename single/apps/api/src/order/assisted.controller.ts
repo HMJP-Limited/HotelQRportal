@@ -60,7 +60,7 @@ import { Roles } from '../auth/roles.decorator.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { loadSupply, availableStock } from '../catalog/catalog-inventory.js';
-import { MenuService } from '../menu/menu.service.js';
+import { menuSection, MenuService } from '../menu/menu.service.js';
 import { PaymentService } from '../payment/payment.service.js';
 import { Public } from '../auth/public.decorator.js';
 import { AssistedPaymentPolicy } from './assisted-payment-policy.js';
@@ -325,7 +325,11 @@ export class AssistedOrderController {
   @Get('outlets/:id/favourites')
   @ScopedTask('waiter', 'tables.manage', 'orders.take')
   @Header('Cache-Control', 'private, no-store')
-  async favourites(@CurrentUser() actor: StaffUserData, @Param('id', ParseUUIDPipe) id: string) {
+  async favourites(
+    @CurrentUser() actor: StaffUserData,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('sales') sales?: string,
+  ) {
     const outlet = await this.db.outlet.findFirst({
       where: { ...assistedOutletScope(actor), id, status: 'active' },
       select: { propertyId: true },
@@ -339,21 +343,64 @@ export class AssistedOrderController {
           propertyId: outlet.propertyId,
           outletId: id,
           isSynthetic: false,
-          status: { notIn: ['cart_pending', 'cancelled', 'voided', 'expired', 'refunded'] },
+          status: {
+            notIn: ['cart_pending', 'cancelled', 'voided', 'expired', 'refunded', 'rejected'],
+          },
           paymentMethod: { not: 'owner_internal' },
           ...creditedOrders(actor.id),
         },
       },
-      _sum: { quantity: true },
+      _sum: { quantity: true, linePriceMinor: true },
     });
-    return totals
-      .filter((t) => (t._sum.quantity ?? 0) > 0)
-      .sort(
-        (a, b) =>
-          b._sum.quantity! - a._sum.quantity! ||
-          a.outletMenuItemId.localeCompare(b.outletMenuItemId),
-      )
-      .map((t) => t.outletMenuItemId);
+
+    const { rule } = await routing(this.db, outlet.propertyId, id);
+    const result = new Map(
+      totals.map((t) => [
+        t.outletMenuItemId,
+        { id: t.outletMenuItemId, units: t._sum.quantity ?? 0, amount: t._sum.linePriceMinor ?? 0 },
+      ]),
+    );
+    // Return only products available at the selling outlet. Split tickets
+    // use the source binding, so match by property product across outlets.
+    if (rule) {
+      const bindings = await this.db.outletMenuItem.findMany({
+        where: { outletId: id },
+        select: {
+          id: true,
+          menuItemId: true,
+          menuItem: {
+            select: { sku: true, sourceData: true, category: { select: { code: true } } },
+          },
+        },
+      });
+      const destinations = [...new Set([rule.food, rule.drinks].filter((x) => x !== id))];
+      const rows = destinations.length
+        ? await this.db.$queryRaw<
+            { site: string; product: string; units: number; amount: number }[]
+          >`
+        select coalesce(t.destination,o."outletId") site,x."menuItemId" product,sum(i.quantity)::float8 units,sum(i."linePriceMinor")::float8 amount
+        from active_orders o join order_items i on i."orderId"=o.id
+        join outlet_menu_items x on x.id=i."outletMenuItemId"
+        left join prep_tickets t on t.order_id=o.id and t.lines @> jsonb_build_array(jsonb_build_object('id',i.id))
+        where o."propertyId"=${outlet.propertyId} and coalesce(t.destination,o."outletId")=any(${destinations}::text[])
+        and not o."isSynthetic" and o."paymentMethod"<>'owner_internal'
+        and o.status not in ('cart_pending','cancelled','voided','expired','refunded','rejected')
+        and i.status not in ('cancelled','voided','refunded') and t.stage is distinct from 'cancelled'
+        group by 1,2`
+        : [];
+      const ranked = new Map(rows.map((t) => [t.site + '/' + t.product, t]));
+      for (const item of bindings) {
+        const site = rule[menuSection(item.menuItem) === 'drinks' ? 'drinks' : 'food'];
+        if (site === id) continue;
+        const match = ranked.get(site + '/' + item.menuItemId);
+        result.delete(item.id);
+        if (match) result.set(item.id, { id: item.id, units: match.units, amount: match.amount });
+      }
+    }
+    const ordered = [...result.values()]
+      .filter((t) => t.units > 0)
+      .sort((a, b) => b.units - a.units || a.id.localeCompare(b.id));
+    return sales === '1' ? ordered : ordered.map((t) => t.id);
   }
 
   @Get('outlets/:id')

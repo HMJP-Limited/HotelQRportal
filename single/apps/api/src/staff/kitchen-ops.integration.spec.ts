@@ -1,3 +1,4 @@
+import { dailyKitchen } from './kitchen-report.js';
 import { randomUUID as uuid } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { it, expect } from 'vitest';
@@ -83,6 +84,27 @@ it('isolates stations, assigns chefs, prevents duplicate collection and keeps sa
       duty: 'Chef',
       permissions: ['claim', 'handoff'],
     });
+    expect((await desk()).rows[0]).toMatchObject({ amounts: { total: 2000, due: 2000 } });
+    const breakfast = { subject: 'new', value: 12, note: 'Pancakes' };
+    await command('breakfast', chef, breakfast);
+    const food = ((await desk('breakfast')) as unknown as { food: { id: string }[] }).food;
+    expect(food).toMatchObject([{ detail: { value: 12, note: 'Pancakes' } }]);
+    await expect(command('breakfast', chef, breakfast)).rejects.toThrow();
+    await command('breakfast', chef, { ...breakfast, value: 0, subject: food[0]!.id });
+    expect(await desk('breakfast')).toMatchObject({ food: [{ detail: { value: 0 } }] });
+    const report = await dailyKitchen(db, outletId, undefined, {});
+    expect(report).toMatchObject({
+      transactions: [{ total: 2000, due: 2000, lines: [{ name: 'Beans', total: 2000 }] }],
+      breakfast: { charges: [], available: [{ dish: 'Pancakes', qty: 0 }] },
+    });
+    const room = await db.room.create({ data: { propertyId, number: '101' } });
+    await db.$executeRaw`insert into breakfast_register ("propertyId","roomId","serviceDate",revision,entries,"updatedBy") values(${propertyId},${room.id},${report.day}::date,1,'[{"meal":"Beans","status":"served"}]',${chef.id})`;
+    await db.$executeRaw`insert into breakfast_actions ("propertyId","roomId","serviceDate","orderId","actorId","requestId",fingerprint) values(${propertyId},${room.id},${report.day}::date,${o.id},${chef.id},${uuid()},'test')`;
+    expect((await dailyKitchen(db, outletId, undefined, {})).breakfast).toMatchObject({
+      meals: [{ meal: 'Beans', qty: 1 }],
+      charges: [{ total: 2000, due: 2000 }],
+    });
+    expect((await dailyKitchen(db, outletId, 'cold', {})).breakfast).toBeNull();
     await command('claim');
     await expect(command('claim')).rejects.toThrow();
     await command('target', lead, { subject: 'sku/BEANS', value: 12 });

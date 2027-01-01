@@ -838,6 +838,12 @@ async function renderReceipt(
         ensure(lineHeight * 2);
         y -= 3;
         text(name, true, ink, thermal ? size + 2 : size + 3);
+        if (kitchen)
+          row(
+            detail?.unitMinor && item.quantity > 1 ? '@ ' + money(detail.unitMinor) : 'Amount',
+            money(item.lineMinor),
+            true,
+          );
       } else row(name, money(item.lineMinor), true);
       if (
         !ticket &&
@@ -858,6 +864,14 @@ async function renderReceipt(
     }
   }
   if (ticket) {
+    if (kitchen) {
+      divider();
+      row(
+        'TICKET TOTAL',
+        money(receipt.order.items.reduce((n, i) => n + BigInt(i.lineMinor), 0n)),
+        true,
+      );
+    }
     if (context.staffNotes) text('Special: ' + context.staffNotes, true);
   } else if (!context.local?.omitTotals) {
     const discount = BigInt(context.discountMinor ?? '0'),

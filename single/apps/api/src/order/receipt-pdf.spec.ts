@@ -765,7 +765,8 @@ it.each(Object.keys(RECEIPT_PAPERS) as ReceiptPaper[])(
       expect(printed).toContain('3 units');
       expect(printed).toContain('PREPARATION');
       expect(printed).toContain('Sauce on the side');
-      expect(printed).not.toMatch(/Subtotal|VAT|NGN/);
+      expect(printed).toContain('TICKET TOTAL');
+      expect(printed).toContain('NGN');
       const box = rectangles.mock.calls.at(-1)![0]!;
       const headingIndex = labels.mock.calls.findIndex(([t]) => t.startsWith('KITCHEN COPY'));
       const page = labels.mock.contexts[headingIndex];

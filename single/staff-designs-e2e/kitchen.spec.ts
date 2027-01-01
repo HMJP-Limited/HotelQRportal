@@ -844,3 +844,84 @@ test('operations register separates collection from delivery and exposes reports
   await page.setViewportSize({ width: 390, height: 844 });
   await fits(page);
 });
+
+test('breakfast portions and the four detailed kitchen reports use the selected outlet', async ({
+  page,
+}) => {
+  await setup(page, 'kitchen');
+  const today = '2027-01-01',
+    zone = 'Africa/Lagos',
+    placed = today + 'T10:00:00Z';
+  let food: object[] = [];
+  await page.route('**/outlet/*/kitchen-operations*', (r) => {
+    if (r.request().method() === 'POST') {
+      const { note, value, scope } = r.request().postDataJSON();
+      expect(scope.from).toBe(today);
+      food = [{ id: 'qa', created: placed, name: 'Cook', detail: { note, value } }];
+      return r.fulfill({ json: { saved: true } });
+    }
+    return r.fulfill({ json: { food, today, zone, rights: { production: true } } });
+  });
+  await page.goto('/kds?stage=placed');
+  const availability = page.getByRole('button', { name: 'Breakfast availability' });
+  await expect(availability).toHaveAttribute('title', 'Breakfast availability');
+  await availability.click();
+  await page.getByLabel('Breakfast dish').fill('Pancakes');
+  await page.getByLabel('Portions available').fill('15');
+  await page.getByRole('button', { name: 'Add dish' }).click();
+  await expect(page.getByText(/15 portions available/)).toBeVisible();
+  await page.locator('.ko-grid').getByText('Edit').click();
+  await page.getByLabel('Portions available').fill('0');
+  await page.getByRole('button', { name: 'Update portions' }).click();
+  await expect(page.getByText('Sold out', { exact: true })).toBeVisible();
+  const amounts = {
+    items: 100000,
+    service: 5000,
+    tip: 0,
+    credit: 0,
+    vat: 7000,
+    total: 105000,
+    due: 0,
+  };
+  await page.route('**/outlet/*/kds-daily*', (r) =>
+    r.fulfill({
+      json: {
+        today,
+        zone,
+        day: today,
+        property: 'Hotel',
+        outlet: 'Kitchen',
+        issued: placed,
+        tickets: 1,
+        incoming: 1,
+        executive: 0,
+        items: [],
+        stages: { Ready: 1 },
+        transactions: [
+          {
+            number: 'QA-1',
+            placed,
+            incoming: true,
+            split: true,
+            origin: 'Inner Bar',
+            stage: 'ready',
+            lines: [{ name: 'Stew', qty: 2, ...amounts }],
+            ...amounts,
+          },
+        ],
+        breakfast: { meals: [{ meal: 'Oats', status: 'served', qty: 2 }], charges: [] },
+      },
+    }),
+  );
+  await page.goto('/kds?stage=daily');
+  for (const [name, content] of [
+    ['Transactions only', 'From Inner Bar'],
+    ['Ticket breakdown', '2 × Stew'],
+    ['Items sold only', '1,050.00'],
+    ['Breakfast report', 'Oats'],
+  ] as const) {
+    await page.getByRole('button', { name, exact: true }).click();
+    await expect(page.getByRole('table', { name })).toContainText(content);
+    await fits(page);
+  }
+});

@@ -76,6 +76,7 @@ export type Local = {
     name: string;
     qty: number;
     price?: number;
+    amount?: number;
     options: string[];
     allergens?: string[];
     notes?: string;
@@ -131,7 +132,7 @@ export async function renderLocal(
           id: String(index),
           name: i.name,
           quantity: i.qty,
-          lineMinor: String(i.qty * (i.price ?? 0)),
+          lineMinor: String(i.amount ?? i.qty * (i.price ?? 0)),
           notes: i.notes,
         })),
       },
@@ -154,7 +155,7 @@ export async function renderLocal(
       reprint: input.copy,
       items: items.map((i, index) => ({
         id: String(index),
-        unitMinor: String(i.price ?? 0),
+        unitMinor: String(i.amount != null ? Math.round(i.amount / i.qty) : (i.price ?? 0)),
         modifiers: i.options,
         allergens: i.allergens,
       })),

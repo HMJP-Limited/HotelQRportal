@@ -1,3 +1,4 @@
+import { ServiceFigures, type ServiceData, formats, figures } from './service-reports.js';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Printer, RefreshCw } from 'lucide-react';
@@ -12,26 +13,27 @@ import './daily.css';
 export type Daily = Pick<
   Report,
   'property' | 'logo' | 'design' | 'style' | 'paper' | 'zone' | 'issued' | 'outlet'
-> & {
-  day: string;
-  today: string;
-  station?: string;
-  kitchen?: string;
-  tickets: number;
-  incoming: number;
-  executive: number;
-  stages: Record<string, number>;
-  items: {
-    name: string;
-    station: string;
-    units: number;
-    ready: number;
+> &
+  ServiceData & {
+    day: string;
+    today: string;
+    station?: string;
+    kitchen?: string;
+    tickets: number;
     incoming: number;
     executive: number;
-    removed: number;
-    archived: number;
-  }[];
-};
+    stages: Record<string, number>;
+    items: {
+      name: string;
+      station: string;
+      units: number;
+      ready: number;
+      incoming: number;
+      executive: number;
+      removed: number;
+      archived: number;
+    }[];
+  };
 function summary(d: Daily) {
   const sum = (key: 'units' | 'ready' | 'removed' | 'archived') =>
     d.items.reduce((n, i) => n + i[key], 0);
@@ -53,22 +55,47 @@ function scope(d: Daily) {
   );
 }
 const stages = (d: Daily) => Object.entries(d.stages).map(([name, n]) => name + ' ' + n);
-export function dailyLines(d: Daily) {
+export function dailyLines(d: Daily, mode = 'Daily summary') {
+  const { caption, header, rows, metrics } = figures(d, mode);
+  const details = d.transactions
+    ? [
+        mode.toUpperCase(),
+        caption,
+        ...rows.flatMap((row) => [
+          row[0]!,
+          ...row.slice(1).flatMap((v, i) => (v ? [header[i + 1] + '   ' + v] : [])),
+        ]),
+        ...metrics.map((pair) => pair.join('   ')),
+      ]
+    : [];
+
   return [
     scope(d),
-    'TOTALS · UNITS EXCLUDE VOIDS',
-    ...Object.entries(summary(d)).map(([key, value]) => key + '   ' + value),
-    'Incoming split tickets   ' + d.incoming,
-    'Executive tickets   ' + d.executive,
-    ...stages(d),
-    'ITEMS BY STATION',
-    ...d.items.flatMap((i) => [
-      i.name + ' · ' + stationName(i.station),
-      'Ordered ' + i.units + ' / Ready ' + i.ready + ' / Open ' + (i.units - i.ready - i.archived),
-      'Incoming ' + i.incoming + ' / Executive ' + i.executive,
-      ...(i.archived || i.removed ? ['Archived ' + i.archived + ' / Voided ' + i.removed] : []),
-    ]),
-    'Incoming and executive units are included in ordered units.',
+    ...(mode === formats[0]
+      ? [
+          'TOTALS · UNITS EXCLUDE VOIDS',
+          ...Object.entries(summary(d)).map(([key, value]) => key + '   ' + value),
+          'Incoming split tickets   ' + d.incoming,
+          'Executive tickets   ' + d.executive,
+          ...stages(d),
+          'ITEMS BY STATION',
+          ...d.items.flatMap((i) => [
+            i.name + ' · ' + stationName(i.station),
+            'Ordered ' +
+              i.units +
+              ' / Ready ' +
+              i.ready +
+              ' / Open ' +
+              (i.units - i.ready - i.archived),
+            'Incoming ' + i.incoming + ' / Executive ' + i.executive,
+            ...(i.archived || i.removed
+              ? ['Archived ' + i.archived + ' / Voided ' + i.removed]
+              : []),
+          ]),
+          'Incoming and executive units are included in ordered units.',
+        ]
+      : []),
+    ...details,
     'Kitchen staff __________________',
     'Signature _____________________',
     'I certify that I independently checked these totals against the kitchen tickets and handover records.',
@@ -86,6 +113,7 @@ export function KitchenDaily({
   station: string;
   kitchen: string;
 }) {
+  const [mode, setMode] = useState('Daily summary');
   const user = currentUser()!;
   const [day, setDay] = useState(''),
     [printing, setPrinting] = useState(false),
@@ -112,9 +140,9 @@ export function KitchenDaily({
           ...report,
           operator: user.name,
           kind: 'X',
-          title: 'KITCHEN DAILY REPORT',
+          title: mode === formats[0] ? 'KITCHEN DAILY REPORT' : mode.toUpperCase(),
           reportDate: report.day,
-          stationLines: dailyLines(report),
+          stationLines: dailyLines(report, mode),
         },
         'main',
         paper,
@@ -136,6 +164,22 @@ export function KitchenDaily({
   }
   return (
     <section className="kds-daily">
+      <nav aria-label="Kitchen report format" className="ko-nav kd-tabs">
+        {formats.map((f) => (
+          <button
+            type="button"
+            disabled={printing || (!d?.transactions && f !== formats[0])}
+            key={f}
+            aria-pressed={mode === f}
+            onClick={() => {
+              setMode(f);
+              setNotice('');
+            }}
+          >
+            {f}
+          </button>
+        ))}
+      </nav>
       <div className="kd-tools">
         <label>
           Report date
@@ -187,8 +231,11 @@ export function KitchenDaily({
         </p>
       ) : !d ? (
         <p role="status">Loading daily report…</p>
+      ) : mode !== formats[0] ? (
+        <ServiceFigures d={d} mode={mode} />
       ) : (
         <>
+          {d.transactions && <ServiceFigures d={d} mode={mode} />}
           <div className="kd-metrics">
             {Object.entries(summary(d)).map(([key, n]) => (
               <div key={key}>

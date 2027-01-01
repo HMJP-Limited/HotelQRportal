@@ -47,7 +47,14 @@ export type Ticket = {
   paidAt?: string | null;
   clockState?: string;
   postedAt?: string | null;
-  lines: { qty: number; options: string[]; notes: string; name: string; allergens: string[] }[];
+  lines: {
+    qty: number;
+    amount?: number;
+    options: string[];
+    notes: string;
+    name: string;
+    allergens: string[];
+  }[];
 };
 const next: Record<string, string> = { waiting: 'accept', accepted: 'prepare', preparing: 'ready' };
 export async function printTicket(t: Ticket, operator: string, repeat: boolean, auto: boolean) {

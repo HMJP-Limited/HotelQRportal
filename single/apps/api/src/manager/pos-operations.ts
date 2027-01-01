@@ -654,7 +654,9 @@ export async function prepBoard(
         incoming: !day && receiving && t.source !== t.destination && t.destination === listening,
         work,
         manage,
-        lines: t.lines.map(({ amount, ...l }) => (monitor ? { ...l, amount } : l)),
+        lines: t.lines.map(({ amount, ...l }) =>
+          monitor || (work && t.section === 'food') ? { ...l, amount } : l,
+        ),
       },
     ];
   });

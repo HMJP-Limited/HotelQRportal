@@ -1,3 +1,4 @@
+import { breakfastFigures, empty, kitchenValues, sumValues } from './kitchen-values.js';
 import { BadRequestException } from '@nestjs/common';
 import type { PrismaClient } from '@prisma/client';
 import { summaryBranding } from '../printer/profiles.js';
@@ -101,7 +102,7 @@ export function kitchenSummary(lines: Line[]) {
 }
 
 export async function dailyKitchen(
-  db: Pick<PrismaClient, '$queryRaw' | 'outlet' | 'brandAsset'>,
+  db: PrismaClient,
   site: string,
   locked: string | undefined,
   query: unknown,
@@ -148,14 +149,23 @@ export async function dailyKitchen(
   if (k && k !== 'unassigned' && !match)
     throw new BadRequestException('Choose an available kitchen.');
   // Routed lines belong only to the receiving outlet. Never also count their parent as a local ticket.
-  const rows = await db.$queryRaw<Line[]>`
- select coalesce(t.id,o.id) ticket, coalesce(l->>'name',i."menuItemSnapshot"->>'name','Unnamed item') name,
+  const rows = await db.$queryRaw<
+    (Line & {
+      orderId: string;
+      lineId: string;
+      number: string;
+      placed: Date;
+      split: boolean;
+      origin: string;
+    })[]
+  >`
+ select o.id "orderId",i.id "lineId",o.number,o."placedAt" placed,t.id is not null split,src."nameI18n"->>'en' origin,coalesce(t.id,o.id) ticket, coalesce(l->>'name',i."menuItemSnapshot"->>'name','Unnamed item') name,
  coalesce((l->>'qty')::int,i.quantity) qty,coalesce(m."kitchenStation"::text,i."menuItemSnapshot"->>'kitchenStation','general') station,
  coalesce(t.stage,o.status::text) stage,o."outletId"<>${site} incoming, o."paymentMethod"::text='owner_internal' executive,
  (t.id is null and i.status::text in ('done','delivered')) done,
- (o.status::text in ('cancelled','voided','rejected') or i.status::text in ('voided','cancelled') or coalesce(t.stage='cancelled',false)) removed,
+ (o.status::text in ('cancelled','voided','rejected','expired','refunded','cart_pending') or i.status::text in ('voided','cancelled','refunded','rejected','expired') or coalesce(t.stage='cancelled',false)) removed,
  (t.archived_at is not null or (t.id is null and coalesce((select a.action='kitchen.queue_hidden' from audit_logs a where a."propertyId"=o."propertyId" and a."targetId"=o.id and a."targetType"='kds_ticket' and a.action in ('kitchen.queue_hidden','kitchen.queue_restored') order by a."createdAt" desc limit 1),false))) archived
- from active_orders o
+ from active_orders o join outlets src on src.id=o."outletId"
  left join prep_tickets t on t.order_id=o.id
  left join lateral jsonb_array_elements(t.lines) l on true
  join order_items i on i."orderId"=o.id and (t.id is null or i.id=l->>'id')
@@ -163,13 +173,42 @@ export async function dailyKitchen(
  where o."propertyId"=${p.id} and coalesce(t.destination,o."outletId")=${site}
  and o."placedAt">=${start} and o."placedAt"<${end} and not o."isSynthetic"
  and coalesce(i."menuItemSnapshot"->>'serviceType','')=''
- and not exists(select from active_owner_orders r where r.order_id=o.id and r.snapshot ? 'draft' and r.state not in ('approved','personal'))`;
+ and not exists(select from active_owner_orders r where r.order_id=o.id and r.snapshot ? 'draft' and r.state not in ('approved','personal')) order by o."placedAt",o.number,t.id,i.id`;
   const visible = rows.filter(
     (r) =>
       (!station || r.station === station) &&
       (!k ||
         (kitchens.find((x) => x.stations.some((s) => s === r.station))?.id ?? 'unassigned') === k),
   );
+  const values = await kitchenValues(db, [...new Set(visible.map((i) => i.orderId))]);
+  const groups = new Map<string, typeof visible>();
+  for (const line of visible) {
+    const group = groups.get(line.ticket) ?? [];
+    group.push(line);
+    groups.set(line.ticket, group);
+  }
+  const transactions = [...groups].map(([ticket, lines]) => {
+    const first = lines[0]!;
+    const items = lines.map((l) => ({
+      name: l.name,
+      qty: l.qty,
+      removed: l.removed,
+      ...(l.removed ? empty() : (values.get(l.lineId) ?? empty())),
+    }));
+    return {
+      ticket,
+      number: first.number,
+      placed: first.placed,
+      stage: first.stage,
+      origin: first.origin,
+      incoming: first.incoming,
+      split: first.split,
+      executive: first.executive,
+      lines: items,
+      ...sumValues(items),
+    };
+  });
+  const breakfast = station || k ? null : await breakfastFigures(db, p.id, site, day);
   const names = nameI18n as Record<string, string>;
   return {
     property: p.name,
@@ -183,6 +222,8 @@ export async function dailyKitchen(
     ...(await summaryBranding(db, p.id)),
     station,
     kitchen: match?.name ?? (k ? 'Unassigned stations' : undefined),
+    transactions,
+    breakfast,
     ...kitchenSummary(visible),
   };
 }
