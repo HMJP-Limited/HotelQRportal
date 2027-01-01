@@ -276,7 +276,15 @@ export function Operations({
       <div className="ko">
         {q.isError ? (
           <p role="alert">
-            {q.error.message} <button onClick={() => void q.refetch()}>Try again</button>
+            {q.error.message}{' '}
+            <button
+              onClick={() => {
+                void q.refetch();
+                if (prints && pos) void windows.refetch();
+              }}
+            >
+              Try again
+            </button>
           </p>
         ) : (
           'Loading kitchen records…'
@@ -526,7 +534,12 @@ export function Operations({
     <section className="ko">
       <header className="ko-line">
         <h2>{sections[view]}</h2>
-        <button onClick={() => void q.refetch()}>
+        <button
+          onClick={() => {
+            void q.refetch();
+            if (prints && pos) void windows.refetch();
+          }}
+        >
           <RefreshCw size={15} /> Refresh
         </button>
       </header>
@@ -710,6 +723,7 @@ export function Operations({
         ) : prints ? (
           <>
             <h3>Windows queue</h3>
+            {windows.isError && <p role="alert">Unable to refresh local print jobs.</p>}
             {windows.data ? (
               <>
                 <p>
@@ -729,12 +743,7 @@ export function Operations({
                     ))}
                   </select>
                 </label>
-                {windows.data.jobs.map((j, n) => (
-                  <p key={n}>
-                    {time(new Date(j.at).toISOString())} · {j.ref} · {j.printer} · {j.state}{' '}
-                    {j.reason}
-                  </p>
-                ))}
+                <PrintHistory jobs={windows.data.jobs} time={time} />
               </>
             ) : (
               <p>Open Desktop for installed queues and local job history.</p>
@@ -1291,5 +1300,102 @@ export function Operations({
         )}
       </fieldset>
     </section>
+  );
+}
+
+function PrintHistory({
+  jobs,
+  time,
+}: {
+  jobs: Awaited<ReturnType<NonNullable<typeof pos>['jobs']>>;
+  time: (iso: string) => string;
+}) {
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
+  const [latest, setLatest] = useState(true);
+  const query = search.toLowerCase().trim().split(/\s+/);
+  const matches = jobs
+    .map((j) => ({
+      ...j,
+      date: Number.isFinite(j.at) ? time(new Date(j.at).toISOString()) : '—',
+    }))
+    .filter((j) => {
+      const text = [j.date, j.ref, j.printer, j.state, j.reason].join(' ').toLowerCase();
+      return query.every((word) => text.includes(word));
+    })
+    .sort((a, b) => (latest ? b.at - a.at : a.at - b.at));
+  const pages = Math.max(1, Math.ceil(matches.length / 10));
+  const current = Math.min(page, pages - 1);
+  return (
+    <>
+      <div className="ko-line">
+        <h3>Local print history</h3>
+        <input
+          type="search"
+          aria-label="Search print history"
+          placeholder="Document, printer, status or fault"
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(0);
+          }}
+        />
+        <small role="status">
+          {matches.length} of {jobs.length} jobs
+        </small>
+      </div>
+      <div className="ko-grid">
+        <table aria-label="Local print history">
+          <thead>
+            <tr>
+              <th aria-sort={latest ? 'descending' : 'ascending'}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLatest(!latest);
+                    setPage(0);
+                  }}
+                >
+                  Date and time {latest ? '↓' : '↑'}
+                </button>
+              </th>
+              <th>Document</th>
+              <th>Printer</th>
+              <th>Status</th>
+              <th>Fault or note</th>
+            </tr>
+          </thead>
+          <tbody>
+            {matches.slice(current * 10, current * 10 + 10).map((j, n) => (
+              <tr key={j.at + '-' + n}>
+                <td>{j.date}</td>
+                <td style={{ overflowWrap: 'anywhere' }}>{j.ref}</td>
+                <td>{j.printer || '—'}</td>
+                <td>{j.state}</td>
+                <td>{j.reason || '—'}</td>
+              </tr>
+            ))}
+            {!matches.length && (
+              <tr>
+                <td colSpan={5}>
+                  {jobs.length ? 'No matching print jobs.' : 'No local print jobs.'}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      {pages > 1 && (
+        <div className="ko-line">
+          <button disabled={!current} onClick={() => setPage(current - 1)}>
+            Previous
+          </button>
+          Page {current + 1} of {pages}
+          <button disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}>
+            Next
+          </button>
+        </div>
+      )}
+    </>
   );
 }

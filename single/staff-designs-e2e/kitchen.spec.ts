@@ -647,7 +647,20 @@ test('kitchen terminal bottom menu keeps the current outlet across stages', asyn
           return 'Submitted to Windows';
         },
         jobs: async () => [
-          { state: 'check output', ref: 'K1', reason: 'Paper', printer: 'Kitchen' },
+          {
+            at: Date.now() - 50000,
+            state: 'check output',
+            ref: 'K1',
+            reason: 'Paper',
+            printer: 'Kitchen',
+          },
+          ...Array.from({ length: 10 }, (_, i) => ({
+            at: Date.now() - i * 1000,
+            state: 'submitted',
+            ref: 'Job-' + i,
+            reason: '',
+            printer: 'Kitchen',
+          })),
         ],
         checkPrint: async () => [],
         onHeaderLayout: () => () => {},
@@ -774,6 +787,39 @@ test('kitchen terminal bottom menu keeps the current outlet across stages', asyn
   }
   await page.getByRole('button', { name: 'Back to queue' }).click();
   await expect(page.getByRole('heading', { name: 'Kitchen display' })).toBeVisible();
+  await page.route('**/outlet/*/kitchen-operations*', (r) =>
+    r.fulfill({
+      json: {
+        today: '2027-01-01',
+        zone: 'Africa/Lagos',
+        team: [],
+        rights: {},
+        shifts: [],
+        profiles: [],
+        targets: [],
+        rows: [],
+        notes: [],
+        notices: [],
+      },
+    }),
+  );
+  await page.goto('/kds?outletId=' + outletId + '&stage=prints');
+  const history = page.getByRole('table', { name: 'Local print history' });
+  await expect(history.locator('tbody tr')).toHaveCount(10);
+  const search = page.getByRole('searchbox', { name: 'Search print history' });
+  await search.fill('PAPER kitchen');
+  await expect(history.locator('tbody tr')).toHaveCount(1);
+  await expect(history).toContainText('K1');
+  await page.locator('.ko header button').click();
+  await expect(history).toContainText('check output');
+  await search.fill('nonexistent');
+  await expect(history).toContainText('No matching print jobs');
+  await search.clear();
+  await history.getByRole('button', { name: /Date and time/ }).click();
+  await expect(history.locator('tbody tr').first()).toContainText('K1');
+  await fits(page);
+  if (process.env.KITCHEN_SCREENSHOTS)
+    await page.screenshot({ path: process.env.KITCHEN_SCREENSHOTS + '/history.png' });
 });
 
 test('operations register separates collection from delivery and exposes reports and production', async ({
@@ -1094,7 +1140,7 @@ test('bulk printing issues one browser PDF with selected, filtered, reprint and 
   async function output(label: string, pages: number) {
     await page.getByRole('button', { name: 'Bulk print', exact: true }).click();
     const review = page.getByRole('dialog', { name: 'Bulk print tickets' });
-    await review.getByRole('button', { name: new RegExp(label, 'i') }).click();
+    await review.getByRole('button', { name: new RegExp('^' + label, 'i') }).click();
     const download = page.waitForEvent('download');
     await review.locator('footer button').last().click();
     const file = await download;
