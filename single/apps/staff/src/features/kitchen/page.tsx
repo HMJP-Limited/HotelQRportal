@@ -485,6 +485,7 @@ export function KitchenPage() {
         <label>
           Outlet
           <select
+            title={selected ? outletName(selected) : undefined}
             value={outletId}
             disabled={!outlets.data?.length || action.isPending || syncingQueue}
             onChange={(event) => {
@@ -547,6 +548,11 @@ export function KitchenPage() {
           <span role="alert">Kitchen routing unavailable. Check the station before preparing.</span>
         )}
         <div
+          title={
+            selected?.isAcceptingOrders
+              ? 'This outlet is open for new orders. Ticket acceptance and printing are separate.'
+              : undefined
+          }
           className={`kitchen-outlet-state${selected && !selected.isAcceptingOrders ? ' is-paused' : ''}`}
         >
           <span aria-hidden="true" />
@@ -558,11 +564,9 @@ export function KitchenPage() {
                   : 'Ordering paused'
                 : 'Select an outlet'}
             </strong>
-            <small>
-              {selected && !selected.isAcceptingOrders
-                ? (selected.pausedReason ?? 'Existing tickets remain active')
-                : 'Released tickets for this outlet'}
-            </small>
+            {selected && !selected.isAcceptingOrders && (
+              <small>{selected.pausedReason ?? 'Existing tickets remain active'}</small>
+            )}
           </div>
         </div>
         {!daily && selected && canPause && (

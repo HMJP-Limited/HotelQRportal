@@ -665,7 +665,14 @@ test('kitchen terminal bottom menu keeps the current outlet across stages', asyn
 
   await page.goto('/kds?outletId=' + outletId);
   const nav = page.locator('.pos-shortcuts');
-  await expect(nav.locator('a').first()).toHaveText('Home');
+  await expect(nav.getByRole('link', { name: 'Home', exact: true })).toHaveCount(0);
+  await expect(nav.locator('a').first()).toHaveText('New ticket');
+  await page.setViewportSize({ width: 1024, height: 768 });
+  const outletSelect = page.locator('.kitchen-scope > label:first-child select');
+  await expect(outletSelect).toBeVisible();
+  expect((await outletSelect.boundingBox())!.width).toBeLessThanOrEqual(155);
+  await expect(page.locator('.kitchen-outlet-state')).toHaveText('Accepting orders');
+  await fits(page);
   await expect(page.getByText(/Automatic printing on/)).toBeVisible();
   const notices = page.locator('.executive-notices');
   await expect(notices).toContainText('EXECUTIVE ORDER');

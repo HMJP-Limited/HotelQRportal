@@ -67,9 +67,10 @@ export function TerminalDock({
   const path = useRouterState({ select: (s) => s.location.pathname });
   const menu = useRef<HTMLDialogElement>(null);
   const [search, filter] = useState('');
-  const primary = [...new Set(['/', ...sales, home?.to, ...tools.map((t) => t.to)])]
+  const primary = [...new Set([...sales, home?.to, ...tools.map((t) => t.to)])]
+    .filter((route) => route !== '/')
     .flatMap((route) => tools.filter((t) => t.to === route))
-    .slice(0, 5);
+    .slice(0, 4);
   useEffect(() => {
     menu.current?.close();
     filter('');

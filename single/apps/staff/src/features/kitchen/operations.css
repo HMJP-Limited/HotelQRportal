@@ -143,8 +143,21 @@
   padding: 10px 14px;
   margin-bottom: 12px;
 }
-.kitchen-page .kitchen-scope > label:first-child {
-  max-width: 240px;
+@media (min-width: 601px) {
+  .kitchen-page .kitchen-scope > label:first-child {
+    flex: 0 1 192px;
+    min-width: 160px;
+    max-width: 192px;
+  }
+  .kitchen-page .kitchen-scope > label:first-child select {
+    text-overflow: ellipsis;
+  }
+  .kitchen-page .kitchen-scope .kitchen-outlet-state:not(.is-paused) {
+    flex: 0 0 auto;
+    min-width: 0;
+    gap: 5px;
+    white-space: nowrap;
+  }
 }
 .kitchen-page .kitchen-tools.ko-nav {
   margin: 0 0 0 auto;
