@@ -1,3 +1,4 @@
+import { KitchenDaily } from './daily.js';
 import { ExecutiveNotices, type RequestNotice } from '../executive-notices';
 import { Register, compareTickets } from './register';
 import { Production } from './production';
@@ -79,6 +80,7 @@ export function KitchenPage() {
     [search, setSearch] = useState(''),
     [kitchen, setKitchen] = useState('');
   const route = Route.useSearch();
+  const daily = route.stage === 'daily';
   const stage = route.stage ?? 'all';
   const setStage = (next: string) =>
     void navigate({ search: { outletId, stage: next }, resetScroll: false });
@@ -410,7 +412,7 @@ export function KitchenPage() {
       <header className="staff-page__header">
         <div>
           <span className="staff-eyebrow">Kitchen</span>
-          <h1>Kitchen display</h1>
+          <h1>{daily ? 'Kitchen daily report' : 'Kitchen display'}</h1>
           {selected && canReject && (
             <KitchenAuto
               key={account + ':' + outletId}
@@ -420,7 +422,11 @@ export function KitchenPage() {
               online={online && !tickets.isError}
             />
           )}
-          <p>Review incoming tickets and track preparation by station.</p>
+          <p>
+            {daily
+              ? 'Production by order date, including split tickets received from other outlets.'
+              : 'Review incoming tickets and track preparation by station.'}
+          </p>
         </div>
         <div className="kitchen-header-actions">
           <span className={`kitchen-connection${!online || tickets.isError ? ' is-warning' : ''}`}>
@@ -433,15 +439,21 @@ export function KitchenPage() {
                   ? 'Live updates'
                   : 'Polling · 15s'}
           </span>
-          <button
-            className="kitchen-button"
-            aria-label="Refresh kitchen tickets"
-            disabled={outlets.isFetching || tickets.isFetching || syncingQueue}
-            onClick={refresh}
-          >
-            <RefreshCw aria-hidden="true" />
-            <span>Refresh</span>
+          <button className="kitchen-button" onClick={() => setStage(daily ? 'placed' : 'daily')}>
+            <ClipboardList aria-hidden />
+            {daily ? 'Back to queue' : 'Daily report'}
           </button>
+          {!daily && (
+            <button
+              className="kitchen-button"
+              aria-label="Refresh kitchen tickets"
+              disabled={outlets.isFetching || tickets.isFetching || syncingQueue}
+              onClick={refresh}
+            >
+              <RefreshCw aria-hidden="true" />
+              <span>Refresh</span>
+            </button>
+          )}
         </div>
       </header>
       <section className="kitchen-scope" aria-label="Kitchen scope">
@@ -528,7 +540,7 @@ export function KitchenPage() {
             </small>
           </div>
         </div>
-        {selected && canPause && (
+        {!daily && selected && canPause && (
           <button
             className="kitchen-button"
             onClick={() => setControlsOpen(!controlsOpen)}
@@ -540,504 +552,525 @@ export function KitchenPage() {
           </button>
         )}
       </section>
-      {controlsOpen && selected && canPause && (
-        <section
-          className="kitchen-controls"
-          id="kitchen-service-controls"
-          aria-label="Outlet service controls"
-        >
-          <div>
-            <h2>Service availability</h2>
-            <p>Pausing stops new orders. Existing tickets remain in preparation.</p>
-            <button
-              className="kitchen-button"
-              disabled={busy}
-              onClick={() =>
-                selected.isAcceptingOrders
-                  ? setPrompt({
-                      title: 'Pause outlet ordering',
-                      description: `Pause new orders for ${outletName(selected)}. Guests will see the reason you enter.`,
-                      confirm: 'Pause ordering',
-                      reason: true,
-                      danger: true,
-                      path: `/api/v1/staff/outlet/${outletId}/pause`,
-                    })
-                  : run({ path: `/api/v1/staff/outlet/${outletId}/pause`, method: 'DELETE' })
-              }
+      {daily ? (
+        selected && (
+          <KitchenDaily key={outletId} outlet={outletId} station={station} kitchen={kitchen} />
+        )
+      ) : (
+        <>
+          {controlsOpen && selected && canPause && (
+            <section
+              className="kitchen-controls"
+              id="kitchen-service-controls"
+              aria-label="Outlet service controls"
             >
-              {selected.isAcceptingOrders ? 'Pause outlet' : 'Resume outlet'}
-            </button>
-          </div>
-          <div>
-            <h2>Menu availability override</h2>
-            <p>
-              {currentOverride
-                ? `${selected.daypartOverride?.replaceAll('_', ' ')} override until ${new Date(selected.daypartOverrideUntil!).toLocaleString()}.`
-                : 'The automatic menu schedule is active.'}
-            </p>
-            <div className="kitchen-daypart">
-              <label>
-                Daypart override
-                <select
-                  value={overrideDaypart}
-                  onChange={(event) => setOverrideDaypart(event.target.value)}
-                >
-                  {['breakfast', 'lunch', 'dinner', 'late_night', 'all_day'].map((value) => (
-                    <option key={value} value={value}>
-                      {value.replaceAll('_', ' ')}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                className="kitchen-button"
-                disabled={busy}
-                onClick={() =>
-                  run({
-                    path: `/api/v1/staff/outlet/${outletId}/daypart-override`,
-                    method: 'PATCH',
-                    body: {
-                      daypart: overrideDaypart,
-                      expiresAt: new Date(Date.now() + 4 * 60 * 60_000).toISOString(),
-                    },
-                  })
-                }
-              >
-                Override 4h
-              </button>
-              {selected.daypartOverride && (
+              <div>
+                <h2>Service availability</h2>
+                <p>Pausing stops new orders. Existing tickets remain in preparation.</p>
                 <button
                   className="kitchen-button"
                   disabled={busy}
                   onClick={() =>
-                    run({
-                      path: `/api/v1/staff/outlet/${outletId}/daypart-override`,
-                      method: 'DELETE',
-                    })
+                    selected.isAcceptingOrders
+                      ? setPrompt({
+                          title: 'Pause outlet ordering',
+                          description: `Pause new orders for ${outletName(selected)}. Guests will see the reason you enter.`,
+                          confirm: 'Pause ordering',
+                          reason: true,
+                          danger: true,
+                          path: `/api/v1/staff/outlet/${outletId}/pause`,
+                        })
+                      : run({ path: `/api/v1/staff/outlet/${outletId}/pause`, method: 'DELETE' })
                   }
                 >
-                  Clear override
+                  {selected.isAcceptingOrders ? 'Pause outlet' : 'Resume outlet'}
+                </button>
+              </div>
+              <div>
+                <h2>Menu availability override</h2>
+                <p>
+                  {currentOverride
+                    ? `${selected.daypartOverride?.replaceAll('_', ' ')} override until ${new Date(selected.daypartOverrideUntil!).toLocaleString()}.`
+                    : 'The automatic menu schedule is active.'}
+                </p>
+                <div className="kitchen-daypart">
+                  <label>
+                    Daypart override
+                    <select
+                      value={overrideDaypart}
+                      onChange={(event) => setOverrideDaypart(event.target.value)}
+                    >
+                      {['breakfast', 'lunch', 'dinner', 'late_night', 'all_day'].map((value) => (
+                        <option key={value} value={value}>
+                          {value.replaceAll('_', ' ')}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    className="kitchen-button"
+                    disabled={busy}
+                    onClick={() =>
+                      run({
+                        path: `/api/v1/staff/outlet/${outletId}/daypart-override`,
+                        method: 'PATCH',
+                        body: {
+                          daypart: overrideDaypart,
+                          expiresAt: new Date(Date.now() + 4 * 60 * 60_000).toISOString(),
+                        },
+                      })
+                    }
+                  >
+                    Override 4h
+                  </button>
+                  {selected.daypartOverride && (
+                    <button
+                      className="kitchen-button"
+                      disabled={busy}
+                      onClick={() =>
+                        run({
+                          path: `/api/v1/staff/outlet/${outletId}/daypart-override`,
+                          method: 'DELETE',
+                        })
+                      }
+                    >
+                      Clear override
+                    </button>
+                  )}
+                </div>
+              </div>
+            </section>
+          )}
+          {requestedOutlet &&
+            outlets.data &&
+            !outlets.data.some((outlet) => outlet.id === requestedOutlet) && (
+              <p className="kitchen-feedback is-warning" role="status">
+                The requested outlet is not accessible.{' '}
+                {selected ? `Showing ${outletName(selected)}.` : 'Choose an available outlet.'}
+              </p>
+            )}
+          {(outlets.isError || tickets.isError) && (
+            <p className="kitchen-feedback is-error" role="alert">
+              {outlets.isError
+                ? 'Outlets could not be refreshed.'
+                : 'Kitchen tickets could not be refreshed.'}{' '}
+              {hasSnapshot
+                ? 'The last successful ticket snapshot is shown. Actions are paused until a successful refresh.'
+                : 'Ticket counts are unavailable; try again.'}
+              <button className="kitchen-button" onClick={refresh}>
+                Retry
+              </button>
+            </p>
+          )}
+          {(!online || queuedCount > 0 || queueError) && (
+            <div className="kitchen-feedback is-warning" role="status">
+              <WifiOff aria-hidden="true" />
+              <span>
+                {queuedCount
+                  ? `${queuedCount} action${queuedCount === 1 ? '' : 's'} saved on this device. Waiting to synchronize; do not repeat these actions.`
+                  : 'You are offline. The last available snapshot is shown; new actions will be saved on this device.'}
+                {queueError && ` ${queueError}`}
+              </span>
+              {online && queuedCount > 0 && (
+                <button
+                  className="kitchen-button"
+                  disabled={syncingQueue}
+                  onClick={() => void syncQueue()}
+                >
+                  {syncingQueue ? 'Synchronizing…' : 'Retry saved actions'}
                 </button>
               )}
             </div>
-          </div>
-        </section>
-      )}
-      {requestedOutlet &&
-        outlets.data &&
-        !outlets.data.some((outlet) => outlet.id === requestedOutlet) && (
-          <p className="kitchen-feedback is-warning" role="status">
-            The requested outlet is not accessible.{' '}
-            {selected ? `Showing ${outletName(selected)}.` : 'Choose an available outlet.'}
-          </p>
-        )}
-      {(outlets.isError || tickets.isError) && (
-        <p className="kitchen-feedback is-error" role="alert">
-          {outlets.isError
-            ? 'Outlets could not be refreshed.'
-            : 'Kitchen tickets could not be refreshed.'}{' '}
-          {hasSnapshot
-            ? 'The last successful ticket snapshot is shown. Actions are paused until a successful refresh.'
-            : 'Ticket counts are unavailable; try again.'}
-          <button className="kitchen-button" onClick={refresh}>
-            Retry
-          </button>
-        </p>
-      )}
-      {(!online || queuedCount > 0 || queueError) && (
-        <div className="kitchen-feedback is-warning" role="status">
-          <WifiOff aria-hidden="true" />
-          <span>
-            {queuedCount
-              ? `${queuedCount} action${queuedCount === 1 ? '' : 's'} saved on this device. Waiting to synchronize; do not repeat these actions.`
-              : 'You are offline. The last available snapshot is shown; new actions will be saved on this device.'}
-            {queueError && ` ${queueError}`}
-          </span>
-          {online && queuedCount > 0 && (
-            <button
-              className="kitchen-button"
-              disabled={syncingQueue}
-              onClick={() => void syncQueue()}
-            >
-              {syncingQueue ? 'Synchronizing…' : 'Retry saved actions'}
-            </button>
           )}
-        </div>
-      )}
-      {notice && (
-        <p className="kitchen-feedback is-success" role="status">
-          <Check aria-hidden="true" />
-          {notice}
-        </p>
-      )}
-      {action.error && !prompt && (
-        <p className="kitchen-feedback is-error" role="alert">
-          {action.error.message}
-        </p>
-      )}
-      {outlets.isPending || (outletId && tickets.isPending) ? (
-        <LoadingSkeleton label="Loading kitchen tickets…" />
-      ) : !outlets.isError && !outlets.data?.length ? (
-        <div className="kitchen-empty">
-          <ChefHat aria-hidden="true" />
-          <h2>No assigned kitchen</h2>
-          <p>Contact your hotel administrator to review your outlet access.</p>
-        </div>
-      ) : (
-        <>
-          {(stage === 'placed' || stage === 'all') && (
-            <ExecutiveNotices
-              kitchen
-              rows={
-                Array.isArray(requests.data)
-                  ? requests.data
-                      .map((r) => ({
-                        ...r,
-                        lines: r.lines.filter(
-                          (l) =>
-                            (station === 'all' || station === l.station) &&
-                            (!kitchen ||
-                              (kitchens.find((k) => k.stations.some((s) => s === l.station))?.id ??
-                                'unassigned') === kitchen),
-                        ),
-                      }))
-                      .filter((r) => r.lines.length)
-                  : []
+          {notice && (
+            <p className="kitchen-feedback is-success" role="status">
+              <Check aria-hidden="true" />
+              {notice}
+            </p>
+          )}
+          {action.error && !prompt && (
+            <p className="kitchen-feedback is-error" role="alert">
+              {action.error.message}
+            </p>
+          )}
+          {outlets.isPending || (outletId && tickets.isPending) ? (
+            <LoadingSkeleton label="Loading kitchen tickets…" />
+          ) : !outlets.isError && !outlets.data?.length ? (
+            <div className="kitchen-empty">
+              <ChefHat aria-hidden="true" />
+              <h2>No assigned kitchen</h2>
+              <p>Contact your hotel administrator to review your outlet access.</p>
+            </div>
+          ) : (
+            <>
+              {(stage === 'placed' || stage === 'all') && (
+                <ExecutiveNotices
+                  kitchen
+                  rows={
+                    Array.isArray(requests.data)
+                      ? requests.data
+                          .map((r) => ({
+                            ...r,
+                            lines: r.lines.filter(
+                              (l) =>
+                                (station === 'all' || station === l.station) &&
+                                (!kitchen ||
+                                  (kitchens.find((k) => k.stations.some((s) => s === l.station))
+                                    ?.id ?? 'unassigned') === kitchen),
+                            ),
+                          }))
+                          .filter((r) => r.lines.length)
+                      : []
+                  }
+                />
+              )}
+              <section
+                className="kitchen-metrics"
+                data-staff-widgets=""
+                aria-label="Kitchen ticket summary"
+              >
+                {[
+                  {
+                    title: 'Active tickets',
+                    value: stationTickets.length,
+                    detail: 'In the selected station scope',
+                    icon: ClipboardList,
+                    select: () => {
+                      setStage('all');
+                      setFocus('all');
+                    },
+                  },
+                  {
+                    title: 'New tickets',
+                    value: stationTickets.filter(({ ticket }) => ticket.status === 'placed').length,
+                    detail: 'Waiting for acceptance',
+                    icon: Inbox,
+                    select: () => {
+                      setStage('placed');
+                      setFocus('all');
+                    },
+                  },
+                  ...stages.slice(1).map((s) => ({
+                    title: s.title,
+                    value: stationTickets.filter((t) => t.ticket.status === s.id).length,
+                    detail: s.description,
+                    icon: s.icon,
+                    select: () => {
+                      setStage(s.id);
+                      setFocus('all');
+                    },
+                  })),
+                ].map((metric, index) => (
+                  <button
+                    key={metric.title}
+                    className="kitchen-metric"
+                    disabled={!hasSnapshot}
+                    aria-pressed={
+                      !!hasSnapshot &&
+                      [
+                        focus === 'all' && stage === 'all',
+                        focus === 'all' && stage === 'placed',
+                        focus === 'all' && stage === 'accepted',
+                        focus === 'all' && stage === 'preparing',
+                      ][index]
+                    }
+                    onClick={() => {
+                      setSearch('');
+                      metric.select();
+                    }}
+                  >
+                    <span>
+                      {metric.title}
+                      <metric.icon aria-hidden="true" />
+                    </span>
+                    <strong>{hasSnapshot ? metric.value : '—'}</strong>
+                    <small>{metric.detail}</small>
+                  </button>
+                ))}
+              </section>
+              {oldCount > 0 && (
+                <p className="kitchen-feedback is-warning">
+                  <AlertTriangle aria-hidden="true" />
+                  <span>
+                    {oldCount} ticket{oldCount === 1 ? ' has' : 's have'} been open for at least 24
+                    hours. Review these unresolved records; elapsed time is not a preparation
+                    target.
+                  </span>
+                </p>
+              )}
+              <section className="kitchen-queue" aria-labelledby="kitchen-queue-title">
+                <header>
+                  <div>
+                    <h2 id="kitchen-queue-title">Preparation queue</h2>
+                    <p>
+                      {hasSnapshot
+                        ? `${stationTickets.length} active tickets · ${station === 'all' ? 'All stations' : stations.find(([id]) => id === station)?.[1]}`
+                        : 'Waiting for a successful snapshot'}
+                      {hasSnapshot &&
+                        ` · Updated ${new Date(tickets.dataUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
+                    </p>
+                  </div>
+                  <div className="kitchen-view" role="group" aria-label="Ticket layout">
+                    <button
+                      className="kitchen-button"
+                      aria-pressed={view === 'table'}
+                      onClick={() => setView('table')}
+                    >
+                      <Table2 aria-hidden />
+                      Table
+                    </button>
+                    <button
+                      className="kitchen-button"
+                      aria-pressed={view === 'board'}
+                      onClick={() => setView('board')}
+                    >
+                      <Columns3 aria-hidden="true" />
+                      Board
+                    </button>
+                    <button
+                      className="kitchen-button"
+                      aria-pressed={view === 'grid'}
+                      onClick={() => setView('grid')}
+                    >
+                      <Grid2X2 aria-hidden="true" />
+                      Grid
+                    </button>
+                  </div>
+                </header>
+                <div className="kitchen-toolbar">
+                  <label className="kitchen-search">
+                    <Search aria-hidden="true" />
+                    <span className="kitchen-sr-only">Search kitchen tickets</span>
+                    <input
+                      type="search"
+                      value={search}
+                      placeholder="Ticket, Record ID, item or note…"
+                      onChange={(event) => setSearch(event.target.value)}
+                    />
+                  </label>
+                  <label>
+                    <span className="kitchen-sr-only">Ticket stage</span>
+                    <select
+                      aria-label="Ticket stage"
+                      value={stage}
+                      onChange={(event) => setStage(event.target.value)}
+                    >
+                      <option value="all">All stages</option>
+
+                      {stages.map((stage) => (
+                        <option key={stage.id} value={stage.id}>
+                          {stage.title}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <ArrowDownWideNarrow aria-hidden="true" />
+                    <span className="kitchen-sr-only">Sort tickets</span>
+                    <select
+                      aria-label="Sort tickets"
+                      value={sort}
+                      onChange={(event) => setSort(event.target.value)}
+                    >
+                      <option value="oldest">Oldest first</option>
+                      <option value="newest">Newest first</option>
+                      <option value="number">Ticket A–Z</option>
+                      <option value="number-desc">Ticket Z–A</option>
+                      <option value="units">Fewest units</option>
+                      <option value="units-desc">Most units</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="kitchen-filters" role="group" aria-label="Ticket attention filters">
+                  {[
+                    ['all', 'All tickets', stageRows.length],
+                    ['allergy', 'Allergy flagged', allergyCount],
+                    ['printer', 'Print issues', printCount],
+                    [
+                      'older',
+                      '30+ min',
+                      stageRows.filter(({ ticket }) => (ageMinutes(ticket, now) ?? 0) >= 30).length,
+                    ],
+                  ].map(([id, label, count]) => (
+                    <button
+                      key={id}
+                      className="kitchen-button"
+                      aria-pressed={focus === id}
+                      onClick={() => setFocus(id as Focus)}
+                    >
+                      {label}
+                      <span>{hasSnapshot ? count : '—'}</span>
+                    </button>
+                  ))}
+                  {(search || stage !== 'all' || focus !== 'all' || station !== pinned) && (
+                    <button className="kitchen-button kitchen-clear" onClick={clearFilters}>
+                      <X aria-hidden="true" />
+                      Clear filters
+                    </button>
+                  )}
+                </div>
+                <p className="kitchen-result-count" role="status">
+                  {hasSnapshot
+                    ? `${matching.length} matching ticket${matching.length === 1 ? '' : 's'}${matching.length ? ` · Oldest ticket ${duration(Math.max(0, ...matching.map(({ ticket }) => ageMinutes(ticket, now) ?? 0)))}` : ''}`
+                    : 'Ticket data unavailable'}{' '}
+                  · Ready tickets leave the queue.
+                </p>
+                {hasSnapshot && !matching.length ? (
+                  <div className="kitchen-empty">
+                    <ChefHat aria-hidden="true" />
+                    <h3>
+                      {stationTickets.length
+                        ? 'No tickets match these filters'
+                        : 'Kitchen queue is clear'}
+                    </h3>
+                    <p>
+                      {stationTickets.length
+                        ? 'Try a different station, stage or search.'
+                        : 'New released orders will appear here automatically.'}
+                    </p>
+                    {stationTickets.length > 0 && (
+                      <button className="kitchen-button" onClick={clearFilters}>
+                        Clear filters
+                      </button>
+                    )}
+                  </div>
+                ) : hasSnapshot && view === 'table' ? (
+                  <Register
+                    key={JSON.stringify([outletId, station, kitchen, stage, focus, search, sort])}
+                    rows={matching}
+                    sort={sort}
+                    setSort={setSort}
+                    now={now}
+                    busy={busy}
+                    advance={canAdvance}
+                    run={run}
+                    print={printEntry}
+                    details={(entry) => (
+                      <>
+                        {action.error && !prompt && <p role="alert">{action.error.message}</p>}
+                        {notice && <p role="status">{notice}</p>}
+                        {entry.items.length !== entry.ticket.items.length && (
+                          <p className="kitchen-feedback is-warning">
+                            Showing all authorized lines. Ticket actions affect the whole order.
+                          </p>
+                        )}
+                        {details({ ...entry, items: entry.ticket.items })}
+                      </>
+                    )}
+                    kitchenFor={(i) => kitchenFor(i)?.name ?? ''}
+                  />
+                ) : (
+                  hasSnapshot && (
+                    <div className={`kitchen-board is-${view}`}>
+                      {(view === 'board'
+                        ? stages
+                        : [
+                            {
+                              id: 'all',
+                              title: 'All tickets',
+                              description: '',
+                              icon: ClipboardList,
+                            },
+                          ]
+                      )
+                        .filter((lane) => stage === 'all' || view === 'grid' || lane.id === stage)
+                        .map((lane) => {
+                          const entries = matching.filter(
+                            ({ ticket }) => lane.id === 'all' || ticket.status === lane.id,
+                          );
+                          return (
+                            <section
+                              className={`kitchen-lane is-${lane.id}`}
+                              key={lane.id}
+                              aria-label={lane.title}
+                            >
+                              <header>
+                                <div>
+                                  <lane.icon aria-hidden="true" />
+                                  <h3>{lane.title}</h3>
+                                  <strong>{entries.length}</strong>
+                                </div>
+                                {view === 'board' && <p>{lane.description}</p>}
+                              </header>
+                              <div className="kitchen-lane-tickets">
+                                {entries
+                                  .slice(0, limit)
+                                  .map(({ ticket, items }) => details({ ticket, items }))}
+                                {entries.length > limit && (
+                                  <button
+                                    className="kitchen-button kitchen-load-more"
+                                    onClick={() => setLimit(limit + 12)}
+                                  >
+                                    Show {Math.min(12, entries.length - limit)} more{' '}
+                                    {lane.id === 'all' ? 'tickets' : lane.title.toLowerCase()} (
+                                    {entries.length - limit} remaining)
+                                  </button>
+                                )}
+                                {!entries.length && view === 'board' && (
+                                  <p className="kitchen-lane-empty">
+                                    No {lane.title.toLowerCase()}
+                                  </p>
+                                )}
+                              </div>
+                            </section>
+                          );
+                        })}
+                    </div>
+                  )
+                )}
+                {hasSnapshot && outstanding.size > 0 && (
+                  <details className="desk-prep">
+                    <summary>
+                      <ChefHat size={18} /> Prep totals{' '}
+                      <span>
+                        {Array.from(outstanding.values()).reduce((a, b) => a + b, 0)} units
+                        remaining
+                      </span>
+                    </summary>
+                    <p>
+                      Across matching tickets. Check each ticket for allergies, options and notes.
+                    </p>
+                    <ul>
+                      {Array.from(outstanding)
+                        .sort((a, b) => b[1] - a[1])
+                        .map(([name, quantity]) => (
+                          <li key={name}>
+                            <strong>{quantity}×</strong> {name}
+                          </li>
+                        ))}
+                    </ul>
+                  </details>
+                )}
+                {selected && hasSnapshot && (
+                  <Production
+                    entries={matching}
+                    now={now}
+                    outlet={selected.nameI18n.en || outletId}
+                    stale={!online || tickets.isError}
+                  />
+                )}
+              </section>
+            </>
+          )}
+          {prompt && (
+            <KitchenActionDialog
+              prompt={prompt}
+              close={() => {
+                setPrompt(null);
+                action.reset();
+              }}
+              busy={busy}
+              submitting={action.isPending}
+              invalid={
+                !selected ||
+                Boolean(
+                  prompt.ticketId && !tickets.data?.some((ticket) => ticket.id === prompt.ticketId),
+                )
               }
+              run={(command) => action.mutateAsync(command)}
             />
           )}
-          <section
-            className="kitchen-metrics"
-            data-staff-widgets=""
-            aria-label="Kitchen ticket summary"
-          >
-            {[
-              {
-                title: 'Active tickets',
-                value: stationTickets.length,
-                detail: 'In the selected station scope',
-                icon: ClipboardList,
-                select: () => {
-                  setStage('all');
-                  setFocus('all');
-                },
-              },
-              {
-                title: 'New tickets',
-                value: stationTickets.filter(({ ticket }) => ticket.status === 'placed').length,
-                detail: 'Waiting for acceptance',
-                icon: Inbox,
-                select: () => {
-                  setStage('placed');
-                  setFocus('all');
-                },
-              },
-              ...stages.slice(1).map((s) => ({
-                title: s.title,
-                value: stationTickets.filter((t) => t.ticket.status === s.id).length,
-                detail: s.description,
-                icon: s.icon,
-                select: () => {
-                  setStage(s.id);
-                  setFocus('all');
-                },
-              })),
-            ].map((metric, index) => (
-              <button
-                key={metric.title}
-                className="kitchen-metric"
-                disabled={!hasSnapshot}
-                aria-pressed={
-                  !!hasSnapshot &&
-                  [
-                    focus === 'all' && stage === 'all',
-                    focus === 'all' && stage === 'placed',
-                    focus === 'all' && stage === 'accepted',
-                    focus === 'all' && stage === 'preparing',
-                  ][index]
-                }
-                onClick={() => {
-                  setSearch('');
-                  metric.select();
-                }}
-              >
-                <span>
-                  {metric.title}
-                  <metric.icon aria-hidden="true" />
-                </span>
-                <strong>{hasSnapshot ? metric.value : '—'}</strong>
-                <small>{metric.detail}</small>
-              </button>
-            ))}
-          </section>
-          {oldCount > 0 && (
-            <p className="kitchen-feedback is-warning">
-              <AlertTriangle aria-hidden="true" />
-              <span>
-                {oldCount} ticket{oldCount === 1 ? ' has' : 's have'} been open for at least 24
-                hours. Review these unresolved records; elapsed time is not a preparation target.
-              </span>
-            </p>
-          )}
-          <section className="kitchen-queue" aria-labelledby="kitchen-queue-title">
-            <header>
-              <div>
-                <h2 id="kitchen-queue-title">Preparation queue</h2>
-                <p>
-                  {hasSnapshot
-                    ? `${stationTickets.length} active tickets · ${station === 'all' ? 'All stations' : stations.find(([id]) => id === station)?.[1]}`
-                    : 'Waiting for a successful snapshot'}
-                  {hasSnapshot &&
-                    ` · Updated ${new Date(tickets.dataUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
-                </p>
-              </div>
-              <div className="kitchen-view" role="group" aria-label="Ticket layout">
-                <button
-                  className="kitchen-button"
-                  aria-pressed={view === 'table'}
-                  onClick={() => setView('table')}
-                >
-                  <Table2 aria-hidden />
-                  Table
-                </button>
-                <button
-                  className="kitchen-button"
-                  aria-pressed={view === 'board'}
-                  onClick={() => setView('board')}
-                >
-                  <Columns3 aria-hidden="true" />
-                  Board
-                </button>
-                <button
-                  className="kitchen-button"
-                  aria-pressed={view === 'grid'}
-                  onClick={() => setView('grid')}
-                >
-                  <Grid2X2 aria-hidden="true" />
-                  Grid
-                </button>
-              </div>
-            </header>
-            <div className="kitchen-toolbar">
-              <label className="kitchen-search">
-                <Search aria-hidden="true" />
-                <span className="kitchen-sr-only">Search kitchen tickets</span>
-                <input
-                  type="search"
-                  value={search}
-                  placeholder="Ticket, Record ID, item or note…"
-                  onChange={(event) => setSearch(event.target.value)}
-                />
-              </label>
-              <label>
-                <span className="kitchen-sr-only">Ticket stage</span>
-                <select
-                  aria-label="Ticket stage"
-                  value={stage}
-                  onChange={(event) => setStage(event.target.value)}
-                >
-                  <option value="all">All stages</option>
-
-                  {stages.map((stage) => (
-                    <option key={stage.id} value={stage.id}>
-                      {stage.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <ArrowDownWideNarrow aria-hidden="true" />
-                <span className="kitchen-sr-only">Sort tickets</span>
-                <select
-                  aria-label="Sort tickets"
-                  value={sort}
-                  onChange={(event) => setSort(event.target.value)}
-                >
-                  <option value="oldest">Oldest first</option>
-                  <option value="newest">Newest first</option>
-                  <option value="number">Ticket A–Z</option>
-                  <option value="number-desc">Ticket Z–A</option>
-                  <option value="units">Fewest units</option>
-                  <option value="units-desc">Most units</option>
-                </select>
-              </label>
-            </div>
-            <div className="kitchen-filters" role="group" aria-label="Ticket attention filters">
-              {[
-                ['all', 'All tickets', stageRows.length],
-                ['allergy', 'Allergy flagged', allergyCount],
-                ['printer', 'Print issues', printCount],
-                [
-                  'older',
-                  '30+ min',
-                  stageRows.filter(({ ticket }) => (ageMinutes(ticket, now) ?? 0) >= 30).length,
-                ],
-              ].map(([id, label, count]) => (
-                <button
-                  key={id}
-                  className="kitchen-button"
-                  aria-pressed={focus === id}
-                  onClick={() => setFocus(id as Focus)}
-                >
-                  {label}
-                  <span>{hasSnapshot ? count : '—'}</span>
-                </button>
-              ))}
-              {(search || stage !== 'all' || focus !== 'all' || station !== pinned) && (
-                <button className="kitchen-button kitchen-clear" onClick={clearFilters}>
-                  <X aria-hidden="true" />
-                  Clear filters
-                </button>
-              )}
-            </div>
-            <p className="kitchen-result-count" role="status">
-              {hasSnapshot
-                ? `${matching.length} matching ticket${matching.length === 1 ? '' : 's'}${matching.length ? ` · Oldest ticket ${duration(Math.max(0, ...matching.map(({ ticket }) => ageMinutes(ticket, now) ?? 0)))}` : ''}`
-                : 'Ticket data unavailable'}{' '}
-              · Ready tickets leave the queue.
-            </p>
-            {hasSnapshot && !matching.length ? (
-              <div className="kitchen-empty">
-                <ChefHat aria-hidden="true" />
-                <h3>
-                  {stationTickets.length
-                    ? 'No tickets match these filters'
-                    : 'Kitchen queue is clear'}
-                </h3>
-                <p>
-                  {stationTickets.length
-                    ? 'Try a different station, stage or search.'
-                    : 'New released orders will appear here automatically.'}
-                </p>
-                {stationTickets.length > 0 && (
-                  <button className="kitchen-button" onClick={clearFilters}>
-                    Clear filters
-                  </button>
-                )}
-              </div>
-            ) : hasSnapshot && view === 'table' ? (
-              <Register
-                key={JSON.stringify([outletId, station, kitchen, stage, focus, search, sort])}
-                rows={matching}
-                sort={sort}
-                setSort={setSort}
-                now={now}
-                busy={busy}
-                advance={canAdvance}
-                run={run}
-                print={printEntry}
-                details={(entry) => (
-                  <>
-                    {action.error && !prompt && <p role="alert">{action.error.message}</p>}
-                    {notice && <p role="status">{notice}</p>}
-                    {entry.items.length !== entry.ticket.items.length && (
-                      <p className="kitchen-feedback is-warning">
-                        Showing all authorized lines. Ticket actions affect the whole order.
-                      </p>
-                    )}
-                    {details({ ...entry, items: entry.ticket.items })}
-                  </>
-                )}
-                kitchenFor={(i) => kitchenFor(i)?.name ?? ''}
-              />
-            ) : (
-              hasSnapshot && (
-                <div className={`kitchen-board is-${view}`}>
-                  {(view === 'board'
-                    ? stages
-                    : [{ id: 'all', title: 'All tickets', description: '', icon: ClipboardList }]
-                  )
-                    .filter((lane) => stage === 'all' || view === 'grid' || lane.id === stage)
-                    .map((lane) => {
-                      const entries = matching.filter(
-                        ({ ticket }) => lane.id === 'all' || ticket.status === lane.id,
-                      );
-                      return (
-                        <section
-                          className={`kitchen-lane is-${lane.id}`}
-                          key={lane.id}
-                          aria-label={lane.title}
-                        >
-                          <header>
-                            <div>
-                              <lane.icon aria-hidden="true" />
-                              <h3>{lane.title}</h3>
-                              <strong>{entries.length}</strong>
-                            </div>
-                            {view === 'board' && <p>{lane.description}</p>}
-                          </header>
-                          <div className="kitchen-lane-tickets">
-                            {entries
-                              .slice(0, limit)
-                              .map(({ ticket, items }) => details({ ticket, items }))}
-                            {entries.length > limit && (
-                              <button
-                                className="kitchen-button kitchen-load-more"
-                                onClick={() => setLimit(limit + 12)}
-                              >
-                                Show {Math.min(12, entries.length - limit)} more{' '}
-                                {lane.id === 'all' ? 'tickets' : lane.title.toLowerCase()} (
-                                {entries.length - limit} remaining)
-                              </button>
-                            )}
-                            {!entries.length && view === 'board' && (
-                              <p className="kitchen-lane-empty">No {lane.title.toLowerCase()}</p>
-                            )}
-                          </div>
-                        </section>
-                      );
-                    })}
-                </div>
-              )
-            )}
-            {hasSnapshot && outstanding.size > 0 && (
-              <details className="desk-prep">
-                <summary>
-                  <ChefHat size={18} /> Prep totals{' '}
-                  <span>
-                    {Array.from(outstanding.values()).reduce((a, b) => a + b, 0)} units remaining
-                  </span>
-                </summary>
-                <p>Across matching tickets. Check each ticket for allergies, options and notes.</p>
-                <ul>
-                  {Array.from(outstanding)
-                    .sort((a, b) => b[1] - a[1])
-                    .map(([name, quantity]) => (
-                      <li key={name}>
-                        <strong>{quantity}×</strong> {name}
-                      </li>
-                    ))}
-                </ul>
-              </details>
-            )}
-            {selected && hasSnapshot && (
-              <Production
-                entries={matching}
-                now={now}
-                outlet={selected.nameI18n.en || outletId}
-                stale={!online || tickets.isError}
-              />
-            )}
-          </section>
         </>
-      )}
-      {prompt && (
-        <KitchenActionDialog
-          prompt={prompt}
-          close={() => {
-            setPrompt(null);
-            action.reset();
-          }}
-          busy={busy}
-          submitting={action.isPending}
-          invalid={
-            !selected ||
-            Boolean(
-              prompt.ticketId && !tickets.data?.some((ticket) => ticket.id === prompt.ticketId),
-            )
-          }
-          run={(command) => action.mutateAsync(command)}
-        />
       )}
     </main>
   );

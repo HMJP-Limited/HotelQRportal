@@ -206,6 +206,16 @@ export class StaffService {
 
   // ─── Kitchen KDS (FR-KT-001..010) ───
 
+  async dailyKitchen(id: string, actor: StaffUserData, query: unknown) {
+    const site = await this.prisma.outlet.findUniqueOrThrow({
+      where: { id },
+      select: { propertyId: true },
+    });
+    const station = this.kdsStation(actor, site.propertyId, id);
+    const { dailyKitchen } = await import('./kitchen-report.js');
+    return dailyKitchen(this.prisma, id, station, query);
+  }
+
   async kitchenRequests(outletId: string, user: StaffUserData) {
     const outlet = await this.prisma.outlet.findUniqueOrThrow({
       where: { id: outletId },

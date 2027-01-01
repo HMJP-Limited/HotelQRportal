@@ -1,0 +1,87 @@
+.kds-daily {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  font-variant-numeric: tabular-nums;
+}
+.kd-tools,
+.kd-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.kd-tools label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-weight: 600;
+}
+.kd-tools small {
+  flex: 1 1 210px;
+}
+.kd-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+  gap: 10px;
+}
+.kd-metrics > div,
+.kd-panel {
+  padding: 16px;
+  border: 1px solid #cbd6df;
+  border-radius: 12px;
+  background: var(--surface, #fff);
+}
+.kd-metrics > div {
+  font-size: 13px;
+  font-weight: 600;
+}
+.kd-metrics strong {
+  display: block;
+  margin-top: 10px;
+  font-size: 24px;
+}
+.kd-metrics > div:first-child {
+  background: #153e36;
+  color: white;
+}
+.kd-tags span {
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #e4f3ec;
+  color: #124838;
+  font-weight: 600;
+}
+.kd-panel h2 {
+  font-size: 18px;
+  margin: 0 0 12px;
+}
+.kd-tags {
+  margin-bottom: 24px;
+}
+.kd-panel p {
+  font-size: 14px;
+  margin: 8px 0 16px;
+}
+.kd-scroll {
+  overflow: auto;
+}
+.kd-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.kd-scroll :is(td, th) {
+  padding: 13px 10px;
+  border-bottom: 1px solid #dce4eb;
+  text-align: right;
+  white-space: nowrap;
+}
+.kd-scroll :is(td, th):nth-child(-n + 2) {
+  text-align: left;
+}
+.kd-scroll thead {
+  background: #182e48;
+  color: white;
+}

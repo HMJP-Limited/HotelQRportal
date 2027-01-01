@@ -633,7 +633,15 @@ test('kitchen terminal bottom menu keeps the current outlet across stages', asyn
         write: () => true,
         keys: () => [],
         printers: async () => ['Xprinter XP-80'],
-        print: async () => 'Submitted to Windows',
+        print: async (bytes: ArrayBuffer, ref: string) => {
+          if (ref.startsWith('Kitchen-')) {
+            sessionStorage.setItem(
+              ref,
+              new TextDecoder().decode(new Uint8Array(bytes).slice(0, 5)),
+            );
+          }
+          return 'Submitted to Windows';
+        },
         jobs: async () => [
           { state: 'check output', ref: 'K1', reason: 'Paper', printer: 'Kitchen' },
         ],
@@ -695,4 +703,54 @@ test('kitchen terminal bottom menu keeps the current outlet across stages', asyn
   await fits(page);
   if (process.env.KITCHEN_SCREENSHOTS)
     await page.screenshot({ path: process.env.KITCHEN_SCREENSHOTS + '/table.png' });
+
+  await page.route('**/outlet/*/kds-daily*', (r) =>
+    r.fulfill({
+      json: {
+        day: '2027-01-01',
+        today: '2027-01-01',
+        property: 'Test Hotel',
+        outlet: 'Restaurant',
+        zone: 'Africa/Lagos',
+        issued: new Date().toISOString(),
+        paper: '80mm',
+        tickets: 2,
+        incoming: 1,
+        executive: 0,
+        stages: { New: 1, Accepted: 1 },
+        items: [
+          {
+            name: 'Goat stew',
+            station: 'hot',
+            units: 4,
+            ready: 1,
+            incoming: 2,
+            executive: 0,
+            removed: 0,
+            archived: 0,
+          },
+        ],
+      },
+    }),
+  );
+  await nav.getByRole('link', { name: 'Daily report' }).click();
+  await expect(page.getByRole('heading', { name: 'Kitchen daily report' })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Daily kitchen items' })).toContainText('Goat stew');
+  await expect(page.locator('.kd-metrics')).toContainText('Open units3');
+  await fits(page);
+  if (process.env.KITCHEN_SCREENSHOTS)
+    await page.screenshot({ path: process.env.KITCHEN_SCREENSHOTS + '/daily.png' });
+  for (const [label, paper] of [
+    ['A4', 'a4'],
+    ['POS', '80mm'],
+  ]) {
+    await page.getByRole('button', { name: 'Print · ' + label }).click();
+    await expect
+      .poll(() =>
+        page.evaluate((ref) => sessionStorage.getItem(ref), 'Kitchen-2027-01-01-' + paper),
+      )
+      .toBe('%PDF-');
+  }
+  await page.getByRole('button', { name: 'Back to queue' }).click();
+  await expect(page.getByRole('heading', { name: 'Kitchen display' })).toBeVisible();
 });

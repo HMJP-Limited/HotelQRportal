@@ -203,6 +203,48 @@ describe('FR-KT-008 durable thermal-printer fallback', () => {
         linePriceMinor: 150,
       },
     });
+    const { dailyKitchen } = await import('../staff/kitchen-report.js');
+    const bar = await dailyKitchen(prisma, outletId, 'bar', { station: 'hot' });
+    expect(bar.tickets).toBe(1);
+    expect(bar.items).toMatchObject([{ name: 'Juice', units: 1, ready: 0 }]);
+    const all = await dailyKitchen(prisma, outletId, undefined, {});
+    expect(all.items.map((i) => i.name)).toContain('Peanut noodles');
+    expect(JSON.stringify(all)).not.toContain('severe allergy');
+    expect((await dailyKitchen(prisma, outletId, undefined, { day: '2000-01-01' })).tickets).toBe(
+      0,
+    );
+    await expect(
+      dailyKitchen(prisma, outletId, undefined, { day: '2026-02-30' }),
+    ).rejects.toThrow();
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const receiving = await tx.outlet.create({
+          data: { propertyId, type: 'restaurant', nameI18n: { en: 'Receiving' } },
+        });
+        const item = await tx.orderItem.findFirstOrThrow({
+          where: { orderId: id, outletMenuItemId: binding.id },
+        });
+        await tx.$executeRaw`insert into prep_orders(order_id,source,policy_revision,rule) values(${id},${outletId},1,'{}'::jsonb)`;
+        const ticket = randomUUID();
+        await tx.$executeRaw`insert into prep_tickets(id,order_id,destination,section,lines) values(${ticket},${id},${receiving.id},'drinks',${JSON.stringify([{ id: item.id, name: 'Juice', qty: 1 }])}::jsonb)`;
+        expect((await dailyKitchen(tx, outletId, 'bar', {})).tickets).toBe(0);
+        const report = () => dailyKitchen(tx, receiving.id, undefined, {});
+        expect(await report()).toMatchObject({
+          tickets: 1,
+          incoming: 1,
+          items: [{ units: 1, incoming: 1 }],
+        });
+        await tx.$executeRaw`update prep_tickets set archived_at=now() where id=${ticket}`;
+        expect((await report()).items[0]?.archived).toBe(1);
+        await tx.$executeRaw`update prep_tickets set stage='cancelled' where id=${ticket}`;
+        expect(await report()).toMatchObject({
+          tickets: 0,
+          incoming: 0,
+          items: [{ units: 0, removed: 1 }],
+        });
+        throw Error('rollback kitchen routing fixture');
+      }),
+    ).rejects.toThrow('rollback kitchen routing fixture');
     await printers.enqueueOrder(id);
     adapter.sends = [];
     adapter.failAt = 2;

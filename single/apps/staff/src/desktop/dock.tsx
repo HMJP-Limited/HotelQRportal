@@ -134,6 +134,7 @@ export function TerminalDock({
               { stage: 'placed', label: 'New ticket', icon: Inbox },
               { stage: 'accepted', label: 'Accepted', icon: ClipboardCheck },
               { stage: 'preparing', label: 'Preparing', icon: ChefHat },
+              { stage: 'daily', label: 'Daily report', icon: ReceiptText },
             ].map(({ stage, label, icon: Icon }) => (
               <Link
                 key={stage}
