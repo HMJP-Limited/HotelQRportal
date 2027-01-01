@@ -32,7 +32,8 @@ export function compareTickets(sort: string, a: Entry, b: Entry) {
     ? a.ticket.number.localeCompare(b.ticket.number, undefined, { numeric: true })
     : sort.startsWith('units')
       ? units(a) - units(b)
-      : Date.parse(a.ticket.placedAt) - Date.parse(b.ticket.placedAt);
+      : Date.parse(a.ticket.executiveRequestedAt ?? a.ticket.placedAt) -
+        Date.parse(b.ticket.executiveRequestedAt ?? b.ticket.placedAt);
   return direction * (diff || a.ticket.id.localeCompare(b.ticket.id));
 }
 function Drawer({

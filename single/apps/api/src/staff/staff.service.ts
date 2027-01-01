@@ -1,3 +1,4 @@
+import { executiveLinks, requestNotices } from '../order/executive-display.js';
 import { timedBill, ticketClock } from '../finance/bill-balance.js';
 import { personalAccess } from './my-access.js';
 import { myTasks } from './tasks.js';
@@ -205,6 +206,15 @@ export class StaffService {
 
   // ─── Kitchen KDS (FR-KT-001..010) ───
 
+  async kitchenRequests(outletId: string, user: StaffUserData) {
+    const outlet = await this.prisma.outlet.findUniqueOrThrow({
+      where: { id: outletId },
+      select: { propertyId: true },
+    });
+    const station = this.kdsStation(user, outlet.propertyId, outletId);
+    return requestNotices(this.prisma, outlet.propertyId, [outletId], { station });
+  }
+
   async kitchenPrinting(outletId: string, user: StaffUserData) {
     const outlet = await this.prisma.outlet.findUniqueOrThrow({
       where: { id: outletId },
@@ -243,6 +253,9 @@ export class StaffService {
     const routed = await this.prisma.$queryRaw<
       { id: string }[]
     >`select distinct o.id from active_orders o join prep_tickets t on t.order_id=o.id where o."outletId"=${outletId} and o.status in ('placed','accepted','preparing')
+      union
+      select order_id from active_owner_orders where outlet_id=${outletId} and order_id is not null
+        and snapshot ? 'draft' and state not in ('approved','personal')
       union
       select a."targetId" as id from audit_logs a
       join active_orders o on o.id=a."targetId" and o."outletId"=${outletId}
@@ -285,8 +298,13 @@ export class StaffService {
       },
       orderBy: { placedAt: 'asc' },
     });
+    const links = await executiveLinks(
+      this.prisma,
+      outlet.propertyId,
+      rawTickets.map((t) => t.id),
+    );
     const tickets = rawTickets
-      .map(ticketClock)
+      .map((t) => ({ ...ticketClock(t), ...links.get(t.id) }))
       .filter((t) => !t.items.length || t.items.some((i) => !isService(i.menuItemSnapshot)))
       .map((t) => ({ ...t, items: t.items.filter((i) => !isService(i.menuItemSnapshot)) }));
     if (station && actor?.lockedStation) {
@@ -338,12 +356,14 @@ export class StaffService {
   private async requireLocalTicket(orderId: string) {
     if (
       (
-        await this.prisma.$queryRaw<
-          unknown[]
-        >`select 1 from prep_tickets where order_id=${orderId} limit 1`
+        await this.prisma.$queryRaw<unknown[]>`select 1 from prep_tickets where order_id=${orderId}
+          union all select 1 from active_owner_orders where order_id=${orderId} and snapshot ? 'draft'
+            and state not in ('approved','personal') limit 1`
       ).length
     )
-      throw new BadRequestException('Use Preparation tickets for this routed order.');
+      throw new BadRequestException(
+        'Check approval or use Preparation tickets for a routed order.',
+      );
   }
   async acceptOrder(orderId: string, actorId: string) {
     await this.requireLocalTicket(orderId);

@@ -1,3 +1,4 @@
+import type { OrderTiming } from '../order-times';
 export type KitchenStation = 'general' | 'hot' | 'cold' | 'bar' | 'pastry';
 export interface Outlet {
   propertyId: string;
@@ -26,7 +27,7 @@ export interface TicketItem {
     kitchenStation: KitchenStation;
   };
 }
-export interface Ticket {
+export interface Ticket extends OrderTiming {
   allergensEnabled?: boolean;
   id: string;
   number: string;
@@ -87,7 +88,7 @@ export const hasAllergy = (ticket: Ticket) =>
 export const hasPrintIssue = (ticket: Ticket) =>
   Boolean(ticket.printJob && ['failed', 'dlq'].includes(ticket.printJob.status));
 export function ageMinutes(ticket: Ticket, now: number) {
-  const placed = new Date(ticket.placedAt).getTime();
+  const placed = new Date(ticket.executiveRequestedAt ?? ticket.placedAt).getTime();
   return Number.isFinite(placed) ? Math.max(0, Math.floor((now - placed) / 60_000)) : null;
 }
 export function duration(minutes: number | null) {

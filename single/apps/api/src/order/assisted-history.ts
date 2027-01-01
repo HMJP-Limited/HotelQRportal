@@ -1,3 +1,4 @@
+import { executiveLinks, requestNotices } from './executive-display.js';
 import { timedBill, orderClock } from '../finance/bill-balance.js';
 import { creditWindow } from '../order/shift-credit.js';
 import { financials, displayAmounts } from '../finance/order-financials.js';
@@ -290,7 +291,7 @@ async function resolveHistoryScope(
       ...(Array.isArray(search) ? search : [search]),
     ];
   }
-  return { property, timeZone, today, outlets, sales, moved, where, shifts };
+  return { property, timeZone, today, outlets, sales, moved, where, shifts, period, sites };
 }
 
 export async function ordersMatchingOutletFilters(
@@ -350,7 +351,7 @@ async function readOrders(
   view: HistoryView,
 ) {
   const managed = view === 'management';
-  const { property, timeZone, today, outlets, sales, moved, where, shifts } =
+  const { property, timeZone, today, outlets, sales, moved, where, shifts, period, sites } =
     await resolveHistoryScope(db, actor, propertyId, query, now, view, true);
   const pageSize = query.pageSize ?? 20;
   const [total, rows] = await db.$transaction(
@@ -430,6 +431,20 @@ async function readOrders(
         ).map((u) => [u.id, u.name])
       : [],
   );
+  const links = await executiveLinks(db, propertyId, ids);
+  const executiveRequests =
+    view === 'mine' &&
+    query.page === 1 &&
+    !query.status &&
+    (!query.paymentMethod || query.paymentMethod === 'owner_internal')
+      ? await requestNotices(db, propertyId, sites, {
+          creator: actor.id,
+          search: query.q,
+          windows: period
+            ? sites.map((outletId) => ({ outletId, start: period.start, end: period.end }))
+            : shifts,
+        })
+      : [];
   const byId = new Map(tags.map((t) => [t.id, t]));
   return {
     today,
@@ -439,6 +454,7 @@ async function readOrders(
     total,
     pageSize,
     shifts,
+    executiveRequests,
     orders: rows.flatMap((row) => {
       const move = moved.get(row.id);
       const share = move ? undefined : project?.(row.id);
@@ -474,6 +490,7 @@ async function readOrders(
         dueMinor,
         ...orderDiscountLabels({ ...row, items: scopedItems }, !!share),
         ...orderClock(row),
+        ...links.get(row.id),
         paymentState: share?.voided
           ? null
           : share && billPaymentState(row) && row.paymentMethod !== 'owner_internal'

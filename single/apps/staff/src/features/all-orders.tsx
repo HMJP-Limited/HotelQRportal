@@ -662,7 +662,10 @@ const paymentLabelsByState = {
 } as const;
 
 function OrderLabels({ order }: { order: Order }) {
-  const payment = order.paymentState && paymentLabelsByState[order.paymentState];
+  const payment =
+    !(order.paymentState === 'owner' && order.executiveDecision) &&
+    order.paymentState &&
+    paymentLabelsByState[order.paymentState];
   if (
     !payment &&
     !order.split &&

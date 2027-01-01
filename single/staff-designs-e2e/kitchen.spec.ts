@@ -603,6 +603,22 @@ test('kitchen terminal bottom menu keeps the current outlet across stages', asyn
   const now = Date.now();
   await page.route('**/outlet/*/kds-printing', (r) => r.fulfill({ json: { enabled: true, now } }));
   await page.route('**/mobile/printing/*/rules', (r) => r.fulfill({ json: [] }));
+  let executiveDecision = 'NOT YET APPROVED';
+  await page.route('**/outlet/*/kds-executive', (r) =>
+    r.fulfill({
+      json: [
+        {
+          id: 'request-123',
+          outlet: 'Restaurant',
+          destination: 'Pickup',
+          lines: [{ qty: 1, name: 'Soup', station: 'hot' }],
+          executiveDecision,
+          executiveRequestedAt: '2026-12-31T09:36:57.000Z',
+          executiveZone: 'Africa/Lagos',
+        },
+      ],
+    }),
+  );
   const prints: string[] = [];
   await page.route('**/print/*?*', (r) => {
     prints.push(r.request().url());
@@ -643,6 +659,14 @@ test('kitchen terminal bottom menu keeps the current outlet across stages', asyn
   const nav = page.locator('.pos-shortcuts');
   await expect(nav.locator('a').first()).toHaveText('Home');
   await expect(page.getByText(/Automatic printing on/)).toBeVisible();
+  const notices = page.locator('.executive-notices');
+  await expect(notices).toContainText('EXECUTIVE ORDER');
+  await expect(notices).toContainText('NOT YET APPROVED');
+  await expect(notices).toContainText('10:36:57');
+  await expect(notices.locator('button')).toHaveCount(0);
+  executiveDecision = 'DECLINED';
+  await page.getByRole('button', { name: 'Refresh kitchen tickets', exact: true }).click();
+  await expect(notices).toContainText('DECLINED');
   expect(prints).toEqual([]);
   for (const [label, n] of [
     ['New ticket', 'K-101'],

@@ -1,3 +1,4 @@
+import { ExecutiveNotices, type RequestNotice } from '../executive-notices';
 import { Register, compareTickets } from './register';
 import { Production } from './production';
 import { KitchenAuto } from './auto.js';
@@ -157,6 +158,12 @@ export function KitchenPage() {
       window.removeEventListener('offline', network);
     };
   }, []);
+  const requests = useQuery({
+    queryKey: ['kds-executive', account, outletId],
+    enabled: !!outletId,
+    queryFn: () => api<RequestNotice[]>('/api/v1/staff/outlet/' + outletId + '/kds-executive'),
+    refetchInterval: 10000,
+  });
   const tickets = useQuery({
     queryKey: ['kds', outletId],
     queryFn: () => api<Ticket[]>(`/api/v1/staff/outlet/${outletId}/kds`),
@@ -168,7 +175,10 @@ export function KitchenPage() {
     if (!outletId) return;
     setRealtimeConnected(false);
     const socket = connectStaffRealtime();
-    const refresh = () => void client.invalidateQueries({ queryKey: ['kds', outletId] });
+    const refresh = () => {
+      void client.invalidateQueries({ queryKey: ['kds-executive', account, outletId] });
+      void client.invalidateQueries({ queryKey: ['kds', outletId] });
+    };
     socket.on('order.new', refresh);
     socket.on('order.updated', refresh);
     socket.on('order.cancelled', refresh);
@@ -356,6 +366,7 @@ export function KitchenPage() {
   const refresh = () => {
     void outlets.refetch();
     if (outletId) void routing.refetch();
+    if (outletId) void requests.refetch();
     if (outletId) void tickets.refetch();
   };
   useEffect(() => {
@@ -674,6 +685,27 @@ export function KitchenPage() {
         </div>
       ) : (
         <>
+          {(stage === 'placed' || stage === 'all') && (
+            <ExecutiveNotices
+              kitchen
+              rows={
+                Array.isArray(requests.data)
+                  ? requests.data
+                      .map((r) => ({
+                        ...r,
+                        lines: r.lines.filter(
+                          (l) =>
+                            (station === 'all' || station === l.station) &&
+                            (!kitchen ||
+                              (kitchens.find((k) => k.stations.some((s) => s === l.station))?.id ??
+                                'unassigned') === kitchen),
+                        ),
+                      }))
+                      .filter((r) => r.lines.length)
+                  : []
+              }
+            />
+          )}
           <section
             className="kitchen-metrics"
             data-staff-widgets=""

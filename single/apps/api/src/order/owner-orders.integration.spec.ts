@@ -1,3 +1,4 @@
+import { executiveLinks, requestNotices } from './executive-display.js';
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { expect, it } from 'vitest';
@@ -74,6 +75,34 @@ it.each([
           serviceChargeMinor: 0,
         },
       });
+      if (staff && !direct) {
+        const created = new Date(),
+          snapshot = {
+            draft: { items: [{}] },
+            lines: [{ name: 'Soup', qty: 1 }],
+            destination: 'Pickup',
+            outlet: 'QA',
+          };
+        await db.$executeRaw`insert into owner_orders(id,property_id,outlet_id,creator,beneficiary,state,amount,snapshot,history,created)
+          values (${id},${p},${site},${other.id},${director.id},'requested',50000,${JSON.stringify(snapshot)}::jsonb,'[]',${created})`;
+        const windows = [{ outletId: site, start: created, end: new Date(+created + 60000) }];
+        expect(await requestNotices(db, p, [site], { creator: other.id, windows })).toMatchObject([
+          { executiveDecision: 'NOT YET APPROVED', executiveRequestedAt: created },
+        ]);
+        expect(await requestNotices(db, p, [site], { creator: director.id })).toEqual([]);
+        expect(await requestNotices(db, p, [site], { station: 'hot' })).toEqual([]);
+        await db.$executeRaw`update owner_orders set state='rejected' where id=${id}`;
+        expect(await requestNotices(db, p, [site], {})).toMatchObject([
+          { executiveDecision: 'DECLINED' },
+        ]);
+        await db.$executeRaw`update owner_orders set state='approved',order_id=${order.id} where id=${id}`;
+        expect(await requestNotices(db, p, [site], {})).toEqual([]);
+        expect((await executiveLinks(db, p, [order.id])).get(order.id)).toMatchObject({
+          executiveDecision: 'APPROVED',
+          executiveRequestedAt: created,
+        });
+        await db.$executeRaw`delete from owner_orders where id=${id}`;
+      }
       const policy = {
         action: 'policy' as const,
         revision: 0,

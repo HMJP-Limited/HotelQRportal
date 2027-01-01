@@ -72,6 +72,8 @@ export interface ReceiptPrintContext {
   hotel?: { address?: string; phone?: string; email?: string; website?: string; logo?: Uint8Array };
   supplyDate?: Date | string;
   placedAt?: Date | string;
+  executiveRequestedAt?: Date | string;
+  executiveDecision?: string;
   localPaymentAt?: Date | string;
   localPaymentStatus?: string;
   printedAt?: Date | string;
@@ -730,7 +732,8 @@ async function renderReceipt(
     ['Outlet', location],
     ['Destination', kitchen && destination === 'Pickup' ? destination : null],
     ['Ticket', kitchen ? context.local?.badge : null],
-    ['Order time', stamp(context.placedAt, zone) ?? 'Unavailable'],
+    ['Order time', stamp(context.executiveRequestedAt ?? context.placedAt, zone) ?? 'Unavailable'],
+    ['Executive order', context.executiveDecision],
     ['Supply date', kind === 'vat' ? stamp(context.supplyDate ?? context.placedAt, zone) : null],
     [
       'Staff',

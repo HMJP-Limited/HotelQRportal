@@ -728,6 +728,7 @@ export class OwnerOrdersController {
         revision: r.revision,
         created: r.created,
         ...(r.order_id ? clocks.get(r.order_id) : {}),
+        ...(r.snapshot.draft && { placedAt: r.created }),
         amount: r.amount,
         actions: reporting
           ? actions.filter((x) => ['confirm', 'reject', 'correct', 'reassign'].includes(x))

@@ -1,3 +1,4 @@
+import { executiveLinks } from './executive-display.js';
 import { checkPlacement } from './repeat-orders.js';
 import { ForbiddenException } from '@nestjs/common';
 import { takesOrders } from '@hotelqr/contracts';
@@ -612,48 +613,52 @@ export class OrderService {
     reserve?: (kind: OrderDocument) => Promise<boolean>,
   ) {
     // Prisma relation includes can execute multiple statements: retain one financial snapshot.
-    const { order, settlements, staffName, executiveName } = await this.prisma.$transaction(
-      async (tx) => {
-        const order = await tx.order.findUnique({
-          where: { id: orderId, AND: [scope] },
-          include: {
-            property: {
-              include: {
-                brandAssets: { where: { kind: 'logo' } },
-                firsProviderConfig: { select: { mode: true, merchantTin: true } },
-              },
-            },
-            ...documentInclude,
-          },
-        });
-        const settlements =
-          requested === 'reconciliation' && order
-            ? await tx.settlementLine.findMany({
-                where: {
-                  outletId: order.outletId,
-                  paymentId: { in: order.payments.map((p) => p.id) },
+    const { order, settlements, staffName, executiveName, executive } =
+      await this.prisma.$transaction(
+        async (tx) => {
+          const order = await tx.order.findUnique({
+            where: { id: orderId, AND: [scope] },
+            include: {
+              property: {
+                include: {
+                  brandAssets: { where: { kind: 'logo' } },
+                  firsProviderConfig: { select: { mode: true, merchantTin: true } },
                 },
-              })
-            : undefined;
-        const staffName = order ? await receiptStaffName(tx, order) : undefined;
-        const executiveName =
-          order?.paymentMethod === 'owner_internal'
-            ? ((
-                await tx.$queryRaw<{ name: string | null }[]>`
+              },
+              ...documentInclude,
+            },
+          });
+          const settlements =
+            requested === 'reconciliation' && order
+              ? await tx.settlementLine.findMany({
+                  where: {
+                    outletId: order.outletId,
+                    paymentId: { in: order.payments.map((p) => p.id) },
+                  },
+                })
+              : undefined;
+          const staffName = order ? await receiptStaffName(tx, order) : undefined;
+          const executiveName =
+            order?.paymentMethod === 'owner_internal'
+              ? ((
+                  await tx.$queryRaw<{ name: string | null }[]>`
               SELECT snapshot->>'name' AS name FROM owner_orders
               WHERE property_id=${order.propertyId} AND order_id=${order.id}
             `
-              )[0]?.name ?? undefined)
-            : undefined;
-        return {
-          order: order ? await documentOrder(tx, order, requested === 'vat') : null,
-          settlements,
-          staffName,
-          executiveName,
-        };
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
-    );
+                )[0]?.name ?? undefined)
+              : undefined;
+          return {
+            order: order ? await documentOrder(tx, order, requested === 'vat') : null,
+            settlements,
+            staffName,
+            executiveName,
+            executive: order
+              ? (await executiveLinks(tx, order.propertyId, [order.id])).get(order.id)
+              : undefined,
+          };
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+      );
     if (!order) this.orderNotFound();
     const recordedPayment =
       order.cashCollections?.some((entry) => entry.amountMinor > 0) ||
@@ -733,6 +738,11 @@ export class OrderService {
     if (guestBill && (!settlement.showBalance || settlement.refunded > 0n))
       throw new ConflictException('There is no open guest check for this order.');
     if (ticket) {
+      if (
+        executive?.executiveRequestedAt &&
+        !['APPROVED', 'PERSONAL PAYMENT'].includes(executive.executiveDecision)
+      )
+        throw new ConflictException('Kitchen printing requires executive approval.');
       if (['cart_pending', 'voided', 'expired', 'cancelled'].includes(order.status))
         throw new ConflictException('Order is not available for preparation.');
       data.staffNotes = order.notes;
@@ -816,6 +826,7 @@ export class OrderService {
       configuredCopies: style.copies,
       bytes: await buildReceiptPdf(receipt, printedName, {
         ...data,
+        ...executive,
         paymentMethod: order.paymentMethod,
         style,
         staffName,

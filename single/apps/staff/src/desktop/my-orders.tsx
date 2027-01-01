@@ -1,4 +1,5 @@
-import { OrderTimes } from '../features/order-times';
+import { ExecutiveNotices, type RequestNotice } from '../features/executive-notices';
+import { OrderTimes, type OrderTiming } from '../features/order-times';
 import { RepeatAlert } from '../features/repeat-alert.js';
 import { StockPrint } from './stock-print.js';
 import { cashierAccess } from '@hotelqr/contracts';
@@ -45,7 +46,8 @@ import { api, ApiError } from '../lib/api.js';
 import { printPosOrder } from '../features/assisted-orders/order-document.js';
 import './my-orders.css';
 
-type Order = Assignment &
+type Order = OrderTiming &
+  Assignment &
   OrderSavings & {
     portion?: string;
     originOnly?: boolean;
@@ -86,6 +88,7 @@ type Order = Assignment &
     items: { quantity: number; name: string; linePriceMinor: number; status: string }[];
   };
 export type Results = {
+  executiveRequests?: RequestNotice[];
   propertyName: string;
   outlets: { id: string; name: string }[];
   orders: Order[];
@@ -106,7 +109,8 @@ function Indicators({ order }: { order: Order }) {
     no_charge: 'No charge',
     owner: 'Executive Order',
   };
-  const state = order.paymentState;
+  const state =
+    order.paymentState === 'owner' && order.executiveDecision ? null : order.paymentState;
   return (
     <>
       {order.breakfast && <span className="history-badge">Breakfast</span>}{' '}
@@ -215,7 +219,7 @@ export function MyOrders({
       ),
     gcTime: 0,
     retry: false,
-    refetchInterval: 60000,
+    refetchInterval: 15000,
   });
   const data = invalid || result.isError ? undefined : result.data;
   useEffect(() => {
@@ -359,6 +363,7 @@ export function MyOrders({
           }}
         />
       </div>
+      <ExecutiveNotices rows={data?.executiveRequests} />
       {invalid ? null : result.isError ? (
         <div className="history-empty" role="alert">
           {denied
