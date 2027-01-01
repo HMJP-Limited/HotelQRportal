@@ -4436,3 +4436,116 @@ it('F10 a paused writer never accepts a new allocation or exposes inventory', as
   expect(await send({ action: 'pull' })).toEqual({ stop: true });
   expect(await nights()).toEqual([{ claims: 0, nights: 0 }]);
 });
+
+it('lets the current hotel Super Admin collect ended-shift orders directly once, with an audit per order', async () => {
+  const { ManualPaymentsController } = await import('../finance/manual-payments.controller.js');
+  const { p, owner, member, outlet } = await fixture();
+  const cashier = await member('cashier');
+  const placedAt = new Date(Date.now() - 86400000);
+  await db.staffShift.create({
+    data: {
+      propertyId: p,
+      outletId: outlet,
+      userId: cashier.id,
+      role: 'cashier',
+      origin: 'staff_login',
+      startsAt: new Date(+placedAt - 3600000),
+      endsAt: new Date(+placedAt + 3600000),
+      createdBy: owner.id,
+    },
+  });
+  const orders = await Promise.all(
+    [1450000, 1300000, 1400000, 50000].map((totalMinor) =>
+      db.order.create({
+        data: {
+          number: uuid().toUpperCase(),
+          propertyId: p,
+          outletId: outlet,
+          createdByStaff: cashier.id,
+          placedAt,
+          paymentMethod: 'manual_pos',
+          totalMinor,
+          subtotalMinor: totalMinor,
+          taxMinor: 0,
+          serviceChargeMinor: 0,
+        },
+      }),
+    ),
+  );
+  const pay = new ManualPaymentsController(db);
+  const input = {
+    batchId: uuid(),
+    currency: 'NGN',
+    verified: true as const,
+    totalMinor: 4150000,
+    lines: orders.slice(0, 3).map((o) => ({
+      orderId: o.id,
+      revision: o.financialRevision,
+      expectedMethod: 'manual_pos' as const,
+      amountMinor: o.totalMinor,
+    })),
+  };
+  await expect(pay.bulkConfirm(outlet, cashier, input)).rejects.toThrow(/ended shift/);
+  await expect(pay.bulkConfirm(outlet, { ...cashier, roles: owner.roles }, input)).rejects.toThrow(
+    /ended shift/,
+  );
+  const last = orders[3]!;
+  await expect(
+    pay.bulkConfirm(outlet, owner, {
+      ...input,
+      lines: input.lines.map((l, i) => (i === 2 ? { ...l, revision: l.revision + 1 } : l)),
+    }),
+  ).rejects.toThrow();
+  const where = { propertyId: p, action: 'staff.super_admin.late_collection' };
+  expect(await db.auditLog.count({ where })).toBe(0);
+  const result = await pay.bulkConfirm(outlet, owner, input);
+  expect(result.payments).toHaveLength(3);
+  await pay.bulkConfirm(outlet, owner, input);
+  expect(await db.payment.count({ where: { order: { propertyId: p } } })).toBe(3);
+  await pay.confirm(outlet, last.id, owner, { amountMinor: last.totalMinor, reference: uuid() });
+  expect(await db.auditLog.count({ where: { ...where, actorId: owner.id } })).toBe(4);
+
+  const closed = await db.businessDay.create({
+    data: {
+      propertyId: p,
+      outletId: outlet,
+      businessDate: placedAt,
+      status: 'closed',
+      openedAt: new Date(+placedAt - 3600000),
+      closedAt: new Date(+placedAt + 3600000),
+      openedBy: owner.id,
+      closedBy: owner.id,
+      openingFloatMinor: 0,
+      expectedClosingCashMinor: 0,
+      countedClosingCashMinor: 0,
+      varianceMinor: 0,
+    },
+  });
+  const bill = await db.order.create({
+    data: {
+      propertyId: p,
+      outletId: outlet,
+      number: uuid(),
+      placedAt,
+      paymentMethod: 'manual_pos',
+      subtotalMinor: 50000,
+      totalMinor: 50000,
+      taxMinor: 0,
+      serviceChargeMinor: 0,
+    },
+  });
+  const batch = {
+    ...input,
+    batchId: uuid(),
+    totalMinor: 50000,
+    lines: [{ ...input.lines[0]!, amountMinor: 50000, orderId: bill.id }],
+  };
+  await expect(pay.bulkConfirm(outlet, cashier, batch)).rejects.toThrow(/business day is closed/);
+  await pay.bulkConfirm(outlet, owner, batch);
+  expect(await db.auditLog.findFirst({ where: { ...where, targetId: bill.id } })).toMatchObject({
+    after: { reason: 'closed_day' },
+  });
+  expect((await db.businessDay.findUniqueOrThrow({ where: { id: closed.id } })).status).toBe(
+    'closed',
+  );
+});

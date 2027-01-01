@@ -96,7 +96,43 @@ async function deadlines(tx: Tx, p: string, zone: string) {
   };
 }
 
-export async function assertCollectionWindow(tx: Tx, id: string) {
+// An ended shift does not require a second approver for a hotel-wide Super Admin.
+// Recheck membership in this transaction so stale or outlet-only sessions cannot override it.
+export async function allowLateCollection(
+  tx: Tx,
+  actor: Actor,
+  propertyId: string,
+  orderId: string,
+  reason: 'ended_shift' | 'closed_day',
+) {
+  if (
+    actor.lockedStation ||
+    !actor.roles.some((r) => r.role === 'group_admin' && r.propertyId === propertyId && !r.outletId)
+  )
+    return false;
+  const current = await tx.user.findFirst({
+    where: {
+      id: actor.id,
+      status: 'active',
+      roleAssignments: { some: { propertyId, role: 'group_admin', outletId: null } },
+    },
+    select: { id: true },
+  });
+  if (!current) return false;
+  await tx.auditLog.create({
+    data: {
+      propertyId,
+      actorId: actor.id,
+      actorType: 'staff',
+      targetType: 'order',
+      targetId: orderId,
+      action: 'staff.super_admin.late_collection',
+      after: { reason },
+    },
+  });
+  return true;
+}
+export async function assertCollectionWindow(tx: Tx, id: string, actor: Actor) {
   const order = await tx.order.findUniqueOrThrow({
     where: { id },
     include: { ...responsibility, property: { select: { timeZone: true } } },
@@ -113,11 +149,14 @@ export async function assertCollectionWindow(tx: Tx, id: string) {
   const deadline = await deadlines(tx, order.propertyId, order.property.timeZone);
   for (const part of parts) {
     const end = override?.ends ?? (await deadline(shiftOwner(order, part), order.placedAt));
-    if (end && +end <= Date.now())
+    if (end && +end <= Date.now()) {
+      if (await allowLateCollection(tx, actor, order.propertyId, id, 'ended_shift')) return true;
       throw new ForbiddenException(
         'This order belongs to an ended shift. Ask Accounts or a manager to use Verify late payments.',
       );
+    }
   }
+  return false;
 }
 export type View = 'mine' | 'verify' | 'due' | 'sales';
 export async function balanceRows(

@@ -447,7 +447,7 @@ export class OfflineFinanceController {
             })
           )
             fail('Payment still in progress. Check settlement first.');
-          await assertCollectionWindow(tx, id);
+          await assertCollectionWindow(tx, id, actor);
           if (e.method === 'cash_on_delivery') {
             if (
               !o.trackCashCollection ||

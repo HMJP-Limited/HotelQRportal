@@ -500,7 +500,7 @@ export class TillController {
       include: billPayments,
     });
     if (!order) throw new NotFoundException('Bill unavailable for cash collection.');
-    if (!verifiedLate) await assertCollectionWindow(tx, order.id);
+    if (!verifiedLate) await assertCollectionWindow(tx, order.id, actor);
     await assertNoPendingCorrection(tx, order.id);
     const legacy =
       order.deliveredAt &&

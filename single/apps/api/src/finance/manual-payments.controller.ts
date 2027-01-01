@@ -3,7 +3,7 @@ import { creditWindow } from '../order/shift-credit.js';
 import { mergedPayment, mergedReceipt } from './merged-payment.js';
 import { financials, displayAmounts } from './order-financials.js';
 import { cashierAccess } from '@hotelqr/contracts';
-import { assertCollectionWindow } from './shift-balances.js';
+import { assertCollectionWindow, allowLateCollection } from './shift-balances.js';
 import { manual as recordDistribution } from '../payment/distribution-ledger.js';
 import { available, staffSurface } from '../payment/collections-policy.js';
 import { invalidateAllocation } from '../payment/collections.service.js';
@@ -1016,7 +1016,8 @@ export class ManualPaymentsController {
     }
     if (await retiredReference(tx, order.propertyId, key))
       throw new ConflictException('Reference already used on a corrected or deleted order.');
-    if (!verifiedLate && !terminal) await assertCollectionWindow(tx, id);
+    const lateOverride =
+      !verifiedLate && !terminal && (await assertCollectionWindow(tx, id, actor));
     if (split || bulk || !body.reference || verifiedLate) {
       if (
         await tx.payment.count({
@@ -1038,6 +1039,7 @@ export class ManualPaymentsController {
         throw new ConflictException('Resolve outstanding provider payments first.');
       if (
         !verifiedLate &&
+        !lateOverride &&
         (await tx.businessDay.findFirst({
           where: {
             outletId,
@@ -1046,7 +1048,8 @@ export class ManualPaymentsController {
             closedAt: { gte: order.placedAt },
           },
           select: { id: true },
-        }))
+        })) &&
+        !(await allowLateCollection(tx, actor, order.propertyId, id, 'closed_day'))
       )
         throw new ConflictException('This business day is closed. Contact Finance.');
       const request = await tx.auditLog.findFirst({
