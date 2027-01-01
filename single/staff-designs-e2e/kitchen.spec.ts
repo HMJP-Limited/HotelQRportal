@@ -514,6 +514,9 @@ for (const theme of STAFF_PORTAL_THEMES)
             .violations,
         ).toEqual([]);
       }
+      // Escape closes the reason list first, then the dialog.
+      await page.keyboard.press('Escape');
+      await expect(dialog.getByRole('combobox')).toHaveAttribute('aria-expanded', 'false');
       await page.keyboard.press('Escape');
       await expect(
         card(page, 'K-101').getByRole('button', { name: 'Reject', exact: true }),
