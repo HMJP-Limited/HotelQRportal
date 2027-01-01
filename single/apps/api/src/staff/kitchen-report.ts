@@ -1,3 +1,6 @@
+import type { StaffUserData } from '../common/decorators/request.decorators.js';
+import { orderShifts } from '../finance/order-shift.js';
+import type { orderClock } from '../finance/bill-balance.js';
 import { breakfastFigures, empty, kitchenValues, sumValues } from './kitchen-values.js';
 import { BadRequestException } from '@nestjs/common';
 import type { PrismaClient } from '@prisma/client';
@@ -106,10 +109,15 @@ export async function dailyKitchen(
   site: string,
   locked: string | undefined,
   query: unknown,
+  actor?: StaffUserData,
 ) {
   const parsed = z
     .object({
       day: z.iso.date().optional(),
+      through: z.iso.date().optional(),
+      periods: z.literal('1').optional(),
+      period: z.enum(['shift', 'staff', 'last_shift']).optional(),
+      shiftId: z.string().uuid().optional(),
       station: z.enum(['general', 'hot', 'cold', 'bar', 'pastry']).optional(),
       kitchen: z.string().max(120).optional(),
     })
@@ -135,10 +143,71 @@ export async function dailyKitchen(
       },
     },
   });
-  const today = localToday(p.timeZone),
-    day = parsed.data.day ?? today;
-  if (day > today) throw new BadRequestException('Choose today or an earlier date.');
-  const { start, end } = dateWindow(day, day, p.timeZone);
+  const now = new Date(),
+    today = localToday(p.timeZone, now);
+  const { period, shiftId, periods } = parsed.data;
+  let day = parsed.data.day ?? today,
+    through = parsed.data.through ?? day;
+  if (through > today || day > today)
+    throw new BadRequestException('Choose today or an earlier date.');
+  let { start, end } = dateWindow(day, through, p.timeZone);
+  const staffShifts =
+    actor && (periods || period === 'staff')
+      ? await db.staffShift.findMany({
+          where: {
+            propertyId: p.id,
+            status: { not: 'cancelled' },
+            startsAt: { lte: now },
+            endsAt: { gte: new Date(+now - 31 * 86400000) },
+            OR: [
+              { outletId: site },
+              {
+                outletId: null,
+                user: {
+                  roleAssignments: {
+                    some: { propertyId: p.id, OR: [{ outletId: site }, { outletId: null }] },
+                  },
+                },
+              },
+            ],
+            role: { in: ['cashier', 'waiter', 'server', 'restaurant', 'bar', 'service'] },
+          },
+          orderBy: [{ startsAt: 'desc' }, { id: 'asc' }],
+          select: {
+            id: true,
+            user: { select: { name: true } },
+            startsAt: true,
+            endsAt: true,
+            role: true,
+          },
+        })
+      : [];
+  let shiftLabel: string | undefined;
+  if (period) {
+    if (!actor || parsed.data.day || parsed.data.through)
+      throw new BadRequestException('Choose one shift or calendar period.');
+    if (period === 'staff') {
+      const shift = staffShifts.find((s) => s.id === shiftId);
+      if (!shift) throw new BadRequestException('Select an available outlet staff shift.');
+      start = shift.startsAt;
+      end = shift.endsAt;
+      shiftLabel = shift.user.name + ' · ' + shift.role;
+    } else {
+      const [shift] = await orderShifts(db, actor, p.id, [site], now, period === 'last_shift');
+      if (!shift || shift.kind !== (period === 'shift' ? 'current' : 'previous'))
+        throw new BadRequestException(
+          period === 'shift'
+            ? 'No current shift. Choose an outlet staff shift or a calendar period.'
+            : 'No previous shift recorded for you.',
+        );
+      start = shift.start;
+      end = shift.end;
+      shiftLabel = period === 'shift' ? 'My shift' : 'My last shift';
+    }
+    day = localToday(p.timeZone, start);
+    through = localToday(p.timeZone, new Date(+end - 1));
+    dateWindow(day, through, p.timeZone);
+  }
   const { readRoutes } = await import('../printer/routes.js');
   const kitchens = readRoutes(printRoutes).kitchens ?? [],
     k = parsed.data.kitchen;
@@ -154,12 +223,14 @@ export async function dailyKitchen(
       orderId: string;
       lineId: string;
       number: string;
+      dailyNumber: string | null;
+      currency: string;
       placed: Date;
       split: boolean;
       origin: string;
     })[]
   >`
- select o.id "orderId",i.id "lineId",o.number,o."placedAt" placed,t.id is not null split,src."nameI18n"->>'en' origin,coalesce(t.id,o.id) ticket, coalesce(l->>'name',i."menuItemSnapshot"->>'name','Unnamed item') name,
+ select o.id "orderId",i.id "lineId",o.number,o."dailyNumber",o.currency,o."placedAt" placed,t.id is not null split,src."nameI18n"->>'en' origin,coalesce(t.id,o.id) ticket, coalesce(l->>'name',i."menuItemSnapshot"->>'name','Unnamed item') name,
  coalesce((l->>'qty')::int,i.quantity) qty,coalesce(m."kitchenStation"::text,i."menuItemSnapshot"->>'kitchenStation','general') station,
  coalesce(t.stage,o.status::text) stage,o."outletId"<>${site} incoming, o."paymentMethod"::text='owner_internal' executive,
  (t.id is null and i.status::text in ('done','delivered')) done,
@@ -180,7 +251,8 @@ export async function dailyKitchen(
       (!k ||
         (kitchens.find((x) => x.stations.some((s) => s === r.station))?.id ?? 'unassigned') === k),
   );
-  const values = await kitchenValues(db, [...new Set(visible.map((i) => i.orderId))]);
+  const clocks = new Map<string, ReturnType<typeof orderClock>>();
+  const values = await kitchenValues(db, [...new Set(visible.map((i) => i.orderId))], clocks);
   const groups = new Map<string, typeof visible>();
   for (const line of visible) {
     const group = groups.get(line.ticket) ?? [];
@@ -198,6 +270,9 @@ export async function dailyKitchen(
     return {
       ticket,
       number: first.number,
+      dailyNumber: first.dailyNumber,
+      currency: first.currency,
+      ...clocks.get(first.orderId),
       placed: first.placed,
       stage: first.stage,
       origin: first.origin,
@@ -208,13 +283,29 @@ export async function dailyKitchen(
       ...sumValues(items),
     };
   });
-  const breakfast = station || k ? null : await breakfastFigures(db, p.id, site, day);
+  const breakfast =
+    station || k
+      ? null
+      : await breakfastFigures(db, p.id, site, day, through, period ? { start, end } : undefined);
   const names = nameI18n as Record<string, string>;
   return {
     property: p.name,
     outlet: names.en ?? Object.values(names)[0] ?? 'Outlet',
     day,
     today,
+    through,
+    from: start,
+    to: end,
+    shiftLabel,
+    ...(periods && {
+      staffShifts: staffShifts.map((s) => ({
+        id: s.id,
+        name: s.user.name,
+        role: s.role,
+        from: s.startsAt,
+        to: s.endsAt,
+      })),
+    }),
     zone: p.timeZone,
     issued: new Date(),
     paper: p.receiptPrintPaper,

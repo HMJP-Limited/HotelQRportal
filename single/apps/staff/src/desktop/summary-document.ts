@@ -17,7 +17,30 @@ import {
 } from '../../../api/src/reports/print-dates.js';
 import { receiptPrintWidthMm, ReceiptPaperSchema, RECEIPT_PAPERS } from '@hotelqr/contracts';
 
+type KitchenAmounts = {
+  items: number;
+  service: number;
+  credit: number;
+  vat: number;
+  tip: number;
+  due: number;
+  total: number;
+};
 export type Report = {
+  kitchenData?: {
+    executive: number;
+    tip: number;
+    subtotal: number;
+    direct: number;
+    local: number;
+    incoming: number;
+    stages: Record<string, number>;
+    open: number;
+    ready: number;
+    archived: number;
+    production: string[];
+  };
+
   daily?: {
     incoming: number;
     incomingVat: number;
@@ -106,6 +129,9 @@ export type Report = {
   }[];
   till?: { name: string; opening: number; expected: number; counted: number | null };
   bills: {
+    kitchenDetails?: KitchenAmounts & {
+      lines: (KitchenAmounts & { name: string; qty: number; removed: boolean })[];
+    };
     paidAt?: string | null;
     postedAt?: string | null;
     clockState?: string;
@@ -197,7 +223,9 @@ export function dailyBlocks(r: Report) {
     t = r.totals;
   if (!d) return blocks;
   const direct = t.sales - d.incoming;
-  const executive = (t.covered ?? 0) + (t.review ?? 0) + (t.waste ?? 0) + (t.disputed ?? 0);
+  const executive =
+    r.kitchenData?.executive ??
+    (t.covered ?? 0) + (t.review ?? 0) + (t.waste ?? 0) + (t.disputed ?? 0);
   const own: Line[] = [];
   if (d.showBreakfast) {
     const day =
@@ -213,6 +241,8 @@ export function dailyBlocks(r: Report) {
   own.push(['Sales', direct - d.breakfast - d.service], ['Service Charge', d.service]);
   blocks.push({ title: 'MY SALES', total: direct, lines: own });
   for (const incoming of [true, false]) {
+    // The kitchen receives only its own routed portions, never another outlet's sales.
+    if (r.kitchenData && !incoming && !r.splitFlows?.some((g) => !g.incoming)) continue;
     const lines: Line[] = [];
     let total = 0;
     for (const g of r.splitFlows ?? []) {
@@ -267,7 +297,9 @@ export function dailyBlocks(r: Report) {
       title: 'SALES + EXECUTIVE ORDERS',
       lines: [
         ['Sales', t.sales],
-        ...fields(r).filter(([n]) => n.startsWith('Executive ')),
+        ...fields(r).filter(
+          ([n]) => n.startsWith('Executive ') || (r.kitchenData && ['Tips', 'Settled'].includes(n)),
+        ),
         ['Combined value', t.sales + executive],
         ['Credits applied', t.credits],
         ['Outstanding', t.outstanding],
@@ -285,6 +317,18 @@ export function fields(r: Report): [string, number][] {
     ['Service charge', t.service],
     ['Credits applied', t.credits],
     ['Outstanding', t.outstanding],
+    ...(r.kitchenData
+      ? ([
+          ['Direct', r.kitchenData.direct],
+          ['Local split share', r.kitchenData.local],
+          ['Incoming split', r.kitchenData.incoming],
+          ['Items', r.kitchenData.subtotal],
+          ['Tips', r.kitchenData.tip],
+          ['Settled', t.net],
+          ['Executive orders', r.kitchenData.executive],
+          ['Sales + executive', t.sales + r.kitchenData.executive],
+        ] as [string, number][])
+      : []),
     ...([
       ['Executive covered', t.covered],
       ['Executive pending', t.review],
@@ -580,6 +624,8 @@ type BreakfastPrint = Pick<
   'property' | 'logo' | 'design' | 'style' | 'operator' | 'paper' | 'zone' | 'issued'
 > & {
   day: string;
+  through?: string;
+  printShifts?: ReportShift[];
   reportId?: string;
   breakfast: ReturnType<typeof import('./breakfast-summary.js').reportSections>;
 };
@@ -603,6 +649,9 @@ type StationReport = Pick<
   kind: 'X';
   marked?: boolean;
 };
+function isBreakfastReport(r: Report | BreakfastPrint | StationReport): r is BreakfastPrint {
+  return !('stationLines' in r) && 'breakfast' in r;
+}
 export async function documentPdf(
   r: Report | BreakfastPrint | StationReport,
   detail: boolean | ReportType,
@@ -638,8 +687,8 @@ export async function documentPdf(
   const width = (roll ? receiptPrintWidthMm(format) * mm : media) - pad * 2;
   const font = (roll ? (narrow ? 7.5 : 8.5) : 10.5) + (r.style?.font === 'large' ? 0.75 : 0);
   const small = font - (narrow ? 0.5 : 1);
-  const breakfast = 'breakfast' in r;
   const station = 'stationLines' in r;
+  const breakfast = isBreakfastReport(r);
   const gap = breakfast ? 10 : roll ? 12 : 17;
   const row = font + (r.style?.spacing === 'tight' ? 4 : r.style?.spacing === 'relaxed' ? 7 : 5);
   const ink = grayscale(0),
@@ -784,7 +833,9 @@ export async function documentPdf(
   }
   center(
     title,
-    breakfast || unsold ? Math.min(titleSize, (width - 1) / measure(title, 1, true)) : titleSize,
+    breakfast || unsold || station || 'kitchenData' in r
+      ? Math.min(titleSize, (width - 1) / measure(title, 1, true))
+      : titleSize,
     true,
   );
   y += 4;
@@ -805,7 +856,7 @@ export async function documentPdf(
     rw = measure(clean(ref), small, true);
   const grouped = !['signature', 'ledger'].includes(design);
   const stack = rw + bw + 9 > width;
-  if (stack) center(ref, small, true);
+  if (stack) for (const line of wrap(ref, width, small, true)) center(line, small, true);
   const left = grouped ? (width - rw - bw - 9) / 2 : 0;
   const bx = stack ? (width - bw) / 2 : grouped ? left + rw + 9 : width - bw;
   const solid = !breakfast && r.kind === 'Z' && design !== 'minimal';
@@ -899,7 +950,12 @@ export async function documentPdf(
   }
   if (breakfast) {
     if (r.reportId) pair('Report ID', r.reportId, true, small);
-    for (const [label, value] of reportPrintDates({ zone: r.zone, day: r.day }))
+    for (const [label, value] of reportPrintDates({
+      zone: r.zone,
+      day: r.day,
+      through: r.through,
+      shifts: r.printShifts,
+    }))
       pair(label, value, false, small);
     pair('Time zone', r.zone, false, small);
     for (const group of r.breakfast) {
@@ -1012,7 +1068,9 @@ export async function documentPdf(
     const counts = [
       ['Orders', r.totals.orders],
       ['Units sold', units],
-      ['Payments', payments],
+      r.kitchenData
+        ? (['Open units', r.kitchenData.open] as const)
+        : (['Payments', payments] as const),
       ['Cancelled / void', r.totals.cancelled],
     ] as const;
     tiles(counts);
@@ -1188,7 +1246,9 @@ export async function documentPdf(
   const collections = totals.findIndex(([name]) => name === 'Cash collected');
   const till = totals.findIndex(([name]) => name === 'Opening float');
   for (const [label, amount] of pages
-    ? totals.slice(collections)
+    ? r.kitchenData
+      ? []
+      : totals.slice(collections)
     : variant === 'items'
       ? []
       : variant === 'pending'
@@ -1220,7 +1280,30 @@ export async function documentPdf(
     }
     pair(label, money(amount), ['Total sales', 'Net collected', 'Variance'].includes(label));
   }
+  if (main && r.kitchenData) {
+    ensure(gap + row * 6);
+    section('KITCHEN PRODUCTION', false);
+    pair('Ready / delivered', String(r.kitchenData.ready));
+    pair('Open units', String(r.kitchenData.open));
+    pair('Archived', String(r.kitchenData.archived));
+    for (const [name, n] of Object.entries(r.kitchenData.stages)) {
+      ensure(row);
+      pair(name + ' tickets', String(n));
+    }
+    for (const product of r.kitchenData.production) {
+      const parts = wrap(product, width, small);
+      ensure(row * parts.length + 5);
+      for (const part of parts) {
+        ensure(row);
+        text(part, 0, y, small);
+        y += row;
+      }
+      rule(y);
+      y += 5;
+    }
+  }
   type Entry = {
+    detailLines?: string[];
     label: string;
     dailyNumber?: string | null;
     extra?: string;
@@ -1251,7 +1334,10 @@ export async function documentPdf(
     for (const e of entries) {
       const parts = wrap(e.label, titleWidth, font, true);
       if (e.dailyNumber) parts.push(...wrap('Record ID: ' + e.dailyNumber, titleWidth, font, true));
-      const notes = e.extra ? wrap(e.extra, width, small) : [];
+      const notes = [
+        ...(e.extra ? wrap(e.extra, width, small) : []),
+        ...(e.detailLines ?? []).flatMap((l) => wrap(l, width, small)),
+      ];
       const h = (parts.length + Number(wide) + notes.length) * row + 7;
       if (ensure(Math.min(h, bottom - pad - row - 10))) header();
       for (const [i, s] of parts.entries()) {
@@ -1529,12 +1615,43 @@ export async function documentPdf(
           ]
             .filter(Boolean)
             .join(' · '),
+          detailLines: b.kitchenDetails
+            ? [
+                'Items ' +
+                  money(b.kitchenDetails.items) +
+                  ' · Service charge ' +
+                  money(b.kitchenDetails.service) +
+                  ' · VAT included ' +
+                  money(b.kitchenDetails.vat),
+                'Tips ' +
+                  money(b.kitchenDetails.tip) +
+                  ' · Credits ' +
+                  money(b.kitchenDetails.credit) +
+                  ' · Due ' +
+                  money(b.kitchenDetails.due),
+                ...b.kitchenDetails.lines.flatMap((l) => [
+                  l.qty + ' x ' + l.name + (l.removed ? ' (removed)' : '') + ' · ' + money(l.total),
+                  'Items ' +
+                    money(l.items) +
+                    ' · Service charge ' +
+                    money(l.service) +
+                    ' · VAT included ' +
+                    money(l.vat) +
+                    ' · Tips ' +
+                    money(l.tip) +
+                    ' · Credits ' +
+                    money(l.credit) +
+                    ' · Due ' +
+                    money(l.due),
+                ]),
+              ]
+            : undefined,
           amount: b.amount,
         })),
       );
     }
   }
-  if (variant === 'full' || variant === 'payments') {
+  if ((variant === 'full' || variant === 'payments') && !r.kitchenData) {
     const tender: Record<string, string> = {
       terminal: 'POS',
       payroll: 'Salary deduction',
@@ -1574,11 +1691,14 @@ export async function documentPdf(
       const statement = wrap(
         key === 'unsold' && !('unsoldItems' in r && r.unsoldItems?.length)
           ? 'I certify that I independently checked the stock records for this period and found no unsold items to list.'
-          : certifications[key],
+          : !breakfast && r.kitchenData && (key === 'main' || key === 'full')
+            ? 'I certify that I independently checked the kitchen tickets, preparation quantities and sales totals for this period.'
+            : certifications[key],
         width,
         small,
       );
       const labels = [
+        ...(!breakfast && r.kitchenData ? ['Kitchen staff signature'] : []),
         'Differences / action taken',
         'Supervisor name',
         'Supervisor signature',

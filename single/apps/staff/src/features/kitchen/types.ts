@@ -28,6 +28,7 @@ export interface TicketItem {
   };
 }
 export interface Ticket extends OrderTiming {
+  mixedStation?: boolean;
   allergensEnabled?: boolean;
   id: string;
   number: string;

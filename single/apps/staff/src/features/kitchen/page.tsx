@@ -1,3 +1,5 @@
+import { documents, printBatch, type PrintBatch } from './print-batch';
+import { useBulk } from './bulk';
 import { Breakfast } from './breakfast.js';
 import {
   ListChecks,
@@ -250,6 +252,15 @@ export function KitchenPage() {
     flush();
     return () => window.removeEventListener('online', flush);
   }, [client, storageKey, account]);
+  const [printProgress, showProgress] = useState('');
+  const batchPrinter = useMutation({
+    networkMode: 'always',
+    retry: false,
+    mutationFn: (batch: PrintBatch) => printBatch(batch, outletId, account, showProgress),
+    onSuccess: (message) => setNotice(message),
+    onSettled: () => client.invalidateQueries({ queryKey: ['kds', outletId] }),
+  });
+  const bulk = useBulk(outletId, account);
   const action = useMutation({
     networkMode: 'always',
     mutationFn: ({ path, method = 'POST', body }: KitchenCommand) => {
@@ -318,6 +329,8 @@ export function KitchenPage() {
   );
   const hasSnapshot = Boolean(tickets.data),
     busy =
+      batchPrinter.isPending ||
+      bulk.isPending ||
       action.isPending ||
       syncingQueue ||
       queuedCount > 0 ||
@@ -387,6 +400,8 @@ export function KitchenPage() {
     setLimit(12);
   };
   const run = (command: KitchenCommand) => {
+    if (bulk.isPending) return;
+    bulk.reset();
     setNotice('');
     action.mutate(command);
   };
@@ -401,11 +416,9 @@ export function KitchenPage() {
     setSearch('');
   }, [stage]);
   const printEntry = async ({ ticket, items }: (typeof matching)[number]) => {
-    const kinds = new Set(
-      items
-        .filter((i) => !i.menuItemSnapshot.serviceType)
-        .map((i) => (i.outletMenuItem.kitchenStation === 'bar' ? 'bot' : 'kot')),
-    );
+    if (batchPrinter.isPending) return;
+    batchPrinter.reset();
+    const kinds = documents(items);
     for (const kind of kinds)
       try {
         setNotice(await printPosOrder(outletId, ticket.id, 'document=' + kind));
@@ -432,6 +445,18 @@ export function KitchenPage() {
       print={() => void printEntry({ ticket, items })}
     />
   );
+  const connection = (
+    <span className={`kitchen-connection${!online || tickets.isError ? ' is-warning' : ''}`}>
+      {online ? <Wifi aria-hidden="true" /> : <WifiOff aria-hidden="true" />}
+      {!online
+        ? 'Offline'
+        : tickets.isError
+          ? 'Refresh needed'
+          : realtimeConnected
+            ? 'Live updates'
+            : 'Polling · 15s'}
+    </span>
+  );
   return (
     <main className="staff-page kitchen-page service-desk" data-layout={view}>
       <header className="staff-page__header">
@@ -454,16 +479,6 @@ export function KitchenPage() {
           </p>
         </div>
         <div className="kitchen-header-actions">
-          <span className={`kitchen-connection${!online || tickets.isError ? ' is-warning' : ''}`}>
-            {online ? <Wifi aria-hidden="true" /> : <WifiOff aria-hidden="true" />}
-            {!online
-              ? 'Offline'
-              : tickets.isError
-                ? 'Refresh needed'
-                : realtimeConnected
-                  ? 'Live updates'
-                  : 'Polling · 15s'}
-          </span>
           <button className="kitchen-button" onClick={() => setStage(daily ? 'placed' : 'daily')}>
             <ClipboardList aria-hidden />
             {daily ? 'Back to queue' : 'Daily report'}
@@ -479,6 +494,7 @@ export function KitchenPage() {
               <span>Refresh</span>
             </button>
           )}
+          {!daily && connection}
         </div>
       </header>
       <section className="kitchen-scope" aria-label="Kitchen scope">
@@ -613,7 +629,13 @@ export function KitchenPage() {
         )
       ) : daily ? (
         selected && (
-          <KitchenDaily key={outletId} outlet={outletId} station={station} kitchen={kitchen} />
+          <KitchenDaily
+            live={connection}
+            key={outletId}
+            outlet={outletId}
+            station={station}
+            kitchen={kitchen}
+          />
         )
       ) : (
         <>
@@ -741,6 +763,20 @@ export function KitchenPage() {
               )}
             </div>
           )}
+          {batchPrinter.isPending && (
+            <p role="status" className="kitchen-feedback">
+              {printProgress || 'Checking kitchen tickets…'}
+            </p>
+          )}
+          {batchPrinter.error && (
+            <div className="kitchen-feedback is-warning" role="alert">
+              {batchPrinter.error.message}
+              <button className="kitchen-button" onClick={() => batchPrinter.reset()}>
+                Dismiss
+              </button>
+            </div>
+          )}
+          {bulk.feedback}
           {notice && (
             <p className="kitchen-feedback is-success" role="status">
               <Check aria-hidden="true" />
@@ -997,13 +1033,35 @@ export function KitchenPage() {
                   </div>
                 ) : hasSnapshot && view === 'table' ? (
                   <Register
-                    key={JSON.stringify([outletId, station, kitchen, stage, focus, search, sort])}
+                    key={JSON.stringify([
+                      account,
+                      outletId,
+                      station,
+                      kitchen,
+                      stage,
+                      focus,
+                      search,
+                      sort,
+                    ])}
                     rows={matching}
                     sort={sort}
                     setSort={setSort}
                     now={now}
                     busy={busy}
                     advance={canAdvance}
+                    online={online}
+                    submitPrint={(batch) => {
+                      setNotice('');
+                      showProgress('');
+                      bulk.reset();
+                      action.reset();
+                      batchPrinter.mutate(batch);
+                    }}
+                    submitBatch={(batch) => {
+                      setNotice('');
+                      action.reset();
+                      bulk.submit(batch);
+                    }}
                     run={run}
                     print={printEntry}
                     details={(entry) => (

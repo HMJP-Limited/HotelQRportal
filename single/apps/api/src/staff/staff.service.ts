@@ -224,7 +224,7 @@ export class StaffService {
     });
     const station = await this.dutyStation(actor, site.propertyId, id);
     const { dailyKitchen } = await import('./kitchen-report.js');
-    return dailyKitchen(this.prisma, id, station, query);
+    return dailyKitchen(this.prisma, id, station, query, actor);
   }
 
   async kitchenRequests(outletId: string, user: StaffUserData) {

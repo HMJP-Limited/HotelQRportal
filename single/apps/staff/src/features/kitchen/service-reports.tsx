@@ -11,6 +11,11 @@ export type Amounts = {
 type Sale = Amounts & {
   number: string;
   placed: string;
+  dailyNumber?: string | null;
+  currency?: string;
+  paidAt?: string | null;
+  postedAt?: string | null;
+  clockState?: string;
   origin: string;
   stage: string;
   executive: boolean;
@@ -27,10 +32,11 @@ export type ServiceData = {
   } | null;
 };
 export const formats = [
-  'Daily summary',
-  'Transactions only',
-  'Ticket breakdown',
+  'Full report',
+  'Without transactions',
+  'Orders only',
   'Items sold only',
+  'Ticket breakdown',
   'Breakfast report',
 ];
 export const cash = (amount: number) =>
@@ -81,7 +87,7 @@ export function figures(d: Daily, mode: string) {
       cash(t.total),
       cash(t.due),
     ],
-    ...(mode === formats[2]
+    ...(mode === 'Ticket breakdown'
       ? t.lines.map((l) => [
           l.qty + ' × ' + l.name,
           l.removed ? 'Removed' : '',
@@ -96,7 +102,7 @@ export function figures(d: Daily, mode: string) {
         ])
       : []),
   ]);
-  if (mode === formats[4]) {
+  if (mode === 'Breakfast report') {
     const b = d.breakfast;
     return {
       caption: b
@@ -113,7 +119,7 @@ export function figures(d: Daily, mode: string) {
       metrics: b ? totals(b.charges) : [],
     };
   }
-  if (mode === formats[3])
+  if (mode === 'Items sold only')
     return {
       caption: 'Customer purchases only · excludes executive and removed items.',
       header: ['Product', 'Units sold', 'Item value', 'Sales incl. charges'],
@@ -147,7 +153,7 @@ export function figures(d: Daily, mode: string) {
       'Total',
       'Due',
     ],
-    rows: mode === formats[0] ? [] : transactions,
+    rows: mode === 'Without transactions' ? [] : transactions,
     metrics,
   };
 }
@@ -157,7 +163,7 @@ export function ServiceFigures({ d, mode }: { d: Daily; mode: string }) {
     <div className="kd-panel">
       <h2>{mode}</h2>
       <p>{caption}</p>
-      {mode !== formats[0] && (
+      {mode !== 'Without transactions' && (
         <div className="kd-scroll">
           <table aria-label={mode}>
             <thead>

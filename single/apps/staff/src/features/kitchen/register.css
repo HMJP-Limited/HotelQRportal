@@ -44,7 +44,7 @@
   color: var(--staff-brand);
   white-space: nowrap;
 }
-.kds-list td:nth-child(3) {
+.kds-list td.kds-items {
   max-width: 330px;
   overflow-wrap: anywhere;
 }
@@ -241,4 +241,90 @@ dialog.kds-drawer {
   .kitchen-page[data-layout='table'] .kitchen-queue {
     padding: 10px;
   }
+}
+.kds-list .kds-check {
+  width: 44px;
+  padding: 0 4px;
+  text-align: center;
+}
+.kds-check input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  margin: 10px;
+  accent-color: var(--staff-brand);
+  vertical-align: middle;
+  cursor: pointer;
+}
+.kds-check input:disabled {
+  cursor: not-allowed;
+}
+.kds-bulk {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--staff-line);
+}
+.kds-bulk strong {
+  margin-right: auto;
+}
+.kds-review {
+  max-height: 40vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.kds-review > div {
+  border-top: 1px solid var(--staff-line);
+  padding: 10px 0;
+  line-height: 1.5;
+}
+.kds-print-modes {
+  display: grid;
+  gap: 6px;
+}
+.kds-print-modes .kitchen-button {
+  justify-content: space-between;
+  text-align: left;
+}
+.kds-print-modes .kitchen-button[aria-pressed='true'] {
+  border-color: var(--staff-brand);
+  background: var(--staff-soft);
+  box-shadow: inset 4px 0 var(--staff-brand);
+}
+.kds-review b {
+  color: var(--staff-warning);
+}
+.kds-items .kds-preview {
+  display: block;
+  color: inherit;
+  width: 100%;
+  background: none;
+  border: 0;
+  text-align: left;
+  font: inherit;
+  padding: 4px 0;
+  cursor: pointer;
+}
+.kds-preview span {
+  display: block;
+  margin-top: 5px;
+  color: var(--staff-brand);
+  font-weight: 650;
+  text-decoration: underline;
+}
+.kds-item-box {
+  margin-top: 6px;
+  border: 1px solid var(--staff-line);
+  border-radius: 8px;
+  padding: 0 10px;
+  max-height: 240px;
+  overflow: auto;
+  background: var(--staff-paper);
+}
+.kds-item-box > div {
+  padding: 8px 0;
+}
+.kds-item-box > div + div {
+  border-top: 1px solid var(--staff-line);
 }

@@ -791,41 +791,52 @@ it.each(Object.keys(RECEIPT_PAPERS) as ReceiptPaper[])(
   },
 );
 
-it.each(['check', 'sales'] as const)(
-  'matches %s financial rows on the kitchen copy',
-  async (kind) => {
-    const spy = vi.spyOn(PDFPage.prototype, 'drawText');
-    try {
-      async function rows(doc: 'kot' | 'sales' | 'check') {
-        spy.mockClear();
-        await buildReceiptPdf(sample, 'Hotel', {
-          ...context,
-          kind: doc,
-          paper: '80mm',
-          vatRate: '0.075',
-          payments: kind === 'check' ? [] : context.payments,
-        });
-        const labels = spy.mock.calls.map(([label]) => label);
-        const start = labels.indexOf('Subtotal');
-        expect(start).toBeGreaterThan(-1);
-        const end = labels.indexOf(kind === 'check' ? 'Balance outstanding' : 'Card', start);
-        expect(end).toBeGreaterThan(start);
-        return labels.slice(start - 1, end + 1);
+it.each(
+  (Object.keys(RECEIPT_PAPERS) as ReceiptPaper[]).flatMap((paper) =>
+    (['check', 'sales'] as const).map((kind) => ({ paper, kind })),
+  ),
+)('matches $kind financial rows on the $paper kitchen copy', async ({ kind, paper }) => {
+  const spy = vi.spyOn(PDFPage.prototype, 'drawText');
+  try {
+    async function rows(doc: 'kot' | 'sales' | 'check') {
+      spy.mockClear();
+      await buildReceiptPdf(sample, 'Hotel', {
+        ...context,
+        kind: doc,
+        paper,
+        vatRate: '0.075',
+        payments: kind === 'check' ? [] : context.payments,
+      });
+      const labels = spy.mock.calls.map(([label]) => label);
+      if (doc === 'kot') {
+        for (const label of [
+          'KITCHEN COPY',
+          'I certify',
+          'Kitchen staff',
+          'Signature:',
+          'Date / time',
+        ])
+          expect(labels.join(' ')).toContain(label);
       }
-      const kitchen = await rows('kot');
-      expect(kitchen).toEqual(await rows(kind));
-      expect(kitchen).toEqual(
-        expect.arrayContaining([
-          'Service charge',
-          'NGN 650.00',
-          'VAT 7.5% (incl.)',
-          'NGN 453.49',
-          'TOTAL',
-          'NGN 7,500.00',
-        ]),
-      );
-    } finally {
-      spy.mockRestore();
+      const start = labels.indexOf('Subtotal');
+      expect(start).toBeGreaterThan(-1);
+      const end = labels.indexOf(kind === 'check' ? 'Balance outstanding' : 'Card', start);
+      expect(end).toBeGreaterThan(start);
+      return labels.slice(start - 1, end + 1);
     }
-  },
-);
+    const kitchen = await rows('kot');
+    expect(kitchen).toEqual(await rows(kind));
+    expect(kitchen).toEqual(
+      expect.arrayContaining([
+        'Service charge',
+        'NGN 650.00',
+        'VAT 7.5% (incl.)',
+        'NGN 453.49',
+        'TOTAL',
+        'NGN 7,500.00',
+      ]),
+    );
+  } finally {
+    spy.mockRestore();
+  }
+});

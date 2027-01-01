@@ -105,6 +105,54 @@ it('isolates stations, assigns chefs, prevents duplicate collection and keeps sa
       charges: [{ total: 2000, due: 2000 }],
     });
     expect((await dailyKitchen(db, outletId, 'cold', {})).breakfast).toBeNull();
+    const cashier = await user('cashier');
+    const base = {
+      origin: 'staff_login',
+      propertyId,
+      outletId,
+      createdBy: lead.id,
+      role: 'cashier',
+      userId: cashier.id,
+      startsAt: o.placedAt,
+      endsAt: new Date(+o.placedAt + 3600000),
+    };
+    const shift = await db.staffShift.create({ data: base });
+    const cancelled = await db.staffShift.create({ data: { ...base, status: 'cancelled' } });
+    await db.staffShift.create({
+      data: {
+        ...base,
+        role: 'kitchen',
+        userId: chef.id,
+        startsAt: new Date(+o.placedAt - 3600000),
+        endsAt: o.placedAt,
+      },
+    });
+    const options = await dailyKitchen(db, outletId, undefined, { periods: '1' }, chef);
+    expect(options.staffShifts?.map((s) => s.id)).toEqual([shift.id]);
+    const asStaff = await dailyKitchen(
+      db,
+      outletId,
+      undefined,
+      { period: 'staff', shiftId: shift.id },
+      chef,
+    );
+    expect(asStaff.from).toEqual(o.placedAt);
+    expect(asStaff.transactions).toHaveLength(1);
+    expect(asStaff.breakfast?.charges).toHaveLength(1);
+    const previous = await dailyKitchen(db, outletId, undefined, { period: 'last_shift' }, chef);
+    expect(previous.transactions).toHaveLength(0);
+    expect(previous.breakfast?.charges).toHaveLength(0);
+    await expect(
+      dailyKitchen(db, outletId, undefined, { period: 'staff', shiftId: cancelled.id }, chef),
+    ).rejects.toThrow(/available/);
+    await expect(
+      dailyKitchen(db, outletId, undefined, { day: '2026-12-01', through: '2026-11-30' }, chef),
+    ).rejects.toThrow();
+    await db.staffShift.create({ data: { ...base, role: 'kitchen', userId: chef.id } });
+    expect(
+      (await dailyKitchen(db, outletId, undefined, { period: 'shift' }, chef)).transactions,
+    ).toHaveLength(1);
+
     await command('claim');
     await expect(command('claim')).rejects.toThrow();
     await command('target', lead, { subject: 'sku/BEANS', value: 12 });

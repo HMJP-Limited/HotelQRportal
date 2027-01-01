@@ -928,7 +928,7 @@ test('breakfast portions and the four detailed kitchen reports use the selected 
   );
   await page.goto('/kds?stage=daily');
   for (const [name, content] of [
-    ['Transactions only', 'From Inner Bar'],
+    ['Orders only', 'From Inner Bar'],
     ['Ticket breakdown', '2 × Stew'],
     ['Items sold only', '1,050.00'],
     ['Breakfast report', 'Oats'],
@@ -937,4 +937,263 @@ test('breakfast portions and the four detailed kitchen reports use the selected 
     await expect(page.getByRole('table', { name })).toContainText(content);
     await fits(page);
   }
+});
+
+test('bulk kitchen review advances only the selected stage and preserves allergy review', async ({
+  page,
+}) => {
+  const f = await setup(page, 'kitchen');
+  f.state.tickets.push(
+    ...['A', 'B'].map((id) => ({
+      ...structuredClone(f.state.tickets[1]),
+      id,
+      number: id,
+      status: 'placed',
+    })),
+  );
+  await page.goto('/kds');
+  const select = page.getByLabel('Select tickets on this page');
+  await expect(page.getByLabel('Select ticket K-101')).toHaveAttribute('title', /Print only/);
+  await select.check();
+  await page.getByRole('button', { name: 'Accept (2)' }).click();
+  const modal = page.getByRole('dialog', { name: 'Review selected tickets' });
+  await expect(modal).toContainText('#A');
+  await expect(modal).not.toContainText('K-102');
+  await modal.getByText('Cancel').click();
+  expect(f.writes.filter((w) => w.path.endsWith('/accept'))).toHaveLength(0);
+  await page.getByRole('button', { name: 'Accept (2)' }).click();
+  await modal.getByText('Confirm accept').click();
+  await expect(page.getByText('Accept · 2 of 2 confirmed.')).toBeVisible();
+  await select.check();
+  await page.getByText('Start preparing (3)').click();
+  await modal.getByText('Confirm start preparing').click();
+  await expect(page.getByText('Start preparing · 3 of 3 confirmed.')).toBeVisible();
+  await select.check();
+  await page.getByText('Mark ready (4)').click();
+  await expect(modal).toContainText('every station');
+  await modal.getByText('Confirm mark ready').click();
+  await expect(page.getByText('Mark ready · 4 of 4 confirmed.')).toBeVisible();
+  expect(f.state.tickets.map((t) => t.number)).toEqual(['K-101']);
+  expect(f.writes.filter((w) => /\/(status|accept)$/.test(w.path))).toHaveLength(9);
+});
+
+test('bulk actions skip changed tickets, surface partial failures and never replay', async ({
+  page,
+}) => {
+  const f = await setup(page, 'kitchen');
+  f.state.tickets.push(
+    { ...structuredClone(f.state.tickets[1]), id: 'blocked', number: 'K-104' },
+    { ...structuredClone(f.state.tickets[1]), id: 'ok', number: 'K-105' },
+  );
+  await page.route('**/orders/blocked/status', (r) =>
+    r.fulfill({ status: 403, json: { error: { message: 'Forbidden' } } }),
+  );
+  await page.goto('/kds');
+  await page.getByLabel('Select tickets on this page').check();
+  await page.getByText('Start preparing (3)').click();
+  f.state.tickets[1].revision++;
+  await page.getByText('Confirm start preparing').click();
+  const feedback = page.getByRole('alert').filter({ hasText: '1 of 3 confirmed' });
+  await expect(feedback).toContainText('K-102 changed');
+  await expect(feedback).toContainText('K-104 declined');
+  expect(f.writes.filter((w) => w.path.endsWith('/status')).map((w) => w.path)).toEqual([
+    '/api/v1/staff/orders/ok/status',
+  ]);
+});
+
+test('bulk actions respect whole-ticket access and page boundaries', async ({ page }) => {
+  const f = await setup(page, 'kitchen');
+  f.state.tickets = Array.from({ length: 12 }, (_, i) => ({
+    ...structuredClone(f.state.tickets[1]),
+    id: 'bulk' + i,
+    number: 'BK-' + i,
+  }));
+  await page.goto('/kds');
+  await page.getByLabel('Select tickets on this page').check();
+  await expect(page.getByText('Start preparing (10)')).toBeVisible();
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await expect(page.getByText('Clear selection')).toHaveCount(0);
+  await page.getByLabel('Select tickets on this page').check();
+  await expect(page.getByText('Start preparing (2)')).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Search kitchen tickets' }).fill('BK-1');
+  await expect(page.getByText('Clear selection')).toHaveCount(0);
+});
+
+test('items and routing shows three lines, then hover and tap reveal all stations', async ({
+  page,
+}) => {
+  const f = await setup(page, 'kitchen');
+  f.state.tickets[0].items.push({
+    ...item('third'),
+    menuItemSnapshot: { ...item('third').menuItemSnapshot, name: 'Third dish' },
+  });
+  f.state.tickets[1].items.push(
+    ...['four', 'five', 'six'].map((id) => ({
+      ...item(id),
+      menuItemSnapshot: { ...item(id).menuItemSnapshot, name: id + ' meal' },
+    })),
+  );
+  await page.goto('/kds');
+  await expect(page.locator('td.kds-items').filter({ hasText: 'Third dish' })).toHaveCount(1);
+  const preview = page.getByRole('button', { name: 'Show all items K-102' });
+  await preview.hover();
+  const box = page.getByRole('region', { name: 'All items K-102' });
+  await expect(box).toContainText('six meal');
+  await expect(box).toContainText('Cold');
+  await preview.click();
+  await page.mouse.move(5, 5);
+  await expect(box).toBeVisible();
+  await preview.press('Escape');
+  await expect(box).toHaveCount(0);
+});
+
+test('bulk printing issues one browser PDF with selected, filtered, reprint and preparation options', async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  const f = await setup(page, 'kitchen');
+  const { PDFDocument } = await import('../apps/staff/node_modules/pdf-lib/cjs/index.js');
+  const doc = await PDFDocument.create();
+  doc.addPage([216, 480]);
+  const body = Buffer.from(await doc.save());
+  f.state.tickets.push(
+    ...Array.from({ length: 11 }, (_, n) => ({
+      ...structuredClone(f.state.tickets[1]),
+      number: 'POOL-' + n,
+      id: 'pool-' + n,
+    })),
+  );
+  const prints: URL[] = [];
+  await page.route('**/print/*?*', (r) => {
+    const u = new URL(r.request().url());
+    prints.push(u);
+    return r.fulfill({
+      contentType: 'application/pdf',
+      body,
+      headers: { 'X-Order-Copy': u.searchParams.get('reprint') || '0' },
+    });
+  });
+  await page.route('**/outlet/*/kds-daily*', (r) =>
+    r.fulfill({
+      json: {
+        day: '2027-01-01',
+        today: '2027-01-01',
+        zone: 'Africa/Lagos',
+        property: 'Test Hotel',
+        outlet: 'Restaurant',
+        issued: new Date().toISOString(),
+        paper: '80mm',
+        breakfast: null,
+      },
+    }),
+  );
+  await page.addInitScript(() => {
+    window.open = () => null;
+  });
+  await page.goto('/kds');
+  async function output(label: string, pages: number) {
+    await page.getByRole('button', { name: 'Bulk print', exact: true }).click();
+    const review = page.getByRole('dialog', { name: 'Bulk print tickets' });
+    await review.getByRole('button', { name: new RegExp(label, 'i') }).click();
+    const download = page.waitForEvent('download');
+    await review.locator('footer button').last().click();
+    const file = await download;
+    const bytes = await (await import('node:fs/promises')).readFile(await file.path());
+    const merged = await PDFDocument.load(bytes);
+    if (pages) expect(merged.getPageCount()).toBe(pages);
+    else expect(merged.getTitle()).toContain('KITCHEN PREPARATION LIST');
+  }
+  await page.getByLabel('Select ticket K-101').check();
+  await output('Print selected tickets', 2);
+  expect(prints.map((u) => u.searchParams.get('document'))).toEqual(['kot', 'bot']);
+  await page.getByLabel('Select ticket K-101').check();
+  await output('Reprint selected tickets', 2);
+  expect(prints.slice(-2).every((u) => u.searchParams.get('reprint') === '1')).toBeTruthy();
+  await page.getByRole('searchbox', { name: 'Search kitchen tickets' }).fill('POOL-');
+  await output('Print all filtered tickets', 11);
+  expect(prints.slice(4).every((u) => u.pathname.includes('/pool-'))).toBeTruthy();
+  await output('Print consolidated preparation list', 0);
+  expect(prints).toHaveLength(15);
+  expect(f.writes.filter((w) => w.path.includes('/orders/'))).toHaveLength(0);
+});
+test('kitchen period selector requests the staff shift window and hotel calendar bounds', async ({
+  page,
+}) => {
+  await setup(page, 'kitchen');
+  const periods: URLSearchParams[] = [];
+  const from = '2027-01-01T08:00:00Z',
+    to = '2027-01-02T10:00:00Z';
+  await page.route('**/outlet/*/kds-daily*', (r) => {
+    const params = new URL(r.request().url()).searchParams;
+    periods.push(params);
+    return r.fulfill({
+      json: {
+        from,
+        to,
+        day: '2027-01-01',
+        today: '2027-01-01',
+        property: 'Test Hotel',
+        outlet: 'Restaurant',
+        zone: 'Africa/Lagos',
+        issued: from,
+        paper: '80mm',
+        transactions: [],
+        items: [],
+        tickets: 0,
+        stages: {},
+        staffShifts: [{ id: 'a1', name: 'QA cashier', role: 'cashier', from, to }],
+        shiftLabel: params.get('period'),
+      },
+    });
+  });
+  await page.goto('/kds?stage=daily');
+  const picker = page.getByLabel('Report period');
+  await expect(picker.locator('option').first()).toHaveText('My shift');
+  const formats = page.locator('.kd-tabs button');
+  await expect(formats).toHaveText([
+    'Full report',
+    'Without transactions',
+    'Orders only',
+    'Items sold only',
+    'Ticket breakdown',
+    'Breakfast report',
+  ]);
+  await expect(formats.last()).toBeEnabled();
+  const styles = await formats.evaluateAll((buttons) =>
+    buttons.map((b) => [
+      b.querySelector('svg')!.innerHTML,
+      getComputedStyle(b).getPropertyValue('--tone'),
+    ]),
+  );
+  for (const i of [0, 1]) expect(new Set(styles.map((s) => s[i])).size).toBe(6);
+  await expect(page.locator('.kd-tools > .kitchen-connection:last-child')).toBeVisible();
+  for (const width of [1366, 768, 390]) {
+    await page.setViewportSize({ width, height: 850 });
+    await fits(page);
+    if (process.env.KITCHEN_SCREENSHOTS)
+      await page.screenshot({
+        path: process.env.KITCHEN_SCREENSHOTS + '/report-' + width + '.png',
+      });
+  }
+
+  for (const key of [
+    'shift',
+    'staff',
+    'last_shift',
+    'today',
+    'week',
+    'month',
+    'quarter',
+    'year',
+    'range',
+  ]) {
+    await picker.selectOption(key);
+    if (['shift', 'staff', 'last_shift'].includes(key))
+      await expect.poll(() => periods.at(-1)?.get('period')).toBe(key);
+    if (key === 'staff') expect(periods.at(-1)?.get('shiftId')).toBe('a1');
+    if (key === 'week') await expect.poll(() => periods.at(-1)?.get('day')).toBe('2026-12-27');
+  }
+  await page.getByLabel('Report date').fill('2026-12-20');
+  await page.getByLabel('Through').fill('2026-12-30');
+  await expect.poll(() => periods.at(-1)?.get('through')).toBe('2026-12-30');
 });
