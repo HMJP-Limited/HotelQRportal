@@ -7,6 +7,19 @@ const target = z
 export const Routes = z
   .object({
     enabled: z.boolean(),
+    kitchens: z
+      .array(
+        z
+          .object({
+            id: z.string().uuid(),
+            name: z.string().trim().min(1).max(60),
+            stations: z.array(z.enum(['general', 'hot', 'cold', 'bar', 'pastry'])).max(5),
+            printer: target,
+          })
+          .strict(),
+      )
+      .max(30)
+      .optional(),
     desktopKitchen: z.boolean().optional(),
     kitchen: target,
     bar: target,
@@ -18,6 +31,15 @@ export const Routes = z
       .max(40),
   })
   .strict()
+  .refine((r) => {
+    const rows = r.kitchens ?? [],
+      stations = rows.flatMap((k) => k.stations);
+    return (
+      new Set(rows.map((k) => k.id)).size === rows.length &&
+      new Set(rows.map((k) => k.name.toLowerCase())).size === rows.length &&
+      new Set(stations).size === stations.length
+    );
+  }, 'Use unique kitchen names and assign each station only once')
   .refine((r) => !r.drawer || !!r.cashier, 'Select the cashier printer before enabling the drawer')
   .refine(
     (r) => new Set(r.stations.map((s) => s.station)).size === r.stations.length,
@@ -57,6 +79,9 @@ export function splitTickets<
       const station = department ?? item.outletMenuItem.kitchenStation;
       if (department && !routes.stations.some((s) => s.station === department)) continue;
       const target =
+        (!department
+          ? routes.kitchens?.find((k) => k.stations.some((s) => s === station))?.printer
+          : null) ??
         routes.stations.find((s) => s.station === station)?.printer ??
         (station === 'bar' ? routes.bar : null) ??
         routes.kitchen ??

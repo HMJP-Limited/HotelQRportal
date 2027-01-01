@@ -50,3 +50,24 @@
   height: 18px;
   vertical-align: middle;
 }
+.kitchen-routing,
+.kitchen-routing article {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.kitchen-routing article {
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 12px;
+  padding: 16px;
+}
+.kitchen-routing .equipment-actions label {
+  text-transform: capitalize;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+}
+.kitchen-routing > button {
+  justify-self: start;
+}

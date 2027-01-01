@@ -191,7 +191,15 @@ export class EquipmentController {
     await this.owner(actor, id);
     const o = await this.db.outlet.findFirstOrThrow({ where: { id: outletId, propertyId: id } });
     const r = readRoutes(o.printRoutes);
-    if (![r.kitchen, r.bar, r.cashier, ...r.stations.map((s) => s.printer)].includes(body.printer))
+    if (
+      ![
+        r.kitchen,
+        r.bar,
+        r.cashier,
+        ...(r.kitchens ?? []).map((k) => k.printer),
+        ...r.stations.map((s) => s.printer),
+      ].includes(body.printer)
+    )
       throw new ForbiddenException();
     return sendEquipment(
       this.config,

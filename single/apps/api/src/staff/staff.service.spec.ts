@@ -13,7 +13,7 @@ describe('StaffService preparation-station authorization', () => {
   };
   const prisma = {
     $queryRaw: vi.fn().mockResolvedValue([]),
-    outlet: { findUnique: vi.fn() },
+    outlet: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn() },
     order: { findMany: vi.fn(), update: vi.fn() },
     orderItem: { findFirst: vi.fn(), update: vi.fn() },
   };
@@ -28,6 +28,22 @@ describe('StaffService preparation-station authorization', () => {
   );
 
   beforeEach(() => vi.clearAllMocks());
+
+  it('limits kitchen routing to authorised stations without exposing printer names', async () => {
+    const { defaults } = await import('../printer/routes.js');
+    const id = '11111111-1111-4111-8111-111111111111';
+    prisma.outlet.findUniqueOrThrow.mockResolvedValue({
+      propertyId: 'property-1',
+      printRoutes: {
+        ...defaults,
+        kitchens: [{ id, name: 'Mixed', stations: ['bar', 'hot'], printer: 'private' }],
+      },
+    });
+    expect(await service.kitchens('outlet-1', barOperator)).toEqual([
+      { id, name: 'Mixed', stations: ['bar'] },
+    ]);
+    await expect(service.kitchens('other', barOperator)).rejects.toThrow(ForbiddenException);
+  });
 
   it('returns only bar tickets and bar items to a bar operator', async () => {
     prisma.outlet.findUnique.mockResolvedValue({ propertyId: 'property-1' });

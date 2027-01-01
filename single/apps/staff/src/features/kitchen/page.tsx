@@ -1,3 +1,4 @@
+import { Register, compareTickets } from './register';
 import { Production } from './production';
 import { KitchenAuto } from './auto.js';
 import { canSee, task } from '../../lib/portal-policy.js';
@@ -12,11 +13,11 @@ import {
   ClipboardList,
   Columns3,
   Grid2X2,
+  Table2,
   Inbox,
   RefreshCw,
   Search,
   Settings2,
-  ShieldAlert,
   Wifi,
   WifiOff,
   X,
@@ -75,10 +76,43 @@ export function KitchenPage() {
     [station, setStation] = useState<'all' | KitchenStation>(pinned);
   const [focus, setFocus] = useState<Focus>('all'),
     [search, setSearch] = useState(''),
-    [stage, setStage] = useState('all');
+    [kitchen, setKitchen] = useState('');
+  const route = Route.useSearch();
+  const stage = route.stage ?? 'all';
+  const setStage = (next: string) =>
+    void navigate({ search: { outletId, stage: next }, resetScroll: false });
+  const routing = useQuery({
+    queryKey: ['kds-kitchens', account, outletId],
+    enabled: !!outletId,
+    refetchInterval: 30000,
+    queryFn: () =>
+      api<{ id: string; name: string; stations: string[] }[]>(
+        '/api/v1/staff/outlet/' + outletId + '/kitchens',
+      ),
+  });
+  const kitchens = Array.isArray(routing.data) ? routing.data : [];
+  const kitchenFor = (i: Ticket['items'][number]) =>
+    kitchens.find((k) => k.stations.includes(i.outletMenuItem.kitchenStation));
+  useEffect(() => {
+    setKitchen(localStorage.getItem('kds-kitchen:' + account + ':' + outletId) ?? '');
+  }, [outletId, account]);
+  useEffect(() => {
+    if (
+      routing.isSuccess &&
+      localStorage.getItem('kds-kitchen:' + account + ':' + outletId) === kitchen &&
+      kitchen &&
+      kitchen !== 'unassigned' &&
+      !kitchens.some((k) => k.id === kitchen)
+    ) {
+      setKitchen('');
+      localStorage.removeItem('kds-kitchen:' + account + ':' + outletId);
+    }
+  }, [routing.data, kitchen, outletId]);
   const [sort, setSort] = useState('oldest'),
     [limit, setLimit] = useState(12),
-    [view, setView] = useState<'board' | 'grid'>('board');
+    [view, setView] = useState<'board' | 'grid' | 'table'>(
+      route.layout === 'board' ? 'board' : 'table',
+    );
   const [queuedCount, setQueuedCount] = useState(0),
     [syncingQueue, setSyncingQueue] = useState(false),
     [queueError, setQueueError] = useState('');
@@ -108,7 +142,7 @@ export function KitchenPage() {
   }, [outletId]);
   useEffect(() => {
     setLimit(12);
-  }, [station, stage, focus, search, sort]);
+  }, [station, kitchen, stage, focus, search, sort]);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
     const network = () => {
@@ -257,18 +291,20 @@ export function KitchenPage() {
       (tickets.data ?? [])
         .map((ticket) => ({
           ticket,
-          items:
-            station === 'all'
-              ? ticket.items
-              : ticket.items.filter((item) => item.outletMenuItem.kitchenStation === station),
+          items: ticket.items.filter(
+            (item) =>
+              (station === 'all' || item.outletMenuItem.kitchenStation === station) &&
+              (!kitchen || (kitchenFor(item)?.id ?? 'unassigned') === kitchen),
+          ),
         }))
         .filter((entry) => entry.items.length),
-    [tickets.data, station],
+    [tickets.data, station, kitchen, routing.data],
   );
-  const matching = stationTickets.filter(
+  const stageRows = stationTickets.filter(
+    ({ ticket }) => stage === 'all' || ticket.status === stage,
+  );
+  const matching = stageRows.filter(
     ({ ticket, items }) =>
-      (stage === 'all' ||
-        (stage === 'in_progress' ? ticket.status !== 'placed' : ticket.status === stage)) &&
       (focus === 'all' ||
         (focus === 'older'
           ? (ageMinutes(ticket, now) ?? 0) >= 30
@@ -280,11 +316,7 @@ export function KitchenPage() {
           .toLocaleLowerCase()
           .includes(search.trim().toLocaleLowerCase())),
   );
-  matching.sort(
-    (a, b) =>
-      (sort === 'newest' ? -1 : 1) *
-      (new Date(a.ticket.placedAt).getTime() - new Date(b.ticket.placedAt).getTime()),
-  );
+  matching.sort((a, b) => compareTickets(sort, a, b));
   const outstanding = new Map<string, number>();
   for (const entry of matching)
     for (const item of entry.items) {
@@ -300,10 +332,10 @@ export function KitchenPage() {
   const oldCount = stationTickets.filter(
     ({ ticket }) => (ageMinutes(ticket, now) ?? 0) >= 1440,
   ).length;
-  const allergyCount = stationTickets.filter(({ ticket, items }) =>
+  const allergyCount = stageRows.filter(({ ticket, items }) =>
     hasAllergy({ ...ticket, items }),
   ).length;
-  const printCount = stationTickets.filter(({ ticket }) => hasPrintIssue(ticket)).length;
+  const printCount = stageRows.filter(({ ticket }) => hasPrintIssue(ticket)).length;
   const currentOverride =
     selected?.daypartOverride &&
     selected.daypartOverrideUntil &&
@@ -313,6 +345,7 @@ export function KitchenPage() {
     setStage('all');
     setFocus('all');
     setStation(pinned);
+
     setLimit(12);
   };
   const run = (command: KitchenCommand) => {
@@ -321,10 +354,47 @@ export function KitchenPage() {
   };
   const refresh = () => {
     void outlets.refetch();
+    if (outletId) void routing.refetch();
     if (outletId) void tickets.refetch();
   };
+  useEffect(() => {
+    setFocus('all');
+    setSearch('');
+  }, [stage]);
+  const printEntry = async ({ ticket, items }: (typeof matching)[number]) => {
+    const kinds = new Set(
+      items
+        .filter((i) => !i.menuItemSnapshot.serviceType)
+        .map((i) => (i.outletMenuItem.kitchenStation === 'bar' ? 'bot' : 'kot')),
+    );
+    for (const kind of kinds)
+      try {
+        setNotice(await printPosOrder(outletId, ticket.id, 'document=' + kind));
+      } catch (e) {
+        setNotice(e instanceof Error ? e.message : 'Could not prepare ticket');
+        break;
+      }
+  };
+  const details = ({ ticket, items }: (typeof matching)[number]) => (
+    <KitchenTicket
+      key={ticket.id}
+      ticket={ticket}
+      items={items}
+      station={view === 'table' ? 'all' : station}
+      now={now}
+      busy={busy}
+      canReject={canReject}
+      canAvailability={canAvailability}
+      canAdvance={canAdvance}
+      canPrepare={canPrepare}
+      canSupport={canSupport}
+      run={run}
+      prompt={setPrompt}
+      print={() => void printEntry({ ticket, items })}
+    />
+  );
   return (
-    <main className="staff-page kitchen-page service-desk">
+    <main className="staff-page kitchen-page service-desk" data-layout={view}>
       <header className="staff-page__header">
         <div>
           <span className="staff-eyebrow">Kitchen</span>
@@ -361,14 +431,6 @@ export function KitchenPage() {
           </button>
         </div>
       </header>
-      {selected && hasSnapshot && (
-        <Production
-          entries={matching}
-          now={now}
-          outlet={selected.nameI18n.en || outletId}
-          stale={!online || tickets.isError}
-        />
-      )}
       <section className="kitchen-scope" aria-label="Kitchen scope">
         <label>
           Outlet
@@ -378,7 +440,7 @@ export function KitchenPage() {
             onChange={(event) => {
               setOutletId(event.target.value);
               void navigate({
-                search: { outletId: event.target.value },
+                search: { outletId: event.target.value, stage },
                 replace: true,
                 resetScroll: false,
               });
@@ -410,6 +472,30 @@ export function KitchenPage() {
             ))}
           </select>
         </label>
+        {(kitchens.length > 0 || kitchen) && (
+          <label>
+            Kitchen
+            <select
+              value={kitchen}
+              onChange={(e) => {
+                setKitchen(e.target.value);
+                setStation(pinned);
+                localStorage.setItem('kds-kitchen:' + account + ':' + outletId, e.target.value);
+              }}
+            >
+              <option value="">All kitchens</option>
+              {kitchens.map((k) => (
+                <option value={k.id} key={k.id}>
+                  {k.name}
+                </option>
+              ))}
+              <option value="unassigned">Unassigned stations</option>
+            </select>
+          </label>
+        )}
+        {routing.isError && (
+          <span role="alert">Kitchen routing unavailable. Check the station before preparing.</span>
+        )}
         <div
           className={`kitchen-outlet-state${selected && !selected.isAcceptingOrders ? ' is-paused' : ''}`}
         >
@@ -612,26 +698,16 @@ export function KitchenPage() {
                   setFocus('all');
                 },
               },
-              {
-                title: 'In preparation',
-                value: stationTickets.filter(({ ticket }) => ticket.status !== 'placed').length,
-                detail: 'Accepted and preparing',
-                icon: ChefHat,
+              ...stages.slice(1).map((s) => ({
+                title: s.title,
+                value: stationTickets.filter((t) => t.ticket.status === s.id).length,
+                detail: s.description,
+                icon: s.icon,
                 select: () => {
-                  setStage('in_progress');
+                  setStage(s.id);
                   setFocus('all');
                 },
-              },
-              {
-                title: 'Allergy flagged',
-                value: allergyCount,
-                detail: 'Review instructions carefully',
-                icon: ShieldAlert,
-                select: () => {
-                  setFocus('allergy');
-                  setStage('all');
-                },
-              },
+              })),
             ].map((metric, index) => (
               <button
                 key={metric.title}
@@ -642,8 +718,8 @@ export function KitchenPage() {
                   [
                     focus === 'all' && stage === 'all',
                     focus === 'all' && stage === 'placed',
-                    focus === 'all' && stage === 'in_progress',
-                    focus === 'allergy',
+                    focus === 'all' && stage === 'accepted',
+                    focus === 'all' && stage === 'preparing',
                   ][index]
                 }
                 onClick={() => {
@@ -684,6 +760,14 @@ export function KitchenPage() {
               <div className="kitchen-view" role="group" aria-label="Ticket layout">
                 <button
                   className="kitchen-button"
+                  aria-pressed={view === 'table'}
+                  onClick={() => setView('table')}
+                >
+                  <Table2 aria-hidden />
+                  Table
+                </button>
+                <button
+                  className="kitchen-button"
                   aria-pressed={view === 'board'}
                   onClick={() => setView('board')}
                 >
@@ -719,7 +803,7 @@ export function KitchenPage() {
                   onChange={(event) => setStage(event.target.value)}
                 >
                   <option value="all">All stages</option>
-                  <option value="in_progress">Accepted &amp; preparing</option>
+
                   {stages.map((stage) => (
                     <option key={stage.id} value={stage.id}>
                       {stage.title}
@@ -737,19 +821,22 @@ export function KitchenPage() {
                 >
                   <option value="oldest">Oldest first</option>
                   <option value="newest">Newest first</option>
+                  <option value="number">Ticket A–Z</option>
+                  <option value="number-desc">Ticket Z–A</option>
+                  <option value="units">Fewest units</option>
+                  <option value="units-desc">Most units</option>
                 </select>
               </label>
             </div>
             <div className="kitchen-filters" role="group" aria-label="Ticket attention filters">
               {[
-                ['all', 'All tickets', stationTickets.length],
+                ['all', 'All tickets', stageRows.length],
                 ['allergy', 'Allergy flagged', allergyCount],
                 ['printer', 'Print issues', printCount],
                 [
                   'older',
                   '30+ min',
-                  stationTickets.filter(({ ticket }) => (ageMinutes(ticket, now) ?? 0) >= 30)
-                    .length,
+                  stageRows.filter(({ ticket }) => (ageMinutes(ticket, now) ?? 0) >= 30).length,
                 ],
               ].map(([id, label, count]) => (
                 <button
@@ -769,29 +856,9 @@ export function KitchenPage() {
                 </button>
               )}
             </div>
-            {hasSnapshot && outstanding.size > 0 && (
-              <details className="desk-prep">
-                <summary>
-                  <ChefHat size={18} /> Prep totals{' '}
-                  <span>
-                    {Array.from(outstanding.values()).reduce((a, b) => a + b, 0)} units remaining
-                  </span>
-                </summary>
-                <p>Across matching tickets. Check each ticket for allergies, options and notes.</p>
-                <ul>
-                  {Array.from(outstanding)
-                    .sort((a, b) => b[1] - a[1])
-                    .map(([name, quantity]) => (
-                      <li key={name}>
-                        <strong>{quantity}×</strong> {name}
-                      </li>
-                    ))}
-                </ul>
-              </details>
-            )}
             <p className="kitchen-result-count" role="status">
               {hasSnapshot
-                ? `${matching.length} matching ticket${matching.length === 1 ? '' : 's'}${stationTickets.length ? ` · Oldest ticket ${duration(Math.max(0, ...stationTickets.map(({ ticket }) => ageMinutes(ticket, now) ?? 0)))}` : ''}`
+                ? `${matching.length} matching ticket${matching.length === 1 ? '' : 's'}${matching.length ? ` · Oldest ticket ${duration(Math.max(0, ...matching.map(({ ticket }) => ageMinutes(ticket, now) ?? 0)))}` : ''}`
                 : 'Ticket data unavailable'}{' '}
               · Ready tickets leave the queue.
             </p>
@@ -814,6 +881,31 @@ export function KitchenPage() {
                   </button>
                 )}
               </div>
+            ) : hasSnapshot && view === 'table' ? (
+              <Register
+                key={JSON.stringify([outletId, station, kitchen, stage, focus, search, sort])}
+                rows={matching}
+                sort={sort}
+                setSort={setSort}
+                now={now}
+                busy={busy}
+                advance={canAdvance}
+                run={run}
+                print={printEntry}
+                details={(entry) => (
+                  <>
+                    {action.error && !prompt && <p role="alert">{action.error.message}</p>}
+                    {notice && <p role="status">{notice}</p>}
+                    {entry.items.length !== entry.ticket.items.length && (
+                      <p className="kitchen-feedback is-warning">
+                        Showing all authorized lines. Ticket actions affect the whole order.
+                      </p>
+                    )}
+                    {details({ ...entry, items: entry.ticket.items })}
+                  </>
+                )}
+                kitchenFor={(i) => kitchenFor(i)?.name ?? ''}
+              />
             ) : (
               hasSnapshot && (
                 <div className={`kitchen-board is-${view}`}>
@@ -821,12 +913,7 @@ export function KitchenPage() {
                     ? stages
                     : [{ id: 'all', title: 'All tickets', description: '', icon: ClipboardList }]
                   )
-                    .filter(
-                      (lane) =>
-                        stage === 'all' ||
-                        view === 'grid' ||
-                        (stage === 'in_progress' ? lane.id !== 'placed' : lane.id === stage),
-                    )
+                    .filter((lane) => stage === 'all' || view === 'grid' || lane.id === stage)
                     .map((lane) => {
                       const entries = matching.filter(
                         ({ ticket }) => lane.id === 'all' || ticket.status === lane.id,
@@ -846,47 +933,9 @@ export function KitchenPage() {
                             {view === 'board' && <p>{lane.description}</p>}
                           </header>
                           <div className="kitchen-lane-tickets">
-                            {entries.slice(0, limit).map(({ ticket, items }) => (
-                              <KitchenTicket
-                                key={ticket.id}
-                                ticket={ticket}
-                                items={items}
-                                station={station}
-                                now={now}
-                                busy={busy}
-                                canReject={canReject}
-                                canAvailability={canAvailability}
-                                canAdvance={canAdvance}
-                                canPrepare={canPrepare}
-                                canSupport={canSupport}
-                                run={run}
-                                prompt={setPrompt}
-                                print={async () => {
-                                  const kinds = new Set(
-                                    items
-                                      .filter((i) => !i.menuItemSnapshot.serviceType)
-                                      .map((i) =>
-                                        i.outletMenuItem.kitchenStation === 'bar' ? 'bot' : 'kot',
-                                      ),
-                                  );
-                                  for (const kind of kinds)
-                                    try {
-                                      setNotice(
-                                        await printPosOrder(
-                                          outletId,
-                                          ticket.id,
-                                          'document=' + kind,
-                                        ),
-                                      );
-                                    } catch (e) {
-                                      setNotice(
-                                        e instanceof Error ? e.message : 'Could not prepare ticket',
-                                      );
-                                      break;
-                                    }
-                                }}
-                              />
-                            ))}
+                            {entries
+                              .slice(0, limit)
+                              .map(({ ticket, items }) => details({ ticket, items }))}
                             {entries.length > limit && (
                               <button
                                 className="kitchen-button kitchen-load-more"
@@ -906,6 +955,34 @@ export function KitchenPage() {
                     })}
                 </div>
               )
+            )}
+            {hasSnapshot && outstanding.size > 0 && (
+              <details className="desk-prep">
+                <summary>
+                  <ChefHat size={18} /> Prep totals{' '}
+                  <span>
+                    {Array.from(outstanding.values()).reduce((a, b) => a + b, 0)} units remaining
+                  </span>
+                </summary>
+                <p>Across matching tickets. Check each ticket for allergies, options and notes.</p>
+                <ul>
+                  {Array.from(outstanding)
+                    .sort((a, b) => b[1] - a[1])
+                    .map(([name, quantity]) => (
+                      <li key={name}>
+                        <strong>{quantity}×</strong> {name}
+                      </li>
+                    ))}
+                </ul>
+              </details>
+            )}
+            {selected && hasSnapshot && (
+              <Production
+                entries={matching}
+                now={now}
+                outlet={selected.nameI18n.en || outletId}
+                stale={!online || tickets.isError}
+              />
             )}
           </section>
         </>

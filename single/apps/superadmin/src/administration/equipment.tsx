@@ -12,7 +12,10 @@ const destinations = {
   cashier: 'Counter receipts',
   terminal: 'POS terminal',
 };
+const stationNames = ['general', 'hot', 'cold', 'bar', 'pastry'];
+type Kitchen = { id: string; name: string; stations: string[]; printer: string | null };
 type Routes = {
+  kitchens?: Kitchen[];
   enabled: boolean;
   desktopKitchen?: boolean;
   drawer: boolean;
@@ -37,7 +40,7 @@ export function Equipment({ propertyId }: { propertyId: string }) {
     <section className="equipment policy-saved-card">
       <header>
         <span className="policy-eyebrow">Printer management</span>
-        <h2>Outlet routing</h2>
+        <h2>Outlet routing · Kitchens and printers</h2>
         <p>
           Use the device names configured on your hotel gateway. Leave the kitchen blank for the
           hotel default. Unassigned stations use the kitchen destination. Billing and terminal
@@ -72,10 +75,22 @@ function RouteEditor({
   const [message, tell] = useState(''),
     [busy, wait] = useState(false);
   const r = edit?.routes ?? o.routes;
+  const kitchens = r.kitchens ?? [];
+  const updateKitchen = (id: string, patch: Partial<Kitchen>) =>
+    change({ kitchens: kitchens.map((k) => (k.id === id ? { ...k, ...patch } : k)) });
+  const invalid = kitchens.some(
+    (k) =>
+      !k.name.trim() ||
+      kitchens.some(
+        (other) =>
+          other.id !== k.id && other.name.trim().toLowerCase() === k.name.trim().toLowerCase(),
+      ),
+  );
   const printers = [
     ...new Set(
       [
         o.routes.kitchen,
+        ...(o.routes.kitchens ?? []).map((k) => k.printer),
         o.routes.bar,
         o.routes.cashier,
         ...o.routes.stations.map((s) => s.printer),
@@ -118,10 +133,106 @@ function RouteEditor({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          void action();
+          if (!invalid) void action();
         }}
       >
         <fieldset disabled={busy}>
+          <section className="kitchen-routing">
+            <div className="equipment-actions">
+              <strong>Kitchens · {kitchens.length}</strong>
+              <button
+                type="button"
+                className="policy-secondary"
+                disabled={kitchens.length >= 30}
+                onClick={() =>
+                  change({
+                    kitchens: [
+                      ...kitchens,
+                      { id: crypto.randomUUID(), name: '', printer: null, stations: [] },
+                    ],
+                  })
+                }
+              >
+                + Create kitchen
+              </button>
+            </div>
+            <p>
+              Assign product stations to a kitchen for {o.name}. Changes apply to open and new
+              tickets. Unassigned lines remain in the outlet queue. A kitchen printer overrides the
+              station printer on the hotel gateway.
+            </p>
+            {kitchens.map((k) => (
+              <article key={k.id}>
+                <div className="equipment-fields">
+                  <label className="studio-field">
+                    Kitchen name
+                    <input
+                      required
+                      maxLength={60}
+                      placeholder="e.g. Main kitchen"
+                      value={k.name}
+                      onChange={(e) => updateKitchen(k.id, { name: e.target.value })}
+                    />
+                  </label>
+                  <label className="studio-field">
+                    Gateway printer (optional)
+                    <input
+                      pattern="[A-Za-z0-9._\-]+"
+                      maxLength={64}
+                      placeholder="Use existing routing"
+                      value={k.printer ?? ''}
+                      onChange={(e) => updateKitchen(k.id, { printer: e.target.value || null })}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="policy-secondary"
+                    onClick={() => change({ kitchens: kitchens.filter((a) => a.id !== k.id) })}
+                  >
+                    Remove kitchen
+                  </button>
+                </div>
+                <div
+                  className="equipment-actions"
+                  role="group"
+                  aria-label={'Stations for ' + k.name}
+                >
+                  {stationNames.map((station) => {
+                    const owner = kitchens.find(
+                      (a) => a.id !== k.id && a.stations.includes(station),
+                    );
+                    return (
+                      <label key={station}>
+                        <input
+                          type="checkbox"
+                          checked={k.stations.includes(station)}
+                          disabled={!!owner}
+                          onChange={(e) =>
+                            updateKitchen(k.id, {
+                              stations: e.target.checked
+                                ? [...k.stations, station]
+                                : k.stations.filter((s) => s !== station),
+                            })
+                          }
+                        />{' '}
+                        {station} {owner && '(' + owner.name + ')'}
+                      </label>
+                    );
+                  })}
+                </div>
+                {!k.stations.length && (
+                  <small>
+                    No lines routed yet. Select at least one station to show this kitchen in the
+                    queue.
+                  </small>
+                )}
+              </article>
+            ))}
+            {invalid && <p role="alert">Enter a unique name for each kitchen.</p>}
+            <button type="submit" className="policy-secondary" disabled={!edit || invalid}>
+              <Save size={16} /> Save kitchens and routes
+            </button>
+          </section>
           <label>
             <input
               type="checkbox"
@@ -217,7 +328,7 @@ function RouteEditor({
             >
               + Station override
             </button>
-            <button type="submit" className="policy-secondary" disabled={!edit}>
+            <button type="submit" className="policy-secondary" disabled={!edit || invalid}>
               <Save size={16} /> Save routes
             </button>
             {edit && (

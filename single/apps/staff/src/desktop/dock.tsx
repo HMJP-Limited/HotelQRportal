@@ -7,6 +7,9 @@ import { useNavigate } from '@tanstack/react-router';
 import { canSee } from '../lib/portal-policy.js';
 import {
   BookOpen,
+  Inbox,
+  ClipboardCheck,
+  ChefHat,
   History,
   Grid2X2,
   ReceiptText,
@@ -126,6 +129,22 @@ export function TerminalDock({
     <>
       <nav className="pos-shortcuts" aria-label="Till shortcuts">
         {primary.map((item) => {
+          if (item.to === '/kds' && (path === '/kds' || home?.to === '/kds'))
+            return [
+              { stage: 'placed', label: 'New ticket', icon: Inbox },
+              { stage: 'accepted', label: 'Accepted', icon: ClipboardCheck },
+              { stage: 'preparing', label: 'Preparing', icon: ChefHat },
+            ].map(({ stage, label, icon: Icon }) => (
+              <Link
+                key={stage}
+                to="/kds"
+                search={(prev) => ({ outletId: (prev as { outletId?: string }).outletId, stage })}
+                activeOptions={{ includeSearch: true }}
+              >
+                <Icon size={20} aria-hidden />
+                {label}
+              </Link>
+            ));
           const index = sales.indexOf(item.to);
           const Icon = [ShoppingBasket, Table2, ReceiptText][index] ?? item.icon;
           return (

@@ -109,7 +109,37 @@ it('selects only the start morning for overnight shift sales and keeps genuine c
     expect(report.totals).toMatchObject({ orders: 3, sales: 3500, vat: 150, outstanding: 3500 });
     expect(report.bills.map((b) => b.number)).toEqual([first.number, late.number, regular.number]);
     expect(report.items.map((i) => i.name)).toEqual(['Breakfast 30', 'Extra 30', 'Tea']);
+    const rooms = await db.outlet.create({
+      data: { propertyId: p, nameI18n: { en: 'Rooms' }, type: 'in_room_dining' },
+      select: outletSelect,
+    });
+    await db.order.update({ where: { id: first.id }, data: { outletId: rooms.id } });
+    const excluded = await summary(db, [site], {
+      start,
+      end,
+      scope: 'mine',
+      operator: user.id,
+      staffShiftId: shift.id,
+    });
+    expect(excluded.daily.breakfast).toBe(500);
     const controller = new SummaryController(db);
+    const limited = { ...actor, roles: [{ role: 'cashier', propertyId: p, outletId: site.id }] };
+    const own = (await controller.read(limited, {
+      site: site.id,
+      mode: 'mine',
+      reporting: '1',
+      start: '2025-12-30',
+    })) as typeof report;
+    expect(own.daily.breakfast).toBe(1500);
+    expect(own.totals.sales).toBe(3500);
+    const stranger = await summary(db, [site], {
+      start,
+      end,
+      operator: randomUUID(),
+      scope: 'mine',
+      breakfastSites: [site.id],
+    });
+    expect(stranger.daily.breakfast).toBe(0);
     for (const params of [
       { reporting: '1', start: '2025-12-30' },
       { lastShift: shift.id },
@@ -143,7 +173,7 @@ it('selects only the start morning for overnight shift sales and keeps genuine c
       scope: 'shift',
     });
     expect(noBreakfast.daily.breakfast).toBe(0);
-    const range = await summary(db, [site], { start, end, scope: 'hotel', timed: true });
+    const range = await summary(db, [site, rooms], { start, end, scope: 'hotel', timed: true });
     expect(range.daily.breakfast).toBe(5500);
     expect(range.daily).not.toHaveProperty('breakfastDate');
     expect(range.totals.sales).toBe(7500);

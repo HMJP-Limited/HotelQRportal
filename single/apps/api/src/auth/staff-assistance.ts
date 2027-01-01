@@ -127,6 +127,7 @@ const views = new Set(
     'hotel-information/:propertyId',
     'outlet/:id/waiter-board',
     'outlet/:id/kds',
+    'outlet/:id/kitchens',
     'outlet/:id/ready-queue',
     'assisted-orders/outlets',
     'assisted-orders/outlets/:id',

@@ -104,6 +104,7 @@ export function shiftPeriod(day: string, from: string, to: string, zone: string)
   return { start: instant(day, from, zone), end: instant(endDay, to, zone), timed: true };
 }
 type Window = {
+  breakfastSites?: string[];
   shiftReport?: boolean;
   completionIds?: string[];
   executiveOnly?: boolean;
@@ -153,9 +154,37 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     : null;
   const sales = await saleScope(tx, propertyId, base.outletId.in, who, w.start, w.end);
   const period = await creditWindow(tx, propertyId, w.start, w.end, w.staffShiftId);
+  // Breakfast charges can be booked through Rooms. Extend only the restaurant
+  // summary, never the underlying ledger, till close or general outlet access.
+  const restaurant = sites.some((s) => /restaurant/i.test(label(s)));
+  const otherSites = w.breakfastSites?.filter((id) => !base.outletId.in.includes(id)) ?? [];
+  const extra =
+    restaurant && !w.executiveOnly && w.breakfastSites && (who || otherSites.length)
+      ? await tx.$queryRaw<{ id: string }[]>`select distinct o.id from breakfast_actions a
+        join active_orders o on o.id=a."orderId" and o."propertyId"=a."propertyId"
+        where a."propertyId"=${propertyId} and not(o."outletId"=any(${base.outletId.in}::text[]))
+        and (o."outletId"=any(${otherSites}::text[]) or a."actorId"=${who ?? null}::text)
+        and not o."isSynthetic" and o."paymentMethod"<>'owner_internal'
+        and o."placedAt">=${w.start} and o."placedAt"<${w.end}
+        and not exists(select from prep_tickets t where t.order_id=o.id)`
+      : [];
+  const reportScope: Prisma.OrderWhereInput = extra.length
+    ? {
+        propertyId,
+        currency,
+        isSynthetic: false,
+        OR: [{ outletId: base.outletId }, { id: { in: extra.map((r) => r.id) } }],
+      }
+    : base;
+  const credited = who ? creditedOrders(who) : {};
+  // Both credit and outlet eligibility can contain OR. Keep them independent
+  // of the outer credit-window AND and of the split projection.
+  const eligible = extra.length
+    ? { OR: [{ AND: [reportScope, credited] }] }
+    : { ...base, ...credited };
   const selected = await tx.order.findMany({
     where: {
-      ...sales.where({ ...base, ...(who ? creditedOrders(who) : {}) }),
+      ...sales.where(eligible),
       ...(w.executiveOnly && { paymentMethod: 'owner_internal' }),
       currency,
       AND: period,
@@ -478,7 +507,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     });
   }
   bills.sort((a, b) => +a.at - +b.at);
-  const commercial = { ...base, paymentMethod: { not: 'owner_internal' } };
+  const commercial = { ...reportScope, paymentMethod: { not: 'owner_internal' } };
   const cashScope = w.shift
     ? { shiftId: w.shift.id }
     : w.day
@@ -659,7 +688,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     totals.online -
     totals.payout -
     totals.refunded;
-  const showBreakfast = breakfast > 0 || sites.some((s) => /restaurant/i.test(label(s)));
+  const showBreakfast = breakfast > 0 || restaurant;
   const shift = w.shift,
     d = w.day;
   const till = shift
@@ -989,6 +1018,11 @@ export class SummaryController {
       throw new ForbiddenException();
     return this.db.$transaction(
       async (tx) => {
+        const breakfastSites = all
+          .filter(
+            (s) => s.propertyId === o.propertyId && (scope !== 'outlet' || can(a, s, leaders)),
+          )
+          .map((s) => s.id);
         if (q.lastShift) {
           const sites =
             scope === 'mine_all'
@@ -1008,6 +1042,7 @@ export class SummaryController {
             );
           const covered = duty.outletId ? sites.filter((s) => s.id === duty.outletId) : sites;
           const report = await summary(tx, covered, {
+            breakfastSites,
             start: duty.startsAt,
             end: duty.endsAt,
             timed: true,
@@ -1024,6 +1059,7 @@ export class SummaryController {
           });
           if (!shift) throw new BadRequestException('Open your shift first.');
           return summary(tx, [o], {
+            breakfastSites,
             start: shift.openedAt,
             end: new Date(),
             operator: a.id,
@@ -1071,6 +1107,7 @@ export class SummaryController {
             : [o],
           {
             ...span,
+            breakfastSites,
             staffShiftId: duty?.id,
             shiftReport: !!(q.reporting || q.startTime),
             operator: scope === 'mine' || scope === 'mine_all' ? a.id : undefined,

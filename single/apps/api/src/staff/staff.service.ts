@@ -217,6 +217,21 @@ export class StaffService {
       now: Date.now(),
     };
   }
+  async kitchens(outletId: string, actor: StaffUserData) {
+    const outlet = await this.prisma.outlet.findUniqueOrThrow({
+      where: { id: outletId },
+      select: { propertyId: true, printRoutes: true },
+    });
+    const station = this.kdsStation(actor, outlet.propertyId, outletId);
+    const { readRoutes } = await import('../printer/routes.js');
+    return (readRoutes(outlet.printRoutes).kitchens ?? [])
+      .map(({ id, name, stations }) => ({
+        id,
+        name,
+        stations: stations.filter((s) => !station || s === station),
+      }))
+      .filter((k) => k.stations.length);
+  }
   /** GET /staff/outlet/:id/kds — active tickets excluding synthetic (FR-KT-010). */
   async getKdsTickets(outletId: string, actor?: StaffUserData) {
     const outlet = await this.prisma.outlet.findUnique({

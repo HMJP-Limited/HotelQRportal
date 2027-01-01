@@ -5,7 +5,14 @@ import { validateWorkspaceSearch } from '../lib/workspace-scope.js';
 import { KitchenPage } from '../features/kitchen/page.js';
 
 export const Route = createFileRoute('/kds')({
-  validateSearch: validateWorkspaceSearch,
+  validateSearch: (search: Record<string, unknown>) => ({
+    ...validateWorkspaceSearch(search),
+    ...(typeof search.stage === 'string' &&
+    ['placed', 'accepted', 'preparing'].includes(search.stage)
+      ? { stage: search.stage }
+      : {}),
+    ...(search.layout === 'board' ? { layout: 'board' } : {}),
+  }),
   beforeLoad: () => {
     if (!isAuthenticated()) throw redirect({ to: '/login' });
     if (!canSee(currentUser()!, '/kds')) throw redirect({ to: '/' });
