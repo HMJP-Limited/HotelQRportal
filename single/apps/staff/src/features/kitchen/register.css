@@ -328,3 +328,27 @@ dialog.kds-drawer {
 .kds-item-box > div + div {
   border-top: 1px solid var(--staff-line);
 }
+.kds-scroll .kds-list,
+.kds-scroll table :is(td, th),
+.ko .ko-grid table :is(td, th) {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  max-width: none;
+}
+.kds-scroll .order-times,
+.ko .ko-grid .register-order-labels,
+.kds-scroll .register-order-labels {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+.kds-scroll td:last-child,
+.kds-scroll th:last-child,
+.ko .ko-grid table[aria-label='Kitchen register'] tr > :last-child {
+  position: sticky;
+  right: 0;
+  background: var(--staff-paper);
+  color: var(--staff-ink);
+  box-shadow: -1px 0 var(--staff-line);
+}

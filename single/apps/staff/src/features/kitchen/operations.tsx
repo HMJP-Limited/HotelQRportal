@@ -1,3 +1,4 @@
+import { Labels, labelMatch, type Flags } from './labels.js';
 import { cash, totals, type Amounts } from './service-reports.js';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -35,6 +36,7 @@ type Event = {
   };
 };
 type Row = {
+  labels?: Flags;
   amounts?: Amounts;
   revision: number;
   id: string;
@@ -346,17 +348,18 @@ export function Operations({
   const list = base
     .filter(
       (o) =>
-        matches(
-          [
-            o.number,
-            o.record,
-            o.orderedBy,
-            o.chef,
-            o.origin,
-            o.runner,
-            ...o.items.map((i) => i.name + ' ' + i.sku),
-          ].join(' '),
-        ) &&
+        (labelMatch(text, { ...o.labels, status: o.stage, split: o.labels?.split ?? o.split }) ??
+          matches(
+            [
+              o.number,
+              o.record,
+              o.orderedBy,
+              o.chef,
+              o.origin,
+              o.runner,
+              ...o.items.map((i) => i.name + ' ' + i.sku),
+            ].join(' '),
+          )) &&
         (!filter ||
           filter === o.stage ||
           (filter === 'Overdue' && late.includes(o)) ||
@@ -1096,6 +1099,7 @@ export function Operations({
                         <tr key={o.id}>
                           <td>
                             <strong>{o.number}</strong>
+                            {o.labels && <Labels row={o.labels} />}
                             <small>
                               {o.origin} · {o.split ? 'Split' : 'Direct'}{' '}
                               {o.executive ? '· Executive' : ''}

@@ -1469,7 +1469,7 @@ export class OwnerOrdersController {
       await this.orders.assistedOrder(
         creator,
         { ...before.snapshot.draft, requestId: b.id, expectedTotalMinor: before.amount },
-        { reference: b.id, attach: apply },
+        { reference: b.id, requestedAt: before.created, attach: apply },
       );
     } else if (batch) await apply(batch.tx);
     else await this.db.$transaction((tx) => apply(tx), { isolationLevel: 'Serializable' });

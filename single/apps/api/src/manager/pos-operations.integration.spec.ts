@@ -1,3 +1,4 @@
+import { StaffService } from '../staff/staff.service.js';
 import { dailyKitchen } from '../staff/kitchen-report.js';
 import { reviewTerminal, terminalStatement } from '../payment/terminal-review.js';
 import { loadSupply, reserveOrderStock } from '../catalog/catalog-inventory.js';
@@ -168,6 +169,30 @@ it('routes mixed bills atomically and matches one payment with separate simulate
     const barView = await prepBoard(db, propertyId, bartender);
     expect(barView.tickets).toHaveLength(1);
     const drinkTicket = barView.tickets[0]!;
+    const kds = new StaffService(
+      db,
+      undefined!,
+      undefined!,
+      undefined!,
+      undefined!,
+      undefined!,
+      undefined!,
+    );
+    expect(await kds.getKdsTickets(bar, bartender, true)).toMatchObject([
+      {
+        id: drinkTicket.id,
+        status: 'placed',
+        split: true,
+        route: { destination: bar },
+        items: [{ quantity: 1 }],
+      },
+    ]);
+    expect(
+      (await kds.getKdsTickets(source, cook, true)).filter((t) => t.number === number),
+    ).toMatchObject([{ id: foodTicket.id, status: 'placed', route: { destination: source } }]);
+    await expect(kds.getKdsTickets(bar, cook, true)).rejects.toThrow(
+      'No preparation-station access',
+    );
     expect(drinkTicket.section).toBe('drinks');
     expect(drinkTicket.incoming).toBe(true);
     expect(drinkTicket.auto).toBe(true);
@@ -331,8 +356,17 @@ it('routes mixed bills atomically and matches one payment with separate simulate
       [foodTicket, cook],
       [drinkTicket, bartender],
     ] as const) {
-      for (const action of ['accept', 'prepare', 'ready'] as const)
+      for (const action of ['accept', 'prepare', 'ready'] as const) {
         await step(ticket.id, user, action);
+        const queue = (await kds.getKdsTickets(ticket.destination, user, true)).filter(
+          (t) => t.number === number,
+        );
+        if (action === 'ready') expect(queue).toEqual([]);
+        else
+          expect(queue).toMatchObject([
+            { id: ticket.id, status: action === 'accept' ? 'accepted' : 'preparing' },
+          ]);
+      }
       expect((await db.order.findUniqueOrThrow({ where: { id } })).status).toBe(
         ticket === foodTicket ? 'preparing' : 'ready',
       );

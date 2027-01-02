@@ -264,7 +264,7 @@ export class StaffService {
       .filter((k) => k.stations.length);
   }
   /** GET /staff/outlet/:id/kds — active tickets excluding synthetic (FR-KT-010). */
-  async getKdsTickets(outletId: string, actor?: StaffUserData) {
+  async getKdsTickets(outletId: string, actor?: StaffUserData, unified = false) {
     const outlet = await this.prisma.outlet.findUnique({
       where: { id: outletId },
       select: { propertyId: true, property: { select: { allergensEnabled: true } } },
@@ -319,13 +319,97 @@ export class StaffService {
       },
       orderBy: { placedAt: 'asc' },
     });
-    const links = await executiveLinks(
-      this.prisma,
-      outlet.propertyId,
-      rawTickets.map((t) => t.id),
-    );
+    const routes =
+      unified && actor
+        ? await (
+            await import('../manager/pos-operations.js')
+          ).kitchenRoutes(this.prisma, outlet.propertyId, actor, outletId)
+        : [];
+    const ids = [...rawTickets.map((t) => t.id), ...routes.map((t) => t.order_id)];
+    const links = unified
+      ? await (
+          await import('./kitchen-labels.js')
+        ).kitchenLabels(this.prisma, outlet.propertyId, ids)
+      : await executiveLinks(this.prisma, outlet.propertyId, ids);
+    const parents = routes.length
+      ? await this.prisma.order.findMany({
+          where: { propertyId: outlet.propertyId, id: { in: routes.map((r) => r.order_id) } },
+          select: {
+            id: true,
+            number: true,
+            dailyNumber: true,
+            placedAt: true,
+            scheduledFor: true,
+            releaseAt: true,
+            items: {
+              where: { id: { in: routes.flatMap((r) => r.lines.map((l) => l.id)) } },
+              select: {
+                id: true,
+                outletMenuItemId: true,
+                outletMenuItem: { select: { kitchenStation: true } },
+              },
+            },
+          },
+        })
+      : [];
+    const portions = routes.flatMap((r) => {
+      const order = parents.find((o) => o.id === r.order_id);
+      if (!order) return [];
+      const tags = links.get(order.id);
+      const items = r.lines.flatMap((l) => {
+        const i = order.items.find((item) => item.id === l.id);
+        if (!i) return [];
+        const kitchenStation = r.section === 'drinks' ? 'bar' : i.outletMenuItem.kitchenStation;
+        if (station && kitchenStation !== station) return [];
+        return [
+          {
+            ...i,
+            quantity: l.qty,
+            status: r.stage === 'preparing' ? 'preparing' : 'pending',
+            outletMenuItem: { ...i.outletMenuItem, kitchenStation, availability86s: [] },
+            menuItemSnapshot: {
+              name: l.name,
+              notes: [...l.options, l.notes].filter(Boolean).join(' · '),
+              allergenTags: l.allergens,
+            },
+          },
+        ];
+      });
+      if (!items.length) return [];
+      return [
+        this.allergenView(
+          {
+            ...order,
+            ...tags,
+            placedAt: tags?.executiveRequestedAt ?? order.placedAt,
+            id: r.id,
+            status: r.stage === 'waiting' ? 'placed' : r.stage,
+            revision: r.revision,
+            acceptedAt: r.accepted_at,
+            notes: r.location,
+            items,
+            mixedStation: items.length !== r.lines.length,
+            printJob: null,
+            route: {
+              property: outlet.propertyId,
+              destination: outletId,
+              origin: r.origin,
+              section: r.section,
+              printState: r.print_state,
+            },
+          },
+          outlet.property.allergensEnabled !== false,
+        ),
+      ];
+    });
+    const combine = <T extends { placedAt: Date }>(local: T[]) =>
+      [...local, ...portions].sort((a, b) => +a.placedAt - +b.placedAt);
     const tickets = rawTickets
-      .map((t) => ({ ...ticketClock(t), ...links.get(t.id) }))
+      .map((t) => ({
+        ...ticketClock(t),
+        ...links.get(t.id),
+        placedAt: links.get(t.id)?.executiveRequestedAt ?? t.placedAt,
+      }))
       .filter((t) => !t.items.length || t.items.some((i) => !isService(i.menuItemSnapshot)))
       .map((t) => ({ ...t, items: t.items.filter((i) => !isService(i.menuItemSnapshot)) }));
     if (station && (actor?.lockedStation || actor?.roles.some((r) => r.role === 'kitchen'))) {
@@ -338,13 +422,17 @@ export class StaffService {
         select: { id: true },
       });
       const shared = new Set(mixed.map((t) => t.id));
-      return tickets.map((ticket) => ({
-        ...this.allergenView(ticket, outlet.property?.allergensEnabled !== false),
-        mixedStation: shared.has(ticket.id),
-      }));
+      return combine(
+        tickets.map((ticket) => ({
+          ...this.allergenView(ticket, outlet.property?.allergensEnabled !== false),
+          mixedStation: shared.has(ticket.id),
+        })),
+      );
     }
-    return tickets.map((ticket) =>
-      this.allergenView(ticket, outlet.property?.allergensEnabled !== false),
+    return combine(
+      tickets.map((ticket) =>
+        this.allergenView(ticket, outlet.property?.allergensEnabled !== false),
+      ),
     );
   }
 

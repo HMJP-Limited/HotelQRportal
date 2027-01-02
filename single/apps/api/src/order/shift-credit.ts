@@ -196,7 +196,13 @@ export async function creditWindow(
     { order_id: string; inside: boolean }[]
   >`select order_id,case when ${shiftId ?? null}::text is null then effective>=${start} and effective<${end} else shift_id=${shiftId ?? null} end inside from order_shift_credit c join orders o on o.id=c.order_id where property_id=${p}
   and ((o."placedAt">=${start} and o."placedAt"<${end}) or
-  (effective>=${start} and effective<${end}) or shift_id=${shiftId ?? null})`;
+  (effective>=${start} and effective<${end}) or shift_id=${shiftId ?? null})
+  union all
+  select r.order_id,r.created>=${start} and r.created<${end}
+  from active_owner_orders r join active_orders o on o.id=r.order_id and o."propertyId"=r.property_id
+  where r.property_id=${p} and r.snapshot ? 'draft' and r.created<>o."placedAt"
+  and ((o."placedAt">=${start} and o."placedAt"<${end}) or (r.created>=${start} and r.created<${end}))
+  and not exists(select from order_shift_credit c where c.order_id=o.id)`;
   const placedAt = { gte: start, lt: end };
   if (!moved.length) return { placedAt };
   return {

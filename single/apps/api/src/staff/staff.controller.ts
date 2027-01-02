@@ -158,8 +158,12 @@ export class StaffController {
   @Get('outlet/:id/kds')
   @AllowTask('kitchen.read', 'kitchen.items', 'kitchen.advance', 'kitchen.availability')
   @Roles('kitchen', 'bar', 'manager', 'property_admin')
-  getKds(@Param('id') outletId: string, @CurrentUser() user: StaffUserData) {
-    return this.staffService.getKdsTickets(outletId, user);
+  getKds(
+    @Param('id') outletId: string,
+    @CurrentUser() user: StaffUserData,
+    @Query('routed') routed?: string,
+  ) {
+    return this.staffService.getKdsTickets(outletId, user, routed === '1');
   }
 
   @Patch('outlet/:id/daypart-override')

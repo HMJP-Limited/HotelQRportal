@@ -1,3 +1,4 @@
+import { creditWindow } from './shift-credit.js';
 import { executiveLinks, requestNotices } from './executive-display.js';
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
@@ -76,7 +77,7 @@ it.each([
         },
       });
       if (staff && !direct) {
-        const created = new Date(),
+        const created = new Date(Date.now() - 86400000),
           snapshot = {
             draft: { items: [{}] },
             lines: [{ name: 'Soup', qty: 1 }],
@@ -101,6 +102,12 @@ it.each([
           executiveDecision: 'APPROVED',
           executiveRequestedAt: created,
         });
+        const inShift = async (at: Date) =>
+          db.order.count({
+            where: { id: order.id, AND: await creditWindow(db, p, at, new Date(+at + 60000)) },
+          });
+        expect(await inShift(created)).toBe(1);
+        expect(await inShift(order.placedAt!)).toBe(0);
         await db.$executeRaw`delete from owner_orders where id=${id}`;
       }
       const policy = {

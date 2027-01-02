@@ -1,3 +1,4 @@
+import { labelMatch } from './labels.js';
 import { documents, printBatch, type PrintBatch } from './print-batch';
 import { useBulk } from './bulk';
 import { Breakfast } from './breakfast.js';
@@ -193,7 +194,7 @@ export function KitchenPage() {
   });
   const tickets = useQuery({
     queryKey: ['kds', outletId],
-    queryFn: () => api<Ticket[]>(`/api/v1/staff/outlet/${outletId}/kds`),
+    queryFn: () => api<Ticket[]>(`/api/v1/staff/outlet/${outletId}/kds?routed=1`),
     enabled: Boolean(outletId),
     refetchIntervalInBackground: true,
     refetchInterval: 15_000,
@@ -294,6 +295,7 @@ export function KitchenPage() {
       await Promise.all([
         client.invalidateQueries({ queryKey: ['kds', outletId] }),
         client.invalidateQueries({ queryKey: ['staff-outlets'] }),
+        client.invalidateQueries({ queryKey: ['preparation'] }),
         client.invalidateQueries({ queryKey: ['kitchen-ops', account, outletId] }),
         client.invalidateQueries({ queryKey: ['kitchen-day', account, outletId] }),
       ]);
@@ -362,10 +364,11 @@ export function KitchenPage() {
           : focus === 'allergy'
             ? hasAllergy({ ...ticket, items })
             : hasPrintIssue(ticket))) &&
-      (!search.trim() ||
-        `${ticket.number} ${ticket.dailyNumber ?? ''} ${ticket.notes ?? ''} ${items.map((item) => `${item.menuItemSnapshot.name ?? ''} ${item.menuItemSnapshot.notes ?? ''}`).join(' ')}`
-          .toLocaleLowerCase()
-          .includes(search.trim().toLocaleLowerCase())),
+      (labelMatch(search, ticket) ??
+        (!search.trim() ||
+          `${ticket.route?.origin ?? ''} ${ticket.number} ${ticket.dailyNumber ?? ''} ${ticket.notes ?? ''} ${items.map((item) => `${item.menuItemSnapshot.name ?? ''} ${item.menuItemSnapshot.notes ?? ''}`).join(' ')}`
+            .toLocaleLowerCase()
+            .includes(search.trim().toLocaleLowerCase()))),
   );
   matching.sort((a, b) => compareTickets(sort, a, b));
   const outstanding = new Map<string, number>();
@@ -418,6 +421,10 @@ export function KitchenPage() {
   const printEntry = async ({ ticket, items }: (typeof matching)[number]) => {
     if (batchPrinter.isPending) return;
     batchPrinter.reset();
+    if (ticket.route) {
+      batchPrinter.mutate({ mode: 'selected', rows: [{ ticket, items }] });
+      return;
+    }
     const kinds = documents(items);
     for (const kind of kinds)
       try {
@@ -435,11 +442,13 @@ export function KitchenPage() {
       station={view === 'table' ? 'all' : station}
       now={now}
       busy={busy}
-      canReject={canReject}
-      canAvailability={canAvailability}
-      canAdvance={canAdvance}
-      canPrepare={canPrepare}
-      canSupport={canSupport}
+      canReject={!!(!ticket.route && canReject)}
+      canAvailability={!!(!ticket.route && canAvailability)}
+      canAdvance={
+        ticket.route ? !ticket.mixedStation && items.length === ticket.items.length : canAdvance
+      }
+      canPrepare={!!(!ticket.route && canPrepare)}
+      canSupport={!!(!ticket.route && canSupport)}
       run={run}
       prompt={setPrompt}
       print={() => void printEntry({ ticket, items })}
@@ -816,7 +825,21 @@ export function KitchenPage() {
                                     ?.id ?? 'unassigned') === kitchen),
                             ),
                           }))
-                          .filter((r) => r.lines.length)
+                          .filter(
+                            (r) =>
+                              r.lines.length &&
+                              (labelMatch(search, r) ??
+                                [
+                                  r.id,
+                                  r.outlet,
+                                  r.destination,
+                                  r.executiveDecision,
+                                  ...r.lines.map((l) => l.name),
+                                ]
+                                  .join(' ')
+                                  .toLowerCase()
+                                  .includes(search.trim().toLowerCase())),
+                          )
                       : []
                   }
                 />
@@ -941,7 +964,7 @@ export function KitchenPage() {
                     <input
                       type="search"
                       value={search}
-                      placeholder="Ticket, Record ID, item or note…"
+                      placeholder="Ticket, Record ID, label, item or note…"
                       onChange={(event) => setSearch(event.target.value)}
                     />
                   </label>

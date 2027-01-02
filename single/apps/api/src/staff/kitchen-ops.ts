@@ -230,25 +230,27 @@ select coalesce(t.id,o.id) id,o.id "orderId",o.number,o."dailyNumber" record,src
 o."paymentMethod"='owner_internal' executive,o."outletId"<>${site} incoming,t.id is not null split,coalesce(t.revision,o.revision) revision,
 case when o.status in ('cancelled','voided','rejected') then o.status when t.archived_at is not null or hidden.action='kitchen.queue_hidden' then 'archived'
 when t.stage='cancelled' then 'cancelled' when o.status in ('out_for_delivery','completed','delivered','served') then o.status else coalesce(t.stage,o.status) end stage,
-o."placedAt" placed,case when t.id is null then o."acceptedAt" else t.accepted_at end accepted,case when t.id is null then o."readyAt" else t.ready_at end ready,o."outAt" "out",o."deliveredAt" delivered,o."releaseAt" release,o."cancelReason" reason,
+coalesce(req.created,o."placedAt") placed,case when t.id is null then o."acceptedAt" else t.accepted_at end accepted,case when t.id is null then o."readyAt" else t.ready_at end ready,o."outAt" "out",o."deliveredAt" delivered,o."releaseAt" release,o."cancelReason" reason,
 a.name "orderedBy",runner.name runner,coalesce(t.print_state,j.status,pr.action,'Unconfirmed') print,j.id job,nullif(t.issue::text,'null') issue,lines.items
-from active_orders o join outlets src on src.id=o."outletId"
+from active_orders o
+ left join lateral (select min(r.created) created from active_owner_orders r where r.property_id=o."propertyId" and r.order_id=o.id and r.snapshot ? 'draft') req on true
+ join outlets src on src.id=o."outletId"
 left join prep_tickets t on t.order_id=o.id
 left join users a on a.id=o."createdByStaff" left join users runner on runner.id=o."claimedByStaff"
 left join print_jobs j on j."orderId"=o.id
 left join lateral(select action from audit_logs where "targetId"=o.id and "targetType"='kds_ticket' and action in ('kitchen.queue_hidden','kitchen.queue_restored') order by "createdAt" desc limit 1) hidden on true
 left join lateral(select action from audit_logs where "targetId"=o.id and "targetType"='kot' and action in ('document.original_reserved','document.copy_requested') order by "createdAt" desc limit 1) pr on true
 join lateral (
- select jsonb_agg(jsonb_build_object('lineId',i.id,'name',coalesce(l->>'name',i."menuItemSnapshot"->>'name',m.sku),'sku',m.sku,'qty',coalesce((l->>'qty')::int,i.quantity),'station',x."kitchenStation",'category',c."nameI18n"->>'en','categoryId',m."categoryId",'notes',i."menuItemSnapshot"->>'notes','allergens',i."menuItemSnapshot"->'allergenTags','status',i.status,'cost',case when ${costs} then rc.unit_cost end) order by i.id) items
+ select jsonb_agg(jsonb_build_object('lineId',i.id,'name',coalesce(l->>'name',i."menuItemSnapshot"->>'name',m.sku),'sku',m.sku,'qty',coalesce((l->>'qty')::int,i.quantity),'station',case when t.section='drinks' then 'bar' else x."kitchenStation"::text end,'category',c."nameI18n"->>'en','categoryId',m."categoryId",'notes',i."menuItemSnapshot"->>'notes','allergens',i."menuItemSnapshot"->'allergenTags','status',i.status,'cost',case when ${costs} then rc.unit_cost end) order by i.id) items
  from order_items i join outlet_menu_items x on x.id=i."outletMenuItemId" join menu_items m on m.id=x."menuItemId"
  left join menu_categories c on c.id=m."categoryId" left join store_recipe25 rc on rc.line_id=i.id
  left join lateral jsonb_array_elements(t.lines) l on l->>'id'=i.id
- where i."orderId"=o.id and (t.id is null or l is not null) and coalesce(i."menuItemSnapshot"->>'serviceType','')='' and x."kitchenStation"::text=any(${stations}::text[])) lines on lines.items is not null
+ where i."orderId"=o.id and (t.id is null or l is not null) and coalesce(i."menuItemSnapshot"->>'serviceType','')='' and (case when t.section='drinks' then 'bar' else x."kitchenStation"::text end)=any(${stations}::text[])) lines on lines.items is not null
 where o."propertyId"=${p} and coalesce(t.destination,o."outletId")=${site} and not o."isSynthetic"
 and (${only}::text is null or coalesce(t.id,o.id)=${only})
-and (${only}::text is not null or (o."placedAt">=${start} and o."placedAt"<${end}) or (${live} and o.status in ('placed','accepted','preparing','ready','out_for_delivery') and t.archived_at is null and hidden.action is distinct from 'kitchen.queue_hidden'))
+and (${only}::text is not null or (coalesce(req.created,o."placedAt")>=${start} and coalesce(req.created,o."placedAt")<${end}) or (${live} and o.status in ('placed','accepted','preparing','ready','out_for_delivery') and t.archived_at is null and hidden.action is distinct from 'kitchen.queue_hidden'))
 and not exists(select from active_owner_orders r where r.order_id=o.id and r.snapshot ? 'draft' and r.state not in ('approved','personal'))
-order by o."placedAt" desc`;
+order by coalesce(req.created,o."placedAt") desc`;
 }
 const allStations = station.options;
 function scoped(locked: string | undefined, q: z.infer<typeof range>, routes: unknown) {
@@ -350,6 +352,9 @@ async function data(
   );
   const ids = rows.map((r) => r.id),
     orders = rows.map((r) => r.orderId);
+  const labels = await (
+    await import('./kitchen-labels.js')
+  ).kitchenLabels(db, p, [...new Set(orders)]);
   const amounts = await kitchenValues(db, [...new Set(orders)]);
   const events = await log(db, site, ids);
   const changes = await db.$queryRaw<
@@ -400,6 +405,7 @@ async function data(
       const chef = actions.find((e) => e.action === 'claim');
       return {
         ...r,
+        labels: labels.get(r.orderId),
         items: r.items.map((i) => ({ ...i, amount: amounts.get(i.lineId)?.total ?? 0 })),
         amounts: sumValues(r.items.map((i) => amounts.get(i.lineId) ?? empty())),
         stage,

@@ -1,3 +1,4 @@
+import { advanceTicket } from './types.js';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../lib/api.js';
@@ -12,7 +13,12 @@ export const steps = [
 type Step = (typeof steps)[number];
 export type Batch = { step: Step; tickets: Ticket[] };
 export function eligible(t: Ticket) {
-  return steps.some((s) => s.from === t.status) && t.items.length > 0 && !hasAllergy(t);
+  return (
+    !t.mixedStation &&
+    steps.some((s) => s.from === t.status) &&
+    t.items.length > 0 &&
+    !hasAllergy(t)
+  );
 }
 export const version = (t: Ticket) =>
   JSON.stringify([t.id, t.status, t.revision, t.notes, t.items]);
@@ -25,7 +31,7 @@ export function useBulk(outlet: string, account: string) {
     retry: false,
     mutationFn: async ({ step, tickets }: Batch) => {
       show('Checking tickets…');
-      const live = await api<Ticket[]>('/api/v1/staff/outlet/' + outlet + '/kds');
+      const live = await api<Ticket[]>('/api/v1/staff/outlet/' + outlet + '/kds?routed=1');
       const byId = new Map(live.map((t) => [t.id, t]));
       const issues: string[] = [];
       let saved = 0;
@@ -46,14 +52,9 @@ export function useBulk(outlet: string, account: string) {
           continue;
         }
         show(step.label + ' · ' + (index + 1) + ' of ' + tickets.length);
-        const url = '/api/v1/staff/orders/' + t.id;
+        const cmd = advanceTicket(t, step.to);
         try {
-          if (step.to === 'accepted') await api(url + '/accept', { method: 'POST' });
-          else
-            await api(url + '/status', {
-              method: 'PATCH',
-              body: JSON.stringify({ status: step.to }),
-            });
+          await api(cmd.path, { method: cmd.method ?? 'POST', body: JSON.stringify(cmd.body) });
           saved++;
         } catch (e) {
           if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
@@ -81,6 +82,7 @@ export function useBulk(outlet: string, account: string) {
       await Promise.all(
         [
           ['kds', outlet],
+          ['preparation'],
           ['staff-outlets'],
           ['kitchen-ops', account, outlet],
           ['kitchen-day', account, outlet],

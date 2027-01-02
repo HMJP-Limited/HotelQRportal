@@ -932,6 +932,7 @@ export class OrderService {
     draft: (AssistedDraft | AssistedPlacement) & { pricingRevision?: number },
     internal?: {
       reference: string;
+      requestedAt?: Date;
       attach?: (
         tx: Prisma.TransactionClient,
         id: string,
@@ -1114,6 +1115,7 @@ export class OrderService {
               {
                 actor,
                 internal: !!internal,
+                requestedAt: internal?.requestedAt,
                 repeatDraft: internal ? undefined : (placement ?? undefined),
                 offline: draft.pricingRevision !== undefined,
                 waiverReason: draft.waiverReason,
@@ -1193,6 +1195,7 @@ export class OrderService {
       actor: StaffUserData;
       waiverReason?: string;
       internal?: boolean;
+      requestedAt?: Date;
       repeatDraft?: AssistedPlacement;
       offline?: boolean;
       expectedTotal: number | undefined;
@@ -1449,7 +1452,7 @@ export class OrderService {
         diningCheckId,
         number: orderNumber,
         status: initialStatus,
-        placedAt: new Date(),
+        placedAt: assisted?.requestedAt ?? new Date(),
         scheduledFor: input.scheduledFor ? fulfilmentAt : null,
         releaseAt: input.scheduledFor
           ? new Date(fulfilmentAt.getTime() - cart.outlet.leadTimeMinutes * 60_000)

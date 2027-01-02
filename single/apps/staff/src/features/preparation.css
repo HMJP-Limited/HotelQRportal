@@ -535,3 +535,40 @@ main.prep-board {
   background: #12614b;
   color: white;
 }
+.split-tickets[data-layout='grid'] > div,
+.split-tickets[data-layout='grid'] > div > div {
+  display: contents;
+}
+.split-tickets[data-layout='list'] {
+  overflow: auto;
+  display: block;
+  max-width: 100%;
+}
+.split-tickets[data-layout='list'] table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.split-tickets[data-layout='list'] :is(td, th) {
+  display: table-cell;
+  white-space: nowrap;
+  padding: 12px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--staff-line);
+}
+.split-tickets[data-layout='list'] th {
+  background: var(--staff-brand);
+  color: var(--staff-paper);
+}
+.split-tickets[data-layout='list'] .ticket-actions fieldset {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.split-tickets[data-layout='list'] .ticket-actions {
+  min-width: 24rem;
+}
+.split-tickets[data-layout='list'] .ticket-actions fieldset {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+}

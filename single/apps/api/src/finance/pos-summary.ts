@@ -221,6 +221,16 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       },
     },
   });
+  // Older executive drafts were materialised with the approval timestamp.
+  const requests = await (
+    await import('../order/executive-display.js')
+  ).executiveLinks(
+    tx,
+    propertyId,
+    selected.map((o) => o.id),
+  );
+  for (const o of selected) o.placedAt = requests.get(o.id)?.executiveRequestedAt ?? o.placedAt;
+  selected.sort((a, b) => +(a.placedAt ?? 0) - +(b.placedAt ?? 0));
   // Sent portions can be completely absent from the sender's credited bills.
   const outbound = sales.splitIds.length
     ? await tx.order.findMany({

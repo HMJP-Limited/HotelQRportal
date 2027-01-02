@@ -29,6 +29,7 @@ type KitchenAmounts = {
 };
 export type Report = {
   kitchenData?: {
+    review?: { state: string; count: number; amount: number }[];
     executive: number;
     tip: number;
     subtotal: number;
@@ -1344,6 +1345,23 @@ export async function documentPdf(
       y += 4;
     }
     pair(label, money(amount), ['Total sales', 'Net collected', 'Variance'].includes(label));
+  }
+  if (main && !r.kitchenData?.productionOnly && r.kitchenData?.review?.length) {
+    ensure(gap + row * 3);
+    section('EXECUTIVE REQUESTS');
+    center('Excluded from sales', small);
+    for (const r0 of r.kitchenData.review)
+      pair(
+        (r0.state === 'requested'
+          ? 'Not yet approved'
+          : r0.state === 'rejected'
+            ? 'Declined'
+            : r0.state) +
+          ' (' +
+          r0.count +
+          ')',
+        money(r0.amount),
+      );
   }
   if (main && r.kitchenData) productionSummary(r.kitchenData, r.totals.orders);
   type Entry = {

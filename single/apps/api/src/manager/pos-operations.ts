@@ -505,6 +505,24 @@ function right(user: StaffUserData, p: string, o: string, section: string, manag
         (!manage && (r.role === 'kitchen' || (section === 'drinks' && r.role === 'bar')))),
   );
 }
+// Only expose actionable portions at the receiving outlet. Keep the parent bill private.
+export async function kitchenRoutes(tx: Tx, p: string, user: StaffUserData, site: string) {
+  const rows = await tx.$queryRaw<
+    (Ticket & { order_id: string; origin: string; accepted_at: Date | null; location: string })[]
+  >`
+ select t.*,src."nameI18n"->>'en' origin,coalesce('Room '||rm.number,'Table '||tb.label,'Pickup') location
+ from prep_tickets t join active_orders o on o.id=t.order_id join outlets src on src.id=o."outletId"
+ left join rooms rm on rm.id=o."roomId" left join tables tb on tb.id=o."tableId"
+ where t.destination=${site} and o."propertyId"=${p} and t.archived_at is null
+ and not o."isSynthetic" and (o."releaseAt" is null or o."releaseAt"<=now())
+ and t.stage in ('waiting','accepted','preparing') and o.status in ('placed','accepted','preparing')
+ and not exists(select from active_owner_orders r where r.order_id=o.id and r.snapshot ? 'draft' and r.state not in ('approved','personal'))`;
+  if (!rows.length) return [];
+  const w = await workflow(tx, p);
+  return rows.filter(
+    (t) => right(user, p, site, t.section) || permitted(w, user, p, site, t.section),
+  );
+}
 export async function prepBoard(
   tx: Tx,
   p: string,
@@ -583,6 +601,9 @@ export async function prepBoard(
     tx,
     rows.filter((t) => t.section === 'food' && t.stage !== 'cancelled').map((t) => t.order_id),
   );
+  const ticketLabels = await (
+    await import('../staff/kitchen-labels.js')
+  ).kitchenLabels(tx, p, [...new Set(rows.map((t) => t.order_id))]);
   const rowsPrint = rows.length ? await profiles(tx, p) : [];
   const print = automatic(rowsPrint);
   const tickets = rows.flatMap((t) => {
@@ -658,6 +679,7 @@ export async function prepBoard(
       {
         ...publicTicket,
         ...bill?.clock,
+        ...ticketLabels.get(t.order_id),
         transaction,
         level,
         late: level >= 2,

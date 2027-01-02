@@ -82,7 +82,7 @@ export async function printBatch(
       throw Error('Connection or operator changed.');
   };
   check();
-  const live = await api<Ticket[]>('/api/v1/staff/outlet/' + outlet + '/kds');
+  const live = await api<Ticket[]>('/api/v1/staff/outlet/' + outlet + '/kds?routed=1');
   const byId = new Map(live.map((t) => [t.id, t]));
   const stale = rows.filter(({ ticket: t }) => {
     const fresh = byId.get(t.id);
@@ -127,9 +127,30 @@ export async function printBatch(
     return result;
   }
   const jobs = rows.flatMap(({ ticket, items }) =>
-    documents(items).map((kind) => ({ ticket, kind })),
+    (ticket.route ? [ticket.route.section === 'food' ? 'kot' : 'bot'] : documents(items)).map(
+      (kind) => ({ ticket, kind }),
+    ),
   );
   if (!jobs.length) throw Error('No printable tickets.');
+  const routed = jobs.filter((j) => j.ticket.route);
+  const reason =
+    pos && routed.some(({ ticket }) => ticket.route?.printState !== 'pending')
+      ? window.prompt('Enter a reprint reason (at least five characters)')?.trim()
+      : undefined;
+  if (
+    pos &&
+    routed.some(({ ticket }) => ticket.route?.printState !== 'pending') &&
+    (!reason || reason.length < 5)
+  )
+    throw Error('Reprint cancelled. Nothing sent.');
+  const board = routed.length
+    ? await api<{ tickets: import('../preparation.js').Ticket[] }>(
+        '/api/v1/staff/pos-operations/' +
+          routed[0]!.ticket.route!.property +
+          '/tickets?receiver=' +
+          encodeURIComponent(outlet),
+      )
+    : undefined;
   const bundle = pos ? null : await (await import('pdf-lib')).PDFDocument.create();
   const browserPdf = async (partial: boolean) => {
     if (!bundle) throw Error('Browser print unavailable.');
@@ -148,7 +169,53 @@ export async function printBatch(
     const options = 'document=' + kind + (mode === 'repeat' ? '&reprint=1' : '');
     try {
       check();
-      if (bundle) {
+      if (ticket.route) {
+        const t = board?.tickets.find(
+          (r) =>
+            r.id === ticket.id &&
+            r.destination === outlet &&
+            r.work &&
+            !r.archived_at &&
+            r.revision === ticket.revision,
+        );
+        if (
+          !t ||
+          t.print_state !== ticket.route.printState ||
+          ticket.mixedStation ||
+          t.lines.length !== ticket.items.length ||
+          !['waiting', 'accepted', 'preparing'].includes(t.stage)
+        )
+          throw Error('Ticket changed or restricted. Refresh first.');
+        const { renderPortion, printTicket } = await import('../preparation.js');
+        check();
+        if (bundle) {
+          const { bytes } = await renderPortion(t, operator, true);
+          const { PDFDocument } = await import('pdf-lib');
+          const doc = await PDFDocument.load(bytes);
+          for (const page of await bundle.copyPages(doc, doc.getPageIndices()))
+            bundle.addPage(page);
+        } else {
+          const repeat = t.print_state !== 'pending';
+          const path = '/api/v1/staff/pos-operations/' + ticket.route.property + '/tickets/' + t.id;
+          const send = (action: string) =>
+            api(path, {
+              method: 'POST',
+              body: JSON.stringify({
+                action,
+                revision: t.revision,
+                reason: action === 'reprint' ? reason : undefined,
+              }),
+            });
+          await send(repeat ? 'reprint' : 'claim');
+          try {
+            await printTicket(t, operator, repeat, false);
+          } catch (e) {
+            await send('failed');
+            throw e;
+          }
+          await send('sent');
+        }
+      } else if (bundle) {
         const { blob, repeat } = await printableOrder(outlet, ticket.id, options);
         if (mode === 'repeat' && !repeat) throw Error('Reprint mark missing.');
         const { PDFDocument } = await import('pdf-lib');

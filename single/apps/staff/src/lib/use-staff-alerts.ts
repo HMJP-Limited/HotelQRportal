@@ -73,7 +73,7 @@ export function useStaffAlerts(
       queryKey: [kind, outlet.id],
       queryFn: () =>
         api<AlertOrder[]>(
-          `/api/v1/staff/outlet/${outlet.id}/${kind === 'kds' ? 'kds' : 'ready-queue'}`,
+          `/api/v1/staff/outlet/${outlet.id}/${kind === 'kds' ? 'kds?routed=1' : 'ready-queue'}`,
         ),
       staleTime: 15_000,
       refetchInterval: sound.enabled && kind === 'kds' ? 10000 : 30000,

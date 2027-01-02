@@ -230,21 +230,23 @@ export async function dailyKitchen(
       origin: string;
     })[]
   >`
- select o.id "orderId",i.id "lineId",o.number,o."dailyNumber",o.currency,o."placedAt" placed,t.id is not null split,src."nameI18n"->>'en' origin,coalesce(t.id,o.id) ticket, coalesce(l->>'name',i."menuItemSnapshot"->>'name','Unnamed item') name,
- coalesce((l->>'qty')::int,i.quantity) qty,coalesce(m."kitchenStation"::text,i."menuItemSnapshot"->>'kitchenStation','general') station,
+ select o.id "orderId",i.id "lineId",o.number,o."dailyNumber",o.currency,coalesce(req.created,o."placedAt") placed,t.id is not null split,src."nameI18n"->>'en' origin,coalesce(t.id,o.id) ticket, coalesce(l->>'name',i."menuItemSnapshot"->>'name','Unnamed item') name,
+ coalesce((l->>'qty')::int,i.quantity) qty,case when t.section='drinks' then 'bar' else coalesce(m."kitchenStation"::text,i."menuItemSnapshot"->>'kitchenStation','general') end station,
  coalesce(t.stage,o.status::text) stage,o."outletId"<>${site} incoming, o."paymentMethod"::text='owner_internal' executive,
  (t.id is null and i.status::text in ('done','delivered')) done,
  (o.status::text in ('cancelled','voided','rejected','expired','refunded','cart_pending') or i.status::text in ('voided','cancelled','refunded','rejected','expired') or coalesce(t.stage='cancelled',false)) removed,
  (t.archived_at is not null or (t.id is null and coalesce((select a.action='kitchen.queue_hidden' from audit_logs a where a."propertyId"=o."propertyId" and a."targetId"=o.id and a."targetType"='kds_ticket' and a.action in ('kitchen.queue_hidden','kitchen.queue_restored') order by a."createdAt" desc limit 1),false))) archived
- from active_orders o join outlets src on src.id=o."outletId"
+ from active_orders o
+ left join lateral (select min(r.created) created from active_owner_orders r where r.property_id=o."propertyId" and r.order_id=o.id and r.snapshot ? 'draft') req on true
+ join outlets src on src.id=o."outletId"
  left join prep_tickets t on t.order_id=o.id
  left join lateral jsonb_array_elements(t.lines) l on true
  join order_items i on i."orderId"=o.id and (t.id is null or i.id=l->>'id')
  join outlet_menu_items m on m.id=i."outletMenuItemId"
  where o."propertyId"=${p.id} and coalesce(t.destination,o."outletId")=${site}
- and o."placedAt">=${start} and o."placedAt"<${end} and not o."isSynthetic"
+ and coalesce(req.created,o."placedAt")>=${start} and coalesce(req.created,o."placedAt")<${end} and not o."isSynthetic"
  and coalesce(i."menuItemSnapshot"->>'serviceType','')=''
- and not exists(select from active_owner_orders r where r.order_id=o.id and r.snapshot ? 'draft' and r.state not in ('approved','personal')) order by o."placedAt",o.number,t.id,i.id`;
+ and not exists(select from active_owner_orders r where r.order_id=o.id and r.snapshot ? 'draft' and r.state not in ('approved','personal')) order by coalesce(req.created,o."placedAt"),o.number,t.id,i.id`;
   const visible = rows.filter(
     (r) =>
       (!station || r.station === station) &&
@@ -287,8 +289,17 @@ export async function dailyKitchen(
     station || k
       ? null
       : await breakfastFigures(db, p.id, site, day, through, period ? { start, end } : undefined);
+  // Undispatched requests are visible by request time, never as prepared food or sales.
+  const review =
+    station || k
+      ? []
+      : await db.$queryRaw<{ state: string; count: number; amount: number }[]>`
+    select state,count(*)::int as count,sum(amount)::int as amount from active_owner_orders
+    where property_id=${p.id} and outlet_id=${site} and order_id is null and snapshot ? 'draft'
+    and created>=${start} and created<${end} group by state order by state`;
   const names = nameI18n as Record<string, string>;
   return {
+    review,
     property: p.name,
     outlet: names.en ?? Object.values(names)[0] ?? 'Outlet',
     day,

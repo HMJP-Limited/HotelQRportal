@@ -112,7 +112,7 @@ async function setup(page: Page, role = 'group_admin') {
         : { json: state.outlets },
     ),
   );
-  await page.route('**/api/v1/staff/outlet/*/kds', (r) => {
+  await page.route(/\/api\/v1\/staff\/outlet\/[^/]+\/kds(\?routed=1)?$/, (r) => {
     state.reads.push(r.request().url());
     return r.fulfill(
       state.failure
@@ -1253,4 +1253,48 @@ test('kitchen period selector requests the staff shift window and hotel calendar
   await page.getByLabel('Report date').fill('2026-12-20');
   await page.getByLabel('Through').fill('2026-12-30');
   await expect.poll(() => periods.at(-1)?.get('through')).toBe('2026-12-30');
+});
+
+test('routed kitchen orders share the register and label search without acting on the parent bill', async ({
+  page,
+}) => {
+  const f = await setup(page, 'kitchen');
+  const t = f.state.tickets[1]!;
+  Object.assign(t, {
+    status: 'placed',
+    split: true,
+    clockState: 'Not paid',
+    route: {
+      destination: 'receiving',
+      property: 'hotel',
+      origin: 'Pool Bar',
+      section: 'food',
+      printState: 'pending',
+    },
+  });
+  Object.assign(f.state.tickets[2]!, { clockState: 'Paid' });
+  const actions: unknown[] = [];
+  await page.route('**/pos-operations/hotel/tickets/accepted', (r) => {
+    const body = r.request().postDataJSON();
+    actions.push(body);
+    t.status = 'accepted';
+    return r.fulfill({ json: {} });
+  });
+  await page.goto('/kds');
+  const search = page.getByRole('searchbox', { name: 'Search kitchen tickets', exact: true });
+  await search.fill('paid');
+  const rows = page.locator('.kds-list tbody tr');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('K-103');
+  for (const term of ['not paid', 'pool bar', 'split order']) {
+    await search.fill(term);
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText('K-102');
+  }
+  await rows
+    .first()
+    .getByRole('button', { name: /Accept ticket/ })
+    .click();
+  await expect.poll(() => actions).toEqual([{ action: 'accept', revision: 2 }]);
+  expect(f.writes).toEqual([]);
 });

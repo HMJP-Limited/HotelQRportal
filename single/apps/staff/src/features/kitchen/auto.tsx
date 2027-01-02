@@ -17,7 +17,7 @@ function Background({ site }: { site: string }) {
   useKitchenFeed(site, ['kds', site]);
   const q = useQuery({
     queryKey: ['kds', site],
-    queryFn: () => api<Ticket[]>('/api/v1/staff/outlet/' + site + '/kds'),
+    queryFn: () => api<Ticket[]>('/api/v1/staff/outlet/' + site + '/kds?routed=1'),
     refetchInterval: 4000,
     refetchIntervalInBackground: true,
   });
@@ -34,6 +34,7 @@ function Background({ site }: { site: string }) {
 }
 export function eligible(t: Ticket, start: number) {
   return (
+    !t.route &&
     !t.printJob &&
     ['accepted', 'preparing'].includes(t.status) &&
     Date.parse(t.acceptedAt ?? '') >= start &&

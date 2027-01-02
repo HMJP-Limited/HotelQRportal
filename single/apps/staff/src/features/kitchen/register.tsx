@@ -1,3 +1,5 @@
+import { Labels } from './labels.js';
+import { advanceTicket } from './types.js';
 import { PrintMenu } from './print-review';
 import type { PrintBatch } from './print-batch';
 import { BulkReview, eligible, steps, version, type Batch } from './bulk';
@@ -274,10 +276,16 @@ export function Register({
                     <button className="kds-link" onClick={open}>
                       #{t.number}
                     </button>
+                    {t.route && (
+                      <small>
+                        {t.route.origin} · {t.notes}
+                      </small>
+                    )}
                     {t.dailyNumber && <small>Record {t.dailyNumber}</small>}
                     <small data-warn={age !== null && age >= 30}>{duration(age)} elapsed</small>
                   </th>
                   <td>
+                    <Labels row={t} />
                     <OrderTimes order={t} />
                   </td>
                   <td className="kds-items">
@@ -316,26 +324,23 @@ export function Register({
                       >
                         <Printer />
                       </button>
-                      {advance && (
+                      {(advance || t.route) && (
                         <button
                           disabled={busy}
                           className="kitchen-button is-primary"
                           title={alert ? 'Review allergy before proceeding' : action}
                           aria-label={(alert ? 'Review allergy' : action) + ' ' + t.number}
                           onClick={() => {
-                            if (prep || alert || items.length !== t.items.length) {
+                            if (
+                              prep ||
+                              alert ||
+                              t.mixedStation ||
+                              items.length !== t.items.length
+                            ) {
                               open();
                               return;
                             }
-                            run(
-                              fresh
-                                ? { path: '/api/v1/staff/orders/' + t.id + '/accept' }
-                                : {
-                                    path: '/api/v1/staff/orders/' + t.id + '/status',
-                                    method: 'PATCH',
-                                    body: { status: 'preparing' },
-                                  },
-                            );
+                            run(advanceTicket(t, fresh ? 'accepted' : 'preparing'));
                           }}
                         >
                           {fresh || prep ? <Check /> : <ChefHat />}

@@ -1,3 +1,5 @@
+import { Labels } from './labels.js';
+import { advanceTicket } from './types.js';
 import { OrderTimes } from '../order-times';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useState } from 'react';
@@ -78,6 +80,8 @@ export function KitchenTicket({
           <small>since placed</small>
         </div>
       </header>
+      <Labels row={ticket} />
+      {ticket.route && <small>{ticket.route.origin}</small>}
       <OrderTimes order={ticket} />
       <div className="kitchen-ticket-meta">
         <span>
@@ -269,7 +273,7 @@ export function KitchenTicket({
               <button
                 className="kitchen-button is-primary"
                 disabled={busy}
-                onClick={() => run({ path: `/api/v1/staff/orders/${ticket.id}/accept` })}
+                onClick={() => run(advanceTicket(ticket, 'accepted'))}
               >
                 <Check aria-hidden="true" />
                 Accept ticket
@@ -278,13 +282,7 @@ export function KitchenTicket({
               <button
                 className="kitchen-button is-primary"
                 disabled={busy}
-                onClick={() =>
-                  run({
-                    path: `/api/v1/staff/orders/${ticket.id}/status`,
-                    method: 'PATCH',
-                    body: { status: 'preparing' },
-                  })
-                }
+                onClick={() => run(advanceTicket(ticket, 'preparing'))}
               >
                 <ChefHat aria-hidden="true" />
                 Start preparing
@@ -296,13 +294,12 @@ export function KitchenTicket({
                 onClick={() =>
                   prompt({
                     title: `Mark #${ticket.number} ready`,
-                    description:
-                      'This marks the entire order ready for delivery, including items at other stations. Confirm every station has finished before continuing.',
+                    description: ticket.route
+                      ? 'Confirm that all items on this kitchen ticket are ready for pickup.'
+                      : 'This marks the entire order ready for delivery, including items at other stations. Confirm every station has finished before continuing.',
                     confirm: 'Mark ticket ready',
                     ticketId: ticket.id,
-                    path: `/api/v1/staff/orders/${ticket.id}/status`,
-                    method: 'PATCH',
-                    body: { status: 'ready' },
+                    ...advanceTicket(ticket, 'ready'),
                   })
                 }
               >
@@ -453,6 +450,8 @@ export function KitchenPrintSheet({ ticket, outlet }: { ticket: Ticket; outlet: 
       )}
       <p>
         {outlet} · {ticket.status}
+        <Labels row={ticket} />
+        {ticket.route && <small>{ticket.route.origin}</small>}
         <OrderTimes order={ticket} />
       </p>
       {ticket.scheduledFor && <p>Scheduled: {new Date(ticket.scheduledFor).toLocaleString()}</p>}

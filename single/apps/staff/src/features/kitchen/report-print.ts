@@ -81,6 +81,7 @@ export function kitchenReport(d: Daily, operator: string, mode: string, site: st
       open: d.items.reduce((n, i) => n + i.units - i.ready - i.archived, 0),
       ready: d.items.reduce((n, i) => n + i.ready, 0),
       archived: d.items.reduce((n, i) => n + i.archived, 0),
+      review: d.review,
       outlets: outletSales(d),
       productionOnly: mode === formats[6],
       production: d.items.map((i) => ({ ...i, station: stationName(i.station) })),

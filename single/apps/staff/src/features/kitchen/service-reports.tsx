@@ -26,6 +26,7 @@ type Sale = Amounts & {
   lines: (Amounts & { name: string; qty: number; removed: boolean })[];
 };
 export type ServiceData = {
+  review?: { state: string; count: number; amount: number }[];
   transactions?: Sale[];
   breakfast?: {
     available?: { dish: string; qty: number }[];
@@ -235,6 +236,21 @@ export function ServiceFigures({ d, mode }: { d: Daily; mode: string }) {
   return (
     <>
       {(mode === formats[0] || mode === formats[1]) && <OutletSales d={d} />}
+      {(mode === formats[0] || mode === formats[1]) && !!d.review?.length && (
+        <div className="kd-panel">
+          <h2>Executive requests · excluded from sales</h2>
+          {d.review.map((r) => (
+            <p key={r.state}>
+              {r.state === 'requested'
+                ? 'Not yet approved'
+                : r.state === 'rejected'
+                  ? 'Declined'
+                  : r.state}{' '}
+              · {r.count} · {cash(r.amount)}
+            </p>
+          ))}
+        </div>
+      )}
       <div className="kd-panel">
         <h2>{mode}</h2>
         <p>{caption}</p>

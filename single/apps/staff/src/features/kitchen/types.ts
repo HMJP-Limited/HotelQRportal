@@ -28,6 +28,18 @@ export interface TicketItem {
   };
 }
 export interface Ticket extends OrderTiming {
+  route?: {
+    property: string;
+    destination: string;
+    origin: string;
+    section: string;
+    printState: string;
+  };
+  split?: boolean;
+  breakfast?: boolean;
+  modified?: boolean;
+  discountMinor?: number;
+  promotionMinor?: number;
   mixedStation?: boolean;
   allergensEnabled?: boolean;
   id: string;
@@ -99,4 +111,20 @@ export function duration(minutes: number | null) {
     return `${Math.floor(minutes / 1440)}d ${Math.floor((minutes % 1440) / 60)}h`;
   if (minutes >= 60) return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
   return `${minutes} min`;
+}
+
+export function advanceTicket(t: Ticket, to: 'accepted' | 'preparing' | 'ready'): KitchenCommand {
+  if (t.route)
+    return {
+      path: '/api/v1/staff/pos-operations/' + t.route.property + '/tickets/' + t.id,
+      method: 'POST',
+      body: {
+        action: { accepted: 'accept', preparing: 'prepare', ready: 'ready' }[to],
+        revision: t.revision,
+      },
+    };
+  const base = '/api/v1/staff/orders/' + t.id;
+  return to === 'accepted'
+    ? { path: base + '/accept' }
+    : { path: base + '/status', method: 'PATCH', body: { status: to } };
 }
