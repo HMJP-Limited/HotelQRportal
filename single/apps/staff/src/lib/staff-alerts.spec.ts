@@ -106,12 +106,10 @@ describe('staff navigation permissions', () => {
       '/stock-requests',
     ]);
     expect(staffNavigation(identity('front_desk')).map((i) => i.to)).toEqual([
-      '/',
-      '/assisted-orders',
-      '/assisted-orders/table-checks',
       '/greetings',
       '/security',
       '/reception',
+      '/reception-folios',
       '/service-dispatch',
       '/my-shifts',
       '/shift-handover',

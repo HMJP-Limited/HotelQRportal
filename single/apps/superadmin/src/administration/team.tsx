@@ -182,6 +182,7 @@ export function TeamPage({
   const [role, setRole] = useState('');
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState('');
+  const [inviteRole, setInviteRole] = useState('front_desk');
   const [unassigned, setUnassigned] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
   const [inviteDraft, setInviteDraft] = useState<{
@@ -231,6 +232,7 @@ export function TeamPage({
     );
     setPropertyId(requestedProperty);
     setInviteDraft({ name, email, role });
+    setInviteRole(role);
     setUnassigned(false);
     setShowInvite(true);
   }, [properties.data, initialPropertyId, canGrantGroup]);
@@ -490,7 +492,10 @@ export function TeamPage({
       userId: user.id,
       original,
       role: original?.role ?? user.intendedRole ?? 'front_desk',
-      outletId: original?.outletId ?? (user.intendedRole ? 'choose' : ''),
+      outletId:
+        (original?.role ?? user.intendedRole) === 'front_desk'
+          ? ''
+          : (original?.outletId ?? (user.intendedRole ? 'choose' : '')),
     });
   };
   const saveRole = (event: FormEvent<HTMLFormElement>) => {
@@ -615,6 +620,7 @@ export function TeamPage({
             setError('');
             mutation.reset();
             setInviteDraft(null);
+            setInviteRole('front_desk');
             setUnassigned(false);
             setShowInvite(true);
           }}
@@ -765,7 +771,11 @@ export function TeamPage({
                 </label>
                 <label>
                   {unassigned ? 'Intended role' : 'Initial role'}
-                  <select name="role" defaultValue={inviteDraft?.role ?? 'front_desk'}>
+                  <select
+                    name="role"
+                    value={inviteRole}
+                    onChange={(e) => setInviteRole(e.currentTarget.value)}
+                  >
                     {roles
                       .filter(
                         (item) =>
@@ -779,9 +789,9 @@ export function TeamPage({
                   </select>
                 </label>
                 <label>
-                  Outlet scope
+                  {inviteRole === 'front_desk' ? 'Reception access' : 'Outlet scope'}
                   <select
-                    key={propertyId}
+                    key={propertyId + ':' + (inviteRole === 'front_desk')}
                     name="outletId"
                     aria-label="Outlet scope"
                     defaultValue={unassigned ? 'unassigned' : ''}
@@ -789,11 +799,12 @@ export function TeamPage({
                   >
                     <option value="unassigned">Unassigned · no outlet access</option>
                     <option value="">Entire property</option>
-                    {(selectedProperty?.outlets ?? []).map((outlet) => (
-                      <option key={outlet.id} value={outlet.id}>
-                        {localName(outlet.nameI18n)}
-                      </option>
-                    ))}
+                    {inviteRole !== 'front_desk' &&
+                      (selectedProperty?.outlets ?? []).map((outlet) => (
+                        <option key={outlet.id} value={outlet.id}>
+                          {localName(outlet.nameI18n)}
+                        </option>
+                      ))}
                   </select>
                 </label>
               </div>
@@ -1232,10 +1243,18 @@ export function TeamPage({
                           <strong>{roleLabel(assignment.role)}</strong>
                           <small>{assignment.property.name}</small>
                         </div>
-                        <ScopeDetails
-                          property={properties.data?.find((p) => p.id === assignment.propertyId)}
-                          outletId={assignment.outletId}
-                        />
+                        {assignment.role === 'front_desk' ? (
+                          <small>
+                            {assignment.outletId
+                              ? 'Outlet-only assignment · Reception unavailable'
+                              : 'Property-wide Reception · No outlet orders'}
+                          </small>
+                        ) : (
+                          <ScopeDetails
+                            property={properties.data?.find((p) => p.id === assignment.propertyId)}
+                            outletId={assignment.outletId}
+                          />
+                        )}
                       </div>
                       <div className="team-role-actions">
                         <button
@@ -1590,7 +1609,8 @@ export function TeamPage({
                               setRoleDraft({
                                 ...roleDraft,
                                 outletId:
-                                  selected.intendedRole && roleDraft.role !== 'group_admin'
+                                  selected.intendedRole &&
+                                  !['group_admin', 'front_desk'].includes(roleDraft.role)
                                     ? 'choose'
                                     : '',
                               });
@@ -1614,7 +1634,9 @@ export function TeamPage({
                               setRoleDraft({
                                 ...roleDraft,
                                 role,
-                                outletId: role === 'group_admin' ? '' : roleDraft.outletId,
+                                outletId: ['group_admin', 'front_desk'].includes(role)
+                                  ? ''
+                                  : roleDraft.outletId,
                               });
                             }}
                           >
@@ -1637,7 +1659,7 @@ export function TeamPage({
                             name="outletId"
                             aria-label="Outlet scope"
                             value={roleDraft.outletId}
-                            disabled={roleDraft.role === 'group_admin'}
+                            disabled={['group_admin', 'front_desk'].includes(roleDraft.role)}
                             onChange={(event) =>
                               setRoleDraft({ ...roleDraft, outletId: event.currentTarget.value })
                             }
@@ -1669,17 +1691,24 @@ export function TeamPage({
                             remove other operational roles first.
                           </p>
                         )}
-                        {roleDraft.outletId !== 'choose' && (
-                          <section aria-live="polite" className="team-scope-preview">
-                            <strong>New access · {roleLabel(roleDraft.role)}</strong>
-                            <ScopeDetails
-                              property={roleProperty}
-                              outletId={roleDraft.outletId || null}
-                            />
-                            {!roleDraft.outletId && (
-                              <small>Includes future outlets at this property.</small>
-                            )}
-                          </section>
+                        {roleDraft.role === 'front_desk' ? (
+                          <p>
+                            Property-wide Reception. Outlet orders and cashier tools are unavailable
+                            to this account.
+                          </p>
+                        ) : (
+                          roleDraft.outletId !== 'choose' && (
+                            <section aria-live="polite" className="team-scope-preview">
+                              <strong>New access · {roleLabel(roleDraft.role)}</strong>
+                              <ScopeDetails
+                                property={roleProperty}
+                                outletId={roleDraft.outletId || null}
+                              />
+                              {!roleDraft.outletId && (
+                                <small>Includes future outlets at this property.</small>
+                              )}
+                            </section>
+                          )
                         )}
                         <small>
                           Other assignments will stay in place. Saving a change signs this staff

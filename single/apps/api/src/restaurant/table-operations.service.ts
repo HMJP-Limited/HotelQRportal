@@ -137,7 +137,6 @@ export class TableOperationsService {
     await this.assertScope(actor, order.propertyId, order.outletId, [
       'cashier',
       'waiter',
-      'front_desk',
       'manager',
       'property_admin',
       'group_admin',

@@ -18,6 +18,7 @@ import { ClipboardCheck, BadgePercent, Tag } from 'lucide-react';
 import { useControlHotels } from '../lib/hotel-controls.js';
 import { Pin } from 'lucide-react';
 import { PageAccessMenu } from './page-access.js';
+import { frontDeskAccount } from '@hotelqr/contracts';
 import { accessPages, ownerAt, canSee } from '../lib/portal-policy.js';
 import {
   Receipt,
@@ -113,7 +114,8 @@ export function StaffShell(props: ShellProps) {
       window.removeEventListener('offline', changed);
     };
   }, []);
-  const cashier = props.user.roles.find((r) => r.role === 'cashier');
+  const cashier =
+    !frontDeskAccount(props.user) && props.user.roles.find((r) => r.role === 'cashier');
   const hotel = useRouterState({
     select: (s) => (s.location.search as { propertyId?: string }).propertyId,
   });
@@ -172,7 +174,7 @@ export function StaffShell(props: ShellProps) {
       </ShiftDuty>
     );
   }
-  if (isReportingDirector(props.user))
+  if (!frontDeskAccount(props.user) && isReportingDirector(props.user))
     return (
       <>
         <DirectorWorkspace {...props} onSignOut={signOut} />
@@ -318,9 +320,11 @@ function StaffWorkspace({
     notificationsTrigger = useRef<HTMLButtonElement>(null);
   const profileId = useId(),
     notificationsId = useId();
+  const desk = frontDeskAccount(user);
   const outlets = useQuery({
-    queryKey: ['staff-outlets'],
-    queryFn: () => api<AlertOutlet[]>('/api/v1/staff/outlets'),
+    queryKey: desk ? ['desk-outlets', user.id] : ['staff-outlets'],
+    queryFn: () =>
+      desk ? Promise.resolve([] as AlertOutlet[]) : api<AlertOutlet[]>('/api/v1/staff/outlets'),
     retry: 1,
   });
   const properties = useQuery({
@@ -426,7 +430,7 @@ function StaffWorkspace({
     ].includes(pathname) && user.roles.some((r) => r.propertyId === requestedHotel)
       ? requestedHotel
       : propertyId;
-  const balanceRights = useBalanceRights(propertyId, online && !assistance);
+  const balanceRights = useBalanceRights(propertyId, online && !assistance && !desk);
   if (online && !assistance && !pos?.practice && propertyId) {
     for (const [id, label, icon, view] of balancePages)
       if (
@@ -562,7 +566,7 @@ function StaffWorkspace({
     supportEnabled,
     !!support.data?.chat,
   );
-  const executiveMenu = useExecutiveMenu(propertyId, user.id, online);
+  const executiveMenu = useExecutiveMenu(propertyId, user.id, online && !desk);
   const supportItems: StaffNavItem[] = [];
   if (sharedNavigation && !assistance && support.data && propertyId) {
     if (support.data.chat)
@@ -596,7 +600,7 @@ function StaffWorkspace({
   const promotionAccess = usePromotionWorkspace(
     propertyId,
     user.id,
-    online && sharedNavigation && !assistance,
+    online && sharedNavigation && !assistance && !desk,
   );
   if (
     sharedNavigation &&
@@ -630,7 +634,7 @@ function StaffWorkspace({
       api<{ view: boolean; analytics?: boolean; receipts?: boolean }>(
         '/api/v1/staff/breakfast/' + breakfastHotel + '/access',
       ),
-    enabled: !pos?.practice && !!breakfastHotel,
+    enabled: !desk && !pos?.practice && !!breakfastHotel,
     retry: false,
     refetchInterval: 60000,
     gcTime: 0,
@@ -700,6 +704,10 @@ function StaffWorkspace({
   const pinKey = 'hotelqr.staff.pins.' + user.id + '.' + breakfastHotel;
   const [pinState, setPinState] = useState<{ key: string; paths: string[] }>();
   const pins = pinState?.key === pinKey ? pinState.paths : readPins(pinKey);
+  if (desk) {
+    const allowed = items.filter((i) => canSee(user, i.to));
+    items.splice(0, items.length, ...allowed);
+  }
   const pinned = items.filter((i) => pins.includes(i.to));
   function togglePin(path: string) {
     const paths = pins.includes(path)
@@ -959,9 +967,9 @@ function StaffWorkspace({
         {!pos && (
           <a
             className="staff-sidebar__security"
-            href="/downloads/HotelQR-Staff-Pilot42-3.4.1.apk"
+            href="/downloads/HotelQR-Staff-Pilot43-3.4.2.apk"
             download
-            title="HotelQR Staff · Pilot 42 · 3.4.1"
+            title="HotelQR Staff · Pilot 43 · 3.4.2"
           >
             <Download aria-hidden="true" />
             <span>Download Android app</span>
@@ -1032,7 +1040,7 @@ function StaffWorkspace({
       {pos && <span>Refresh workspace</span>}
     </button>
   );
-  const portal = !assistance && !pos?.practice && sharedPortal(user.roles, propertyId);
+  const portal = !desk && !assistance && !pos?.practice && sharedPortal(user.roles, propertyId);
   if (portal && propertyId) {
     const sections = new Map<string, string>();
     const idFor = (path: string) =>
@@ -1298,7 +1306,7 @@ function StaffWorkspace({
                 {!!supportAttention.total && <b aria-hidden>{supportAttention.total}</b>}
               </Link>
             )}
-            {!!propertyId && online && !pos?.practice && (
+            {!desk && !!propertyId && online && !pos?.practice && (
               <OwnerOrders
                 key={'owner:' + user.id + ':' + propertyId}
                 request={api}
@@ -1307,7 +1315,7 @@ function StaffWorkspace({
                 save={pos ? (lines) => saveOwnerStatement(lines, user.id) : undefined}
               />
             )}
-            {!!propertyId && online && !pos?.practice && (
+            {!desk && !!propertyId && online && !pos?.practice && (
               <Preparation
                 playOnce={alerts.playOnce}
                 key={'prep:' + user.id + ':' + propertyId}
@@ -1469,10 +1477,10 @@ function StaffWorkspace({
                   </div>
                   <div className="staff-profile-links">
                     {!pos && (
-                      <a href="/downloads/HotelQR-Staff-Pilot42-3.4.1.apk" download>
+                      <a href="/downloads/HotelQR-Staff-Pilot43-3.4.2.apk" download>
                         <Download aria-hidden="true" />
                         <span>
-                          Download Android app<small>HotelQR Staff · Pilot 42 · 3.4.1</small>
+                          Download Android app<small>HotelQR Staff · Pilot 43 · 3.4.2</small>
                         </span>
                         <ChevronRight aria-hidden="true" />
                       </a>

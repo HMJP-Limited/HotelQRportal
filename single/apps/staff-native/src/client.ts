@@ -1,3 +1,4 @@
+import { frontDeskHome } from './policy';
 import { forget, remembered } from './remember32';
 import { serviceCopies, serviceReceipt } from './pilot28';
 import { canRetryRequest } from './pilot27';
@@ -379,6 +380,9 @@ export class Client {
     this.menus.clear();
     this.onChange();
   }
+  get receptionHotel() {
+    return frontDeskHome(this.user, !!this.profile?.lockStation);
+  }
   async access() {
     if (this.profile === undefined) {
       const config = await this.api('/staff/mobile/profile');
@@ -386,6 +390,11 @@ export class Client {
       this.profile = config.profile;
     }
     await this.refreshGrants();
+    if (this.receptionHotel) {
+      this.outlets = [];
+      this.onChange();
+      return;
+    }
     const list: Outlet[] = await this.api('/staff/outlets');
     this.outlets = list.filter(
       (o) =>
@@ -2071,7 +2080,14 @@ export class Client {
       );
     const uri = await readFile(await this.api(path, undefined, undefined, true));
     if (ext === 'pdf' && !uri.split(',')[1]?.startsWith('JVBER')) throw Error('Expected PDF');
-    return this.output(uri, share, ext, 'receipt', !source && this.outlets.length > 0, source);
+    return this.output(
+      uri,
+      share,
+      ext,
+      'receipt',
+      !source && (!!this.receptionHotel || this.outlets.length > 0),
+      source,
+    );
   }
   async output(
     uri: string,

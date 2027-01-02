@@ -41,7 +41,8 @@ it('moves a batch atomically and preserves entry and payment evidence across sta
       manager = await make('manager', a),
       dest = await make('waiter'),
       src = await make('waiter'),
-      local = await make('front_desk', a),
+      local = await make('waiter', a),
+      desk = await make('front_desk'),
       inactive = await make('waiter', undefined, 'disabled');
     const place = async (outletId: string, actorType = 'staff', status = 'placed') => {
       const o = await db.order.create({
@@ -84,6 +85,7 @@ it('moves a batch atomically and preserves entry and payment evidence across sta
     await db.staffJobTitle.create({ data: { propertyId: p, name: 'Bar SUPERVISOR' } });
     await db.user.update({ where: { id: leadCashier.id }, data: { jobTitle: 'Bar SUPERVISOR' } });
     const options = await orderAttribution(db, owner, p, { orders: [first] });
+    expect(options.staff?.some((u) => u.id === desk.id)).toBe(false);
     expect(options.staff?.map((u) => u.id).sort()).toEqual([dest.id, local.id].sort());
     for (const u of [mixed, leadCashier, manager, owner])
       await expect(move(owner, [first], u.id)).rejects.toThrow(/active order taker/);

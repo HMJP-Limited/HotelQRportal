@@ -1,3 +1,4 @@
+import { frontDeskAccount } from '../../../packages/contracts/src/staff-permissions';
 import * as Store from 'expo-secure-store';
 import type { Client } from './client';
 import type { User, Outlet } from './policy';
@@ -27,6 +28,8 @@ export function validGrants() {
       (g) =>
         g?.id &&
         g.user?.id &&
+        Array.isArray(g.user.roles) &&
+        !frontDeskAccount(g.user) &&
         g.profile?.cash &&
         g.o?.id === g.profile.outletId &&
         canUnlock(g.at, g.last, g.failures, Date.now()),

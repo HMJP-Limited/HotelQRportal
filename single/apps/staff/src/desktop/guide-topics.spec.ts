@@ -34,14 +34,8 @@ describe('POS guide', () => {
     }
     expect(titles('group_admin')).toContain('Collect cash');
     const combined = titles('front_desk', 'cashier');
-    expect(combined).toEqual(
-      expect.arrayContaining([
-        'Collect cash',
-        'Bank transfer',
-        'POS terminal payment',
-        'My orders',
-      ]),
-    );
+    expect(combined).not.toContain('Collect cash');
+    expect(combined).not.toContain('My orders');
     expect(new Set(combined).size).toBe(combined.length);
   });
   it('matches instructions to operational workspaces', () => {
@@ -49,6 +43,6 @@ describe('POS guide', () => {
     expect(titles('runner')).toContain('Deliver an order');
     expect(titles('accountant')).toContain('Open a business day');
     expect(titles('kitchen')).not.toContain('Place an order');
-    expect(titles('front_desk')).toContain('Incoming orders');
+    expect(titles('front_desk')).not.toContain('Incoming orders');
   });
 });

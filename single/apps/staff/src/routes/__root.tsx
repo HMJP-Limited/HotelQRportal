@@ -1,5 +1,6 @@
 import { KitchenBackground } from '../features/kitchen/auto.js';
-import { isReportingDirector } from '@hotelqr/contracts';
+import { canSee } from '../lib/portal-policy.js';
+import { isReportingDirector, frontDeskAccount, receptionProperty } from '@hotelqr/contracts';
 import { redirect } from '@tanstack/react-router';
 import { api } from '../lib/api.js';
 import { assistance } from '../lib/assistance.js';
@@ -18,10 +19,23 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     if (
       !user ||
       !isAuthenticated() ||
-      assistance ||
       ['/activate', '/login', '/setup', '/sso/callback'].includes(location.pathname)
     )
       return;
+    if (frontDeskAccount(user)) {
+      const path = location.pathname.replace(/\/$/, '') || '/';
+      const home =
+        receptionProperty(user) && !window.hotelPOS?.practice ? '/reception' : '/security';
+      if (
+        path === '/assisted-orders' &&
+        new URLSearchParams(location.searchStr).get('tool') === 'folios' &&
+        home === '/reception'
+      )
+        throw redirect({ to: '/reception-folios', replace: true });
+      if (!canSee(user, path) || (home === '/security' && path !== '/security'))
+        throw redirect({ to: home, replace: true });
+    }
+    if (assistance) return;
     if (['/stocktaking', '/business-approvals'].includes(location.pathname)) return;
     if (isReportingDirector(user)) {
       if (
@@ -215,7 +229,7 @@ function RootLayout() {
             Stocktaking & approvals ↗
           </a>
         )}
-      {pathname !== '/kds' && <KitchenBackground operator={user.id} />}
+      {!frontDeskAccount(user) && pathname !== '/kds' && <KitchenBackground operator={user.id} />}
       <Outlet />
     </StaffShell>
   );

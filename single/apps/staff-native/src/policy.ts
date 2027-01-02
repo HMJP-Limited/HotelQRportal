@@ -4,6 +4,8 @@ import {
   hasStaffAccessRole,
   isStaffHotelOwner,
   takesOrders,
+  frontDeskAccount,
+  receptionProperty,
   type StaffRoleAssignment,
 } from '../../../packages/contracts/src/staff-permissions';
 export { orderTotals } from '../../../packages/contracts/src/pricing';
@@ -29,6 +31,13 @@ export type Outlet = {
   nameI18n: { en: string };
   isAcceptingOrders: boolean;
 };
+export function frontDeskHome(user: User, locked = false) {
+  if (!frontDeskAccount(user)) return undefined;
+  const property = receptionProperty(user);
+  if (locked || !property)
+    throw Error('Reception needs a property-wide Front Desk account on an unlocked staff device.');
+  return property;
+}
 export function scope(user: User, outlet: Outlet) {
   const roles = user.roles.filter(
     (r) =>
@@ -61,6 +70,7 @@ export function scope(user: User, outlet: Outlet) {
     );
   const pages = STAFF_PORTAL_PAGES.filter(
     (p) =>
+      (!frontDeskAccount(user) || p.to === '/security' || p.to === '/greetings') &&
       (!['/assisted-orders', '/my-balances'].includes(p.to) || canOrder) &&
       (basic(p.to) ||
         (p.to === '/restaurant' && has('manager')) ||
@@ -161,7 +171,7 @@ export function navigation(access: ReturnType<typeof scope>, saved?: string | nu
     cashier: '/assisted-orders/cashier',
     accountant: '/finance',
     waiter: '/assisted-orders',
-    front_desk: '/assisted-orders',
+    front_desk: '/reception',
     kitchen: '/kds',
     bar: '/kds',
     runner: '/runner',
@@ -176,7 +186,9 @@ export function navigation(access: ReturnType<typeof scope>, saved?: string | nu
     if (selected.size < 4 && stations.some((p) => p.to === key)) selected.add(key);
   return {
     stations,
-    initial: stations.find((p) => p.to === saved)?.to ?? first,
+    initial: receptionProperty(access)
+      ? '/reception'
+      : (stations.find((p) => p.to === saved)?.to ?? first),
     tabs: stations.filter((p) => selected.has(p.to)),
   };
 }

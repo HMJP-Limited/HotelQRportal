@@ -66,7 +66,7 @@ export function allowed(
           ? cashierAccess(r)
           : ['manager', 'property_admin', 'group_admin'].includes(r.role) ||
             (action !== 'manage' &&
-              (['waiter', 'front_desk', 'cashier'].includes(r.role) ||
+              (['waiter', 'cashier'].includes(r.role) ||
                 (action === 'read' && r.role === 'accountant')))),
     ) ||
     (action === 'read' &&
@@ -671,7 +671,7 @@ export async function ledger(
         .map((r) => r.role);
     const canServe = (site: string) =>
       activeRoles(site).some((r) =>
-        ['manager', 'group_admin', 'property_admin', 'cashier', 'front_desk'].includes(r),
+        ['manager', 'group_admin', 'property_admin', 'cashier'].includes(r),
       );
     const operator =
       source && canServe(s.source)

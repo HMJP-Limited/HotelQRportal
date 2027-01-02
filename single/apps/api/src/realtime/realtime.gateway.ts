@@ -169,7 +169,9 @@ export class RealtimeGateway
             rooms: [] as string[],
           };
           const authorizedRooms = new Set<string>();
-          const operationalRoles = actor.roles.some((a) => a.role === 'director')
+          const operationalRoles = actor.roles.some(
+            (a) => a.role === 'director' || a.role === 'front_desk',
+          )
             ? []
             : actor.roles;
           for (const assignment of operationalRoles) {

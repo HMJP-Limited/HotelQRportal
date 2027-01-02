@@ -3,7 +3,7 @@ import { takesOrders } from '@hotelqr/contracts';
 import { cashierAccess } from '@hotelqr/contracts';
 import { splitPages } from './split-pages.js';
 import { teamPage, teamPages } from './team-pages.js';
-import { deskRole } from '@hotelqr/contracts';
+import { deskRole, frontDeskAccount } from '@hotelqr/contracts';
 import { storePages, storePage } from './store-pages.js';
 import {
   STAFF_ACCESS_GROUPS,
@@ -55,6 +55,7 @@ export const secondary: Record<string, string> = {
   '/tax-compliance': 'Tax workspace',
   '/transactions': 'Transaction Centre',
   '/reception': 'Reception',
+  '/reception-folios': 'Reception folios',
   '/management/hotel-controls': 'Hotel controls',
   '/business-approvals': 'Business approvals',
   '/guides': 'Guide library',
@@ -115,6 +116,37 @@ export function canSee(
   property?: string,
   outlet?: string,
 ) {
+  if (frontDeskAccount(user, property)) {
+    if (property && !user.roles.some((r) => r.propertyId === property)) return false;
+    if (path === '/security') return true;
+    if (
+      !user.roles.some(
+        (r) => r.role === 'front_desk' && !r.outletId && (!property || property === r.propertyId),
+      )
+    )
+      return false;
+    if (
+      ![
+        '/reception',
+        '/reception-folios',
+        '/management/hotel-controls',
+        '/security',
+        '/my-access',
+        '/my-shifts',
+        '/shift-handover',
+        '/guides',
+        '/notifications',
+        '/people',
+        '/support',
+        '/service-dispatch',
+        '/greetings',
+        '/stock-requests',
+        '/business-approvals',
+      ].includes(path)
+    )
+      return false;
+    if (path === '/reception-folios') return true;
+  } else if (path === '/reception-folios') return false;
   if (path === '/stocktaking')
     return user.roles.some(
       (r) =>
@@ -318,7 +350,7 @@ export function canSee(
       return (
         lead ||
         cashier ||
-        roles.some((r) => ['waiter', 'front_desk'].includes(r.role)) ||
+        roles.some((r) => r.role === 'waiter') ||
         !!user.grants?.some(
           (g) =>
             (!property || property === g.propertyId) &&

@@ -1,3 +1,4 @@
+import { frontDeskAccount } from '@hotelqr/contracts';
 import { HotelLogo } from '@hotelqr/auth-ui/brand';
 import { OfflineTill } from './offline-till.js';
 import { useEffect, useRef, useState } from 'react';
@@ -114,9 +115,7 @@ export function TerminalDock({
       tool: 'folios',
       label: 'Reception folios',
       allowed: user.roles.some(
-        (r) =>
-          !r.outletId &&
-          ['front_desk', 'manager', 'property_admin', 'group_admin'].includes(r.role),
+        (r) => !r.outletId && ['manager', 'property_admin', 'group_admin'].includes(r.role),
       ),
     },
   ] as const;
@@ -128,7 +127,10 @@ export function TerminalDock({
   );
   return (
     <>
-      <nav className="pos-shortcuts" aria-label="Till shortcuts">
+      <nav
+        className="pos-shortcuts"
+        aria-label={frontDeskAccount(user) ? 'Reception shortcuts' : 'Till shortcuts'}
+      >
         {primary.map((item) => {
           if (item.to === '/kds' && (path === '/kds' || home?.to === '/kds'))
             return [
@@ -208,9 +210,10 @@ export function TerminalDock({
           />
         </label>
         <div>
-          {'offline till payments shifts reconciliation'.includes(search.trim().toLowerCase()) && (
-            <OfflineTill user={user} />
-          )}
+          {!frontDeskAccount(user) &&
+            'offline till payments shifts reconciliation'.includes(search.trim().toLowerCase()) && (
+              <OfflineTill user={user} />
+            )}
           {matchesGuide && (
             <button
               className="pos-open-history"

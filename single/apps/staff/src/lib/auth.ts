@@ -1,4 +1,4 @@
-import { staffAssignment } from '@hotelqr/contracts';
+import { staffAssignment, frontDeskAccount } from '@hotelqr/contracts';
 import { assistance, endAssistance } from './assistance.js';
 import { clearReportLink } from '@hotelqr/report-ui/report-link';
 type Additional = {
@@ -69,7 +69,11 @@ export function currentUser(): StaffIdentity | null {
     const user = JSON.parse(value) as StaffIdentity;
     return {
       ...user,
-      roles: user.roles.map(staffAssignment),
+      // Stale till assignments must not subscribe Reception to order feeds.
+      roles: (frontDeskAccount(user)
+        ? user.roles.filter((r) => r.role === 'front_desk')
+        : user.roles
+      ).map(staffAssignment),
       grants: extra?.id === user.id ? extra.grants : undefined,
       grantProperties: extra?.id === user.id ? extra.properties : undefined,
     };

@@ -126,3 +126,15 @@ it('keeps preferred station and dock within the selected outlet', () => {
   expect(navigation(scope(user, outlet), '/runner').initial).toBe('/runner');
   expect(navigation(scope(user, { ...outlet, id: 'third' })).tabs).toHaveLength(0);
 });
+
+it('uses the hotel for Front Desk without a sales outlet or saved till', async () => {
+  const { frontDeskHome, navigation } = await import('./policy');
+  const desk = { ...user, roles: [role('front_desk', null), role('cashier')] };
+  expect(frontDeskHome(desk)).toBe('hotel');
+  expect(() => frontDeskHome(desk, true)).toThrow();
+  expect(() => frontDeskHome({ ...user, roles: [role('front_desk')] })).toThrow();
+  const duties = scope(desk, outlet);
+  expect(navigation(duties, '/assisted-orders/cashier').initial).toBe('/reception');
+  expect(duties.pages.some((p) => p.to.startsWith('/assisted-orders'))).toBe(false);
+  expect(frontDeskHome(user)).toBeUndefined();
+});

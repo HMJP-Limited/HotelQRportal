@@ -101,9 +101,9 @@ export const STAFF_ACCESS_GROUPS = [
     role: 'front_desk',
     name: 'Front desk',
     label: 'Front desk',
-    category: 'Finance Collection',
-    description: 'Take guest orders, print bills and receipts, and manage table checks.',
-    scope: 'Assigned properties / outlets; no dedicated finance or manager page in the staff menu.',
+    category: 'Others',
+    description: 'Manage reservations, arrivals, stays and guest folios in Reception.',
+    scope: 'Property-wide reception duties. Outlet order entry and cashier tools are excluded.',
   },
   {
     role: 'ceo',
@@ -156,7 +156,19 @@ export const hasStaffAccessRole = (user: StaffAccessIdentity, ...roles: string[]
 export const CASHIER_ROLES = ['cashier'] as const;
 export const requiresCashier = (roles: readonly string[]) =>
   roles.length === 1 && roles[0] === 'cashier';
-export const ORDER_TAKER_ROLES = ['waiter', 'cashier', 'front_desk'] as const;
+// Reception is a separate property workspace, even with stale order grants.
+export function frontDeskAccount(
+  user: { roles: readonly { role: string; propertyId?: string }[] },
+  propertyId?: string,
+) {
+  return user.roles.some(
+    (r) => r.role === 'front_desk' && (!propertyId || r.propertyId === propertyId),
+  );
+}
+export function receptionProperty(user: { roles: readonly StaffRoleAssignment[] }) {
+  return user.roles.find((r) => r.role === 'front_desk' && !r.outletId)?.propertyId;
+}
+export const ORDER_TAKER_ROLES = ['waiter', 'cashier'] as const;
 export const OVERSIGHT_ROLES = [
   'ceo',
   'hotel_manager',
@@ -197,6 +209,7 @@ export function takesOrders(
   return user.roles.some(
     (r) =>
       (!propertyId || r.propertyId === propertyId) &&
+      !frontDeskAccount(user, r.propertyId) &&
       !managementOnly(user, r.propertyId) &&
       ((r.role === 'group_admin' && !r.outletId) ||
         ((!r.outletId || !outlet || r.outletId === outlet) &&
@@ -405,16 +418,18 @@ export const STAFF_PORTAL_PAGES = [
 ] as const;
 export type StaffPortalPage = (typeof STAFF_PORTAL_PAGES)[number];
 export const canOpenStaffPage = (user: StaffAccessIdentity, page: StaffPortalPage) =>
-  page.to === '/greetings'
-    ? user.roles.some((r) => greetingRights(user, r.propertyId).length > 0)
-    : isReportingDirector(user)
-      ? page.to === '/security'
-      : page.to === '/assisted-orders'
-        ? takesOrders(user)
-        : user.roles.some((r) => r.role === 'hotel_manager' && !r.outletId) &&
-            hotelManagerTasks.some((k) => STAFF_TASKS[k][0] === page.to)
-          ? true
-          : !page.roles.length || hasStaffAccessRole(user, ...page.roles);
+  frontDeskAccount(user) && !['/security', '/greetings'].includes(page.to)
+    ? false
+    : page.to === '/greetings'
+      ? user.roles.some((r) => greetingRights(user, r.propertyId).length > 0)
+      : isReportingDirector(user)
+        ? page.to === '/security'
+        : page.to === '/assisted-orders'
+          ? takesOrders(user)
+          : user.roles.some((r) => r.role === 'hotel_manager' && !r.outletId) &&
+              hotelManagerTasks.some((k) => STAFF_TASKS[k][0] === page.to)
+            ? true
+            : !page.roles.length || hasStaffAccessRole(user, ...page.roles);
 export function staffGroupIdentity(role: StaffAccessRole): StaffAccessIdentity {
   return { roles: [{ role, propertyId: 'reference-property', outletId: null }] };
 }
@@ -559,8 +574,8 @@ export const STAFF_ACTION_ACCESS = [
     id: 'openDay',
     controller: 'finance',
     label: 'Open a cash business day',
-    roles: ['front_desk', 'accountant', 'manager', 'property_admin', 'group_admin'],
-    note: 'Front desk has this API permission; its staff menu does not expose the Finance page.',
+    roles: ['accountant', 'manager', 'property_admin', 'group_admin'],
+    note: 'Requires finance duties at this property.',
   },
   {
     id: 'closeDay',

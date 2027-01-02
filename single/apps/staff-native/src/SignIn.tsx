@@ -182,7 +182,8 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
       const c = new Client(data);
       await c.clock();
       await c.access();
-      if (!c.outlets.length) throw new Failure(403, 'No assigned service outlets');
+      if (!c.receptionHotel && !c.outlets.length)
+        throw new Failure(403, 'No assigned service outlets');
       start(c);
     } catch (e) {
       if (e instanceof Failure && [401, 403].includes(e.status)) {
@@ -339,7 +340,8 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
         session = new Client(result);
         await session.clock();
         await session.access();
-        if (!session.outlets.length) throw Error('No assigned service outlets.');
+        if (!session.receptionHotel && !session.outlets.length)
+          throw Error('No assigned service outlets.');
         if (active) {
           clearGrant();
           await finish(session);
@@ -405,9 +407,9 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
       client = new Client(result);
       await client.clock();
       await client.access();
-      if (!client.outlets.length)
+      if (!client.receptionHotel && !client.outlets.length)
         throw Error('No assigned service outlets. Ask your hotel administrator.');
-      if (profile && !verify && !mfa && !enroll)
+      if (!client.receptionHotel && profile && !verify && !mfa && !enroll)
         await prepare(client, profile, secret).catch(() => clearGrant(profile));
       else if (profile) clearGrant(profile);
       else clearGrant();
@@ -511,7 +513,7 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                 recovery ? 'Save recovery codes' : verify ? 'Verify your sign-in' : 'Staff sign in',
               )}
             </Text>
-            <Text style={s.small}>HotelQR Staff · Pilot 42 · v{appVersion} (49)</Text>
+            <Text style={s.small}>HotelQR Staff · Pilot 43 · v{appVersion} (50)</Text>
             {saved !== 'none' && !verify && !recovery && (
               <View style={s.row}>
                 <Button
@@ -807,7 +809,8 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                           try {
                             await c.clock();
                             await c.access();
-                            if (!c.outlets.length) throw Error('No outlet assigned');
+                            if (!c.receptionHotel && !c.outlets.length)
+                              throw Error('No outlet assigned');
                             clearGrant();
                             await finish(c);
                           } catch (e) {

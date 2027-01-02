@@ -52,6 +52,7 @@ import { Overview, Recovery } from './src/Overview';
 import { OfflineStation } from './src/OfflineStation';
 import { SignIn } from './src/SignIn';
 import { Client, message, orders } from './src/client';
+import { DeskHome } from './src/DeskHome';
 import { scope, navigation } from './src/policy';
 import {
   Button,
@@ -299,9 +300,12 @@ function Portal({ client: c }: { client: Client }) {
     return () => sub.remove();
   }, [c, c.profile?.kiosk]);
   const count = basket.count;
-  const [id, select] = useState(c.outlets[0]!.id),
-    [path, navigate] = useState(
-      () => navigation(scope(c.user, c.outlets[0]!), c.profile?.start || saved).initial,
+  const [deskProperty] = useState(() => c.receptionHotel);
+  const [id, select] = useState(c.outlets[0]?.id ?? ''),
+    [path, navigate] = useState(() =>
+      deskProperty
+        ? '/reception'
+        : navigation(scope(c.user, c.outlets[0]!), c.profile?.start || saved).initial,
     ),
     [modal, open] = useState(''),
     [full, fullscreen] = useState(
@@ -331,7 +335,7 @@ function Portal({ client: c }: { client: Client }) {
   const [notice, notify] = useState('');
   const last = useRef(Date.now());
   const chosen = o || { id: '', nameI18n: { en: '' }, isAcceptingOrders: false, propertyId: '' };
-  const changes = useChanges(c, chosen, online && !locked, tick);
+  const changes = useChanges(c, chosen, !!o && online && !locked, tick);
   const [changeFocus, setChangeFocus] = useState<{ outlet: string; id: string }>();
   const touched = useRef(Date.now());
   const [serviceRef, focusService] = useState<{ outlet: string; id: string }>();
@@ -567,7 +571,7 @@ function Portal({ client: c }: { client: Client }) {
     };
   }, [c, o?.id, online, locked, lock]);
   useEffect(() => {
-    if (!c.closed) NativeModules.HotelPrinter?.queueWake?.(c.hasReplay());
+    if (!c.closed && !deskProperty) NativeModules.HotelPrinter?.queueWake?.(c.hasReplay());
   }, [c, tick, online]);
   function leave(fn: () => void) {
     if (!dirty.current) return fn();
@@ -590,7 +594,7 @@ function Portal({ client: c }: { client: Client }) {
   };
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (path === '/') return false;
+      if (deskProperty || path === '/') return false;
       go('/');
       return true;
     });
@@ -627,6 +631,76 @@ function Portal({ client: c }: { client: Client }) {
     });
     return () => sub.remove();
   });
+  const securityDialogs = (
+    <>
+      {' '}
+      {modal === 'verify' && (
+        <Sheet
+          title="Verify your identity"
+          close={() => {
+            resolver.current?.('');
+            open('');
+          }}
+        >
+          <Field label="Verification code" value={code} onChangeText={type} />
+          <Button
+            title="Verify"
+            onPress={() => {
+              resolver.current?.(code);
+              open('');
+            }}
+          />
+        </Sheet>
+      )}
+      {locked && (
+        <Modal visible onRequestClose={() => {}}>
+          <View style={{ flex: 1, justifyContent: 'center', gap: 18, padding: 24 }}>
+            <LockKeyhole size={32} color={green} />
+            <Button title="Unlock" onPress={unlock} />
+            <Button
+              light
+              title="Switch operator"
+              onPress={() =>
+                Alert.alert(
+                  'Sign out and switch operator?',
+                  'Pending work stays with the original account on this device. The next operator must sign in.',
+                  [{ text: 'Cancel' }, { text: 'Sign out', onPress: () => c.close() }],
+                )
+              }
+            />
+          </View>
+        </Modal>
+      )}
+    </>
+  );
+  if (deskProperty) {
+    if (
+      !c.user.roles.some(
+        (r) => r.propertyId === deskProperty && r.role === 'front_desk' && !r.outletId,
+      ) ||
+      c.profile?.lockStation
+    )
+      return <Button title="Access changed · Sign out" onPress={() => c.close()} />;
+    return (
+      <>
+        {!locked && (
+          <DeskHome
+            client={c}
+            property={deskProperty}
+            online={online}
+            tick={tick}
+            refresh={refresh}
+            notice={notice}
+            dismiss={() => notify('')}
+            lock={lock}
+            toggleLock={toggleLock}
+            remaining={remaining}
+          />
+        )}
+        {securityDialogs}
+      </>
+    );
+  }
   if (!o) return <Button title="Access changed · Sign out" onPress={() => c.close()} />;
   const extra: Record<string, string> = {};
   if (access.has('manager', 'property_admin')) extra['/handover'] = 'Service handover';
@@ -1058,43 +1132,7 @@ function Portal({ client: c }: { client: Client }) {
             <Button light title="My profile" onPress={() => open('profile')} />
           </Sheet>
         )}
-        {modal === 'verify' && (
-          <Sheet
-            title="Verify your identity"
-            close={() => {
-              resolver.current?.('');
-              open('');
-            }}
-          >
-            <Field label="Verification code" value={code} onChangeText={type} />
-            <Button
-              title="Verify"
-              onPress={() => {
-                resolver.current?.(code);
-                open('');
-              }}
-            />
-          </Sheet>
-        )}
-        {locked && (
-          <Modal visible onRequestClose={() => {}}>
-            <View style={{ flex: 1, justifyContent: 'center', gap: 18, padding: 24 }}>
-              <LockKeyhole size={32} color={green} />
-              <Button title="Unlock" onPress={unlock} />
-              <Button
-                light
-                title="Switch operator"
-                onPress={() =>
-                  Alert.alert(
-                    'Sign out and switch operator?',
-                    'Pending work stays with the original account on this device. The next operator must sign in.',
-                    [{ text: 'Cancel' }, { text: 'Sign out', onPress: () => c.close() }],
-                  )
-                }
-              />
-            </View>
-          </Modal>
-        )}
+        {securityDialogs}
       </StationReceiver>
     </Workspace.Provider>
   );

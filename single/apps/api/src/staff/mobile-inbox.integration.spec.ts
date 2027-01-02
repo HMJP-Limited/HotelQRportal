@@ -75,7 +75,7 @@ describe('Staff mobile queue', () => {
       const a = new MobileInboxController(db),
         b = new MobileInboxController(db);
       const id = entries[0]!.id;
-      for (const role of ['front_desk', 'waiter', 'cashier', 'manager', 'property_admin']) {
+      for (const role of ['waiter', 'cashier', 'manager', 'property_admin']) {
         const operator = { ...actor, roles: [{ role, propertyId, outletId }] };
         const visible = await a.incoming(propertyId, operator);
         expect(visible).toHaveLength(108);

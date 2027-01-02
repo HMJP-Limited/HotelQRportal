@@ -192,7 +192,7 @@ export class ToolContext {
         isSynthetic: false,
         placedAt: { gte: input.from, lte: input.to },
         AND: [
-          ...(!queue && this.has([...operators, 'front_desk', 'cashier']) ? [] : [{ OR: scopes }]),
+          ...(!queue && this.has([...operators, 'cashier']) ? [] : [{ OR: scopes }]),
           ...(status ? [{ status }] : []),
           ...(after ? [{ id: { gt: after } }] : []),
           ...(only ? [{ id: only }] : []),
@@ -1276,7 +1276,7 @@ write(
 read(
   'prepare_closeout',
   'finance',
-  ['accountant', 'front_desk', ...operators],
+  ['accountant', ...operators],
   'Preview the business day closeout.',
   outlet.extend({ businessDayId: id }),
   async (c, i) => {
@@ -1583,7 +1583,7 @@ write(
 read(
   'list_business_days',
   'finance',
-  ['accountant', 'waiter', 'front_desk', ...operators],
+  ['accountant', 'waiter', ...operators],
   'List business days for the selected outlet.',
   outlet,
   (c, i) =>

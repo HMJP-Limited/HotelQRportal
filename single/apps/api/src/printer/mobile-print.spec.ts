@@ -10,7 +10,7 @@ function actor(role: string, outletId: string | null = 'pool') {
 }
 describe('mobile printing', () => {
   it.each([
-    ['front_desk', 7],
+    ['front_desk', 0],
     ['waiter', 9],
     ['cashier', 7],
     ['bar', 1],

@@ -20,7 +20,7 @@ it.each([
   ['property_admin', '/'],
   ['cashier', '/assisted-orders/cashier'],
   ['accountant', '/finance'],
-  ['front_desk', '/assisted-orders'],
+
   ['group_admin', '/'],
 ] as const)('opens the appropriate %s station', (role, path) => {
   const identity = user(role);
@@ -55,4 +55,37 @@ it('keeps cashier oversight without ordering on mixed management assignments', (
     '/manager',
   ]);
   expect(mobileTabs(user('bar')).map((w) => w.title)).toEqual(['Home', 'Bar']);
+});
+
+it('opens Reception over saved POS stations and denies ordering even with an old grant', async () => {
+  const desk = {
+    ...user('front_desk'),
+    roles: [{ role: 'front_desk', propertyId: 'hotel', outletId: null }],
+    grants: [{ propertyId: 'hotel', tasks: ['orders.take' as const] }],
+  };
+  const { mobileStart, loginStart } = await import('./mobile.js');
+  const { canSee } = await import('./portal-policy.js');
+  expect(mobileStart(desk)).toBe('/reception');
+  expect(await loginStart(desk)).toBe('/reception');
+  for (const saved of ['/', '/assisted-orders', '/assisted-orders/cashier', '/kds'])
+    expect(preferred(desk, saved).to).toBe('/reception');
+  for (const identity of [
+    desk,
+    { ...desk, roles: [...desk.roles, ...user('cashier').roles] },
+    user('front_desk'),
+  ]) {
+    for (const path of [
+      '/assisted-orders',
+      '/assisted-orders/cashier',
+      '/assisted-orders/table-checks',
+      '/split-sales',
+      '/my-orders',
+      '/summary',
+      '/transactions',
+      '/finance',
+    ])
+      expect(canSee(identity, path)).toBe(false);
+  }
+  expect(mobileTabs(desk).map((x) => x.to)).toContain('/reception-folios');
+  expect(mobileStart(user('front_desk'))).toBe('/security');
 });

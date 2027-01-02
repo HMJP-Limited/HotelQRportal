@@ -7,7 +7,7 @@ import { ManualPaymentsController } from '../finance/manual-payments.controller.
 import { PrinterController } from '../printer/printer.controller.js';
 import { assistedOutletScope, documentScope } from '../order/assisted-scope.js';
 import { STAFF_ACCESS_GROUPS } from '@hotelqr/contracts';
-const order = ['waiter', 'front_desk', 'cashier', 'manager', 'property_admin'];
+const order = ['waiter', 'cashier', 'manager', 'property_admin'];
 import { EquipmentController } from '../staff/equipment.controller.js';
 const cases: [{ prototype: object }, string, string[]][] = [
   [EquipmentController, 'terminal', ['cashier']],

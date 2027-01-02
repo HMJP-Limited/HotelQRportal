@@ -1,4 +1,4 @@
-import { cashierAccess } from '@hotelqr/contracts';
+import { cashierAccess, frontDeskAccount } from '@hotelqr/contracts';
 import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
 import type { Prisma } from '@prisma/client';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
@@ -7,6 +7,7 @@ export function assistedOutletScope(
   actor: StaffUserData,
   cashierOnly = false,
 ): Prisma.OutletWhereInput {
+  if (frontDeskAccount(actor)) return { OR: [] };
   return {
     OR: actor.roles
       .filter((assignment) =>
@@ -21,6 +22,7 @@ export function assistedOutletScope(
 
 // Both reference lookup and rendering must use the role at the requested outlet.
 export function documentScope(actor: StaffUserData, kind?: string): Prisma.OutletWhereInput {
+  if (frontDeskAccount(actor)) return { OR: [] };
   const station =
     kind === 'kot'
       ? 'kitchen'
@@ -51,7 +53,12 @@ export async function guestDocumentScope(
   kind?: string,
 ): Promise<Prisma.OrderWhereInput> {
   const base = { outletId, outlet: documentScope(actor, kind), isSynthetic: false };
-  if (actor.lockedStation || (kind && !['sales', 'check', 'combined'].includes(kind))) return base;
+  if (
+    frontDeskAccount(actor) ||
+    actor.lockedStation ||
+    (kind && !['sales', 'check', 'combined'].includes(kind))
+  )
+    return base;
   const properties = actor.roles
     .filter((r) => cashierAccess(r) && (!r.outletId || r.outletId === outletId))
     .map((r) => r.propertyId);

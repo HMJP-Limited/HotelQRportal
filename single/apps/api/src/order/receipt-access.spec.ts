@@ -115,7 +115,7 @@ describe('receipt snapshot and issuance access', () => {
   });
   it('prints a scoped guest bill before payment, excluding fiscal invoice details', async () => {
     const actor = {
-      roles: [{ role: 'front_desk', propertyId: 'hotel', outletId: 'bar' }],
+      roles: [{ role: 'waiter', propertyId: 'hotel', outletId: 'bar' }],
     } as never;
     const { service, findUnique } = fixture({
       status: 'cart_pending',

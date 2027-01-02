@@ -122,6 +122,8 @@ export function teamScope(
     ],
   };
   function checkGrant(role: string, outlet: string | null) {
+    if (role === 'front_desk' && outlet)
+      throw new ForbiddenException('Choose property-wide Reception access for Front Desk.');
     if (!assignable.includes(role) || !covers(outlet))
       throw new ForbiddenException('Choose an available role and outlet.');
   }

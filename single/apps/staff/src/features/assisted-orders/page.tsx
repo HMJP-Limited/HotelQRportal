@@ -393,8 +393,7 @@ export function OrderWorkspace({
   const pathname = useLocation({ select: (location) => location.pathname });
   const navigate = useNavigate();
   const receptionAccess = user.roles.some(
-    (r) =>
-      !r.outletId && ['front_desk', 'manager', 'property_admin', 'group_admin'].includes(r.role),
+    (r) => !r.outletId && ['manager', 'property_admin', 'group_admin'].includes(r.role),
   );
   const handoverAccess = user.roles.some((r) =>
     ['manager', 'property_admin', 'group_admin'].includes(r.role),

@@ -1320,6 +1320,8 @@ export class AdminUserService {
   }
 
   async assignRole(userId: string, data: AssignRole, actor: StaffUserData) {
+    if (data.role === 'front_desk' && data.outletId)
+      throw new BadRequestException('Front Desk must be assigned to the property for Reception.');
     if (data.role === 'group_admin' && data.outletId)
       throw new BadRequestException('Hotel super admin access must cover the property');
     await this.assertCanAdministerUser(actor, userId);
@@ -1432,6 +1434,8 @@ export class AdminUserService {
     const { propertyId, role, outletId, expected } = data;
     if (!(await this.visiblePropertyIds(actor)).includes(propertyId))
       throw new ForbiddenException('Property outside your administration scope');
+    if (role === 'front_desk' && outletId)
+      throw new BadRequestException('Front Desk must be assigned to the property for Reception.');
     if (role === 'group_admin' && outletId)
       throw new BadRequestException('Hotel super admin access must cover the property');
     return this.prisma.$transaction(async (tx) => {

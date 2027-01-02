@@ -43,17 +43,7 @@ it('limits team pages to authorised roles and matching hotel grants', () => {
 });
 describe('staff navigation access policy', () => {
   it.each([
-    [
-      'front_desk',
-      [
-        '/',
-        '/assisted-orders',
-        '/assisted-orders/table-checks',
-        '/greetings',
-        '/security',
-        '/reception',
-      ],
-    ],
+    ['front_desk', ['/greetings', '/security', '/reception', '/reception-folios']],
     ['kitchen', ['/', '/kds', '/security']],
     ['bar', ['/', '/kds', '/security']],
     ['waiter', ['/', '/assisted-orders', '/assisted-orders/table-checks', '/runner', '/security']],

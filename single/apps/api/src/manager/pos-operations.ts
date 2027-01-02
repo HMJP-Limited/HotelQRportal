@@ -529,8 +529,7 @@ export async function prepBoard(
     (!user.lockedStation &&
       roles.some(
         (r) =>
-          (!r.outletId || r.outletId === id) &&
-          ['cashier', 'waiter', 'runner', 'front_desk'].includes(r.role),
+          (!r.outletId || r.outletId === id) && ['cashier', 'waiter', 'runner'].includes(r.role),
       ));
   const outlets = (
     await tx.outlet.findMany({
@@ -600,15 +599,9 @@ export async function prepBoard(
       roles.some(
         (r) =>
           (!r.outletId || r.outletId === t.source) &&
-          [
-            'waiter',
-            'runner',
-            'front_desk',
-            'cashier',
-            'property_admin',
-            'manager',
-            'group_admin',
-          ].includes(r.role),
+          ['waiter', 'runner', 'cashier', 'property_admin', 'manager', 'group_admin'].includes(
+            r.role,
+          ),
       );
     const receiving =
       work ||
@@ -616,7 +609,7 @@ export async function prepBoard(
         roles.some(
           (r) =>
             (!r.outletId || r.outletId === t.destination) &&
-            ['cashier', 'waiter', 'runner', 'front_desk'].includes(r.role),
+            ['cashier', 'waiter', 'runner'].includes(r.role),
         ));
     if (!work && !monitor && !receiving) return [];
     const { prior, ...publicTicket } = t;

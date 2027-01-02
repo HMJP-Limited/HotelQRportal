@@ -81,7 +81,7 @@ export async function recipients(
       AND coalesce(u."jobTitle",'') !~* '\\msupervisor\\M'
       AND NOT EXISTS (
         SELECT 1 FROM role_assignments m WHERE m."userId"=u.id AND m."propertyId"=r."propertyId"
-          AND m.role=ANY(${[...OVERSIGHT_ROLES]}::text[])
+          AND m.role=ANY(${[...OVERSIGHT_ROLES, 'front_desk']}::text[])
       )
       AND (r.role=ANY(${[...ORDER_TAKER_ROLES]}::text[]) OR 'orders.take'=ANY(g.tasks))
    GROUP BY u.id HAVING count(DISTINCT site.id)=${outlets.length} ORDER BY u.name,u.id`;

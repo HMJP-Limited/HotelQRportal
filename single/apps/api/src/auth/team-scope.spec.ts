@@ -4,6 +4,12 @@ import { teamScope } from './team-scope.js';
 
 const role = (role: string, outletId?: string) => ({ role, propertyId: 'hotel', outletId });
 describe('Staff management boundaries', () => {
+  it('limits Front Desk assignments to property-wide Reception', () => {
+    const a = teamScope([role('group_admin')], 'hotel');
+    expect(() => a.checkGrant('front_desk', 'bar')).toThrow(ForbiddenException);
+    a.checkGrant('front_desk', null);
+    a.checkGrant('cashier', 'bar');
+  });
   it('does not inherit administrative access from operational and reporting groups', () => {
     for (const r of ['cashier', 'supervisor', 'waiter'])
       expect(() => teamScope([role(r)], 'hotel')).toThrow(ForbiddenException);

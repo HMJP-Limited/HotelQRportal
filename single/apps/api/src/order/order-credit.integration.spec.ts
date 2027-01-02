@@ -225,7 +225,7 @@ it('moves only order credit, verifies eligible staff and preserves the creator, 
         change: { staffId: waiter.id, reason: 'Change' },
       }),
     ).rejects.toThrow();
-    const cover = await staff('front_desk');
+    const cover = await staff('waiter');
     expect((await orderAttribution(db, admin, p, cross)).staff?.map((c) => c.id)).toEqual([
       cover.id,
     ]);

@@ -706,7 +706,7 @@ export class FinanceService {
     await this.assertPropertyAccess(
       actor,
       query.propertyId,
-      ['front_desk', 'waiter', 'accountant', 'manager', 'property_admin', 'group_admin'],
+      ['waiter', 'accountant', 'manager', 'property_admin', 'group_admin'],
       query.outletId,
     );
     return this.prisma.businessDay.findMany({
@@ -737,7 +737,7 @@ export class FinanceService {
     await this.assertPropertyAccess(
       actor,
       input.propertyId,
-      ['front_desk', 'accountant', 'manager', 'property_admin', 'group_admin'],
+      ['accountant', 'manager', 'property_admin', 'group_admin'],
       input.outletId,
     );
     const outlet = await this.prisma.outlet.findUnique({
@@ -783,7 +783,7 @@ export class FinanceService {
     await this.assertPropertyAccess(
       actor,
       day.propertyId,
-      ['front_desk', 'accountant', 'manager', 'property_admin', 'group_admin'],
+      ['accountant', 'manager', 'property_admin', 'group_admin'],
       day.outletId,
     );
     if (day.status !== 'open')
@@ -818,7 +818,7 @@ export class FinanceService {
     await this.assertPropertyAccess(
       actor,
       day.propertyId,
-      ['front_desk', 'waiter', 'accountant', 'manager', 'property_admin', 'group_admin'],
+      ['waiter', 'accountant', 'manager', 'property_admin', 'group_admin'],
       day.outletId,
     );
     return this.calculateBusinessDay(day, at);

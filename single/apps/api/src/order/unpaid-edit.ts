@@ -74,7 +74,7 @@ export async function editableOrder(
       (r) =>
         r.propertyId === order.propertyId &&
         (!r.outletId || r.outletId === outletId) &&
-        ['group_admin', 'property_admin', 'manager', 'cashier', 'front_desk'].includes(r.role),
+        ['group_admin', 'property_admin', 'manager', 'cashier'].includes(r.role),
     ) &&
       !(await db.order.findFirst({
         where: { id: order.id, ...creditedOrders(actor.id) },

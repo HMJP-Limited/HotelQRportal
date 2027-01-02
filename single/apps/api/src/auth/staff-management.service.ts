@@ -361,6 +361,8 @@ export class StaffManagementService {
     createOnly: boolean,
     testing = false,
   ) {
+    if (input.role === 'front_desk' && input.outletId && input.outletId !== 'unassigned')
+      throw new BadRequestException('Front Desk must be assigned to the property for Reception.');
     if (input.role === 'group_admin' && input.outletId)
       throw new BadRequestException('Hotel super admin access must cover the property');
     const outletId = input.outletId ?? null;

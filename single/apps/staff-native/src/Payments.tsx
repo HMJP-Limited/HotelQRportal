@@ -940,9 +940,11 @@ export function Folios() {
               title="Print A4 folio"
               disabled={!online}
               onPress={() =>
-                client.print(o, () =>
-                  client.extra(o, 'folio', stay.id, base + '/folio.pdf?print=1', true),
-                )
+                client.receptionHotel
+                  ? client.document(base + '/folio.pdf?print=1')
+                  : client.print(o, () =>
+                      client.extra(o, 'folio', stay.id, base + '/folio.pdf?print=1', true),
+                    )
               }
             />
             <Button

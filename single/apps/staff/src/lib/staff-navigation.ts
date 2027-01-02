@@ -62,6 +62,7 @@ export type StaffPage =
   | '/management/brand'
   | '/management/catalogue/sku'
   | '/reception'
+  | '/reception-folios'
   | '/management/hotel-controls'
   | '/guides'
   | '/people'
@@ -135,6 +136,14 @@ export function staffNavigation(
       group: 'Operations',
       label: 'Reception',
       description: 'Booking diary, rooms and current shift',
+      icon: NotebookTabs,
+    });
+  if (canSee(user, '/reception-folios'))
+    items.push({
+      to: '/reception-folios',
+      group: 'Operations',
+      label: 'Reception folios',
+      description: 'Current stays, room charges and guest statements',
       icon: NotebookTabs,
     });
   if (hasSkuAccess)

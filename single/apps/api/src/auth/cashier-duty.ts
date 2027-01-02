@@ -1,3 +1,4 @@
+import { frontDeskAccount } from '@hotelqr/contracts';
 import { ForbiddenException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
@@ -5,7 +6,7 @@ import { activateTenantScope } from '../prisma/tenant-context.js';
 
 type Db = Prisma.TransactionClient;
 export function cashierProperties(actor: StaffUserData) {
-  if (actor.roles.some((r) => r.role === 'group_admin')) return [];
+  if (frontDeskAccount(actor) || actor.roles.some((r) => r.role === 'group_admin')) return [];
   return [...new Set(actor.roles.filter((r) => r.role === 'cashier').map((r) => r.propertyId))];
 }
 
@@ -38,6 +39,11 @@ export async function requireCashierDuty(
   endpoint: string,
   now = new Date(),
 ) {
+  // Match registered route templates, before the task guard can add outlet roles.
+  if (frontDeskAccount(actor) && outletCommerceRoute(endpoint))
+    throw new ForbiddenException(
+      'Front Desk uses Reception. Outlet orders and payments are unavailable.',
+    );
   const hotels = cashierProperties(actor);
   if (
     !hotels.length ||
@@ -79,4 +85,10 @@ export async function requireCashierDuty(
     activateTenantScope(active);
   }
   return expires;
+}
+
+export function outletCommerceRoute(endpoint: string) {
+  return /^\/api\/v1\/(?:admin\/finance|staff\/(?:assisted-orders|orders|owner-orders|transactions|pos-operations|pos-summary|shift-balances|outlet|outlet-menu|outlets|table-merges|menu-categories|manager-actions|property\/[^/]+\/(?:live|analytics|manager-actions)|mobile\/(?:station|destination|activity|inbox|print-queue|printing)))(?:\/|$)/.test(
+    endpoint,
+  );
 }

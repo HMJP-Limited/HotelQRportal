@@ -31,7 +31,6 @@ export async function notifyMobile(
           'manager',
           'property_admin',
           'group_admin',
-          'front_desk',
         ]
       : event === 'payment'
         ? ['cashier']

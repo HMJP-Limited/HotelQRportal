@@ -1,3 +1,4 @@
+import { frontDeskAccount, receptionProperty } from '@hotelqr/contracts';
 import { staffNavigation, type StaffPage } from './staff-navigation.js';
 import type { StaffIdentity } from './auth.js';
 
@@ -19,6 +20,8 @@ export function mobileWorkspaces(user: StaffIdentity) {
   const shortcuts: Partial<Record<StaffPage, string>> = {
     '/': 'Home',
     '/reception': 'Reception',
+    '/reception-folios': 'Folios',
+    '/security': 'Account',
     '/assisted-orders': 'Order',
     '/assisted-orders/table-checks': 'Tables',
     '/assisted-orders/cashier': 'Till',
@@ -31,7 +34,8 @@ export function mobileWorkspaces(user: StaffIdentity) {
     '/reports': 'Reports',
   };
   return staffNavigation(user).flatMap((item) => {
-    const title = shortcuts[item.to];
+    const title =
+      item.to === '/security' && !frontDeskAccount(user) ? undefined : shortcuts[item.to];
     return title
       ? [
           {
@@ -49,6 +53,7 @@ export function mobileWorkspaces(user: StaffIdentity) {
 }
 export function preferred(user: StaffIdentity, saved?: string | null) {
   const available = mobileWorkspaces(user);
+  if (frontDeskAccount(user)) return available.find((i) => i.to === '/reception') ?? available[0]!;
   const preset = available.find((x) => x.to === saved);
   if (preset) return preset;
   const priority: Record<string, string> = {
@@ -59,7 +64,7 @@ export function preferred(user: StaffIdentity, saved?: string | null) {
     accountant: '/finance',
     stock_keeper: '/stores',
     waiter: '/assisted-orders',
-    front_desk: '/assisted-orders',
+    front_desk: '/reception',
     kitchen: '/kds',
     bar: '/kds',
     runner: '/runner',
@@ -74,6 +79,8 @@ export function preferred(user: StaffIdentity, saved?: string | null) {
 // The launch preference changes where a shift starts, never the positions of familiar tabs.
 export function mobileTabs(user: StaffIdentity) {
   const available = mobileWorkspaces(user);
+  if (frontDeskAccount(user))
+    return available.sort((a, b) => Number(b.to === '/reception') - Number(a.to === '/reception'));
   const primary = preferred(user);
   const first = [primary.to, '/assisted-orders', '/assisted-orders/cashier'];
   const shortcuts = new Set(['/', ...first.filter((path) => available.some((w) => w.to === path))]);
@@ -102,6 +109,7 @@ export function draftQuantity(id: string): number {
 }
 export const stationKey = (id: string) => 'hotelqr.mobile.station.' + id;
 export function mobileStart(user: StaffIdentity | null) {
+  if (user && frontDeskAccount(user)) return receptionProperty(user) ? '/reception' : '/security';
   if (user?.roles.some((r) => r.role === 'director')) return '/';
   if (
     user?.roles.length &&
@@ -126,6 +134,7 @@ export async function printPDF(blob: Blob) {
 
 export async function loginStart(user: StaffIdentity | null) {
   const preferred = mobileStart(user);
+  if (user && frontDeskAccount(user)) return preferred;
   if (
     !user ||
     !window.hotelPOS ||

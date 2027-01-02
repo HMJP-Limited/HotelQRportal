@@ -15,7 +15,8 @@ type Duty = {
 };
 export function CashierDuty({ c, children }: { c: Client; children: ReactNode }) {
   const property = c.user.roles.find((r) => r.role === 'cashier')?.propertyId;
-  if (!property || c.user.roles.some((r) => r.role === 'group_admin')) return <>{children}</>;
+  if (!property || c.user.roles.some((r) => r.role === 'group_admin' || r.role === 'front_desk'))
+    return <>{children}</>;
   return (
     <DutyGate key={c.user.id + property} c={c} property={property}>
       {children}

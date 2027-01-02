@@ -83,7 +83,7 @@ export function orderNotes(
           (r) =>
             r.propertyId === order.propertyId &&
             (!r.outletId || r.outletId === outletId) &&
-            ['cashier', 'front_desk'].includes(r.role),
+            ['cashier'].includes(r.role),
         ) &&
         !(await tx.order.findFirst({
           where: { id: order.id, ...creditedOrders(actor.id) },

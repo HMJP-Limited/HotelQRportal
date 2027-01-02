@@ -259,7 +259,7 @@ export class FinanceController {
 
   @Get('business-days')
   @ScopedTask('accountant', 'finance.read', 'finance.expenses')
-  @Roles('front_desk', 'waiter', 'accountant', 'manager', 'property_admin', 'group_admin')
+  @Roles('waiter', 'accountant', 'manager', 'property_admin', 'group_admin')
   businessDays(
     @Query(new ZodValidationPipe(BusinessDayQuerySchema)) query: BusinessDayQuery,
     @CurrentUser() actor: StaffUserData,
@@ -268,7 +268,7 @@ export class FinanceController {
   }
 
   @Post('business-days/open')
-  @Roles('front_desk', 'accountant', 'manager', 'property_admin', 'group_admin')
+  @Roles('accountant', 'manager', 'property_admin', 'group_admin')
   openDay(
     @Body(new ZodValidationPipe(OpenBusinessDaySchema)) body: OpenBusinessDay,
     @CurrentUser() actor: StaffUserData,
@@ -277,7 +277,7 @@ export class FinanceController {
   }
 
   @Post('business-days/:id/movements')
-  @Roles('front_desk', 'accountant', 'manager', 'property_admin', 'group_admin')
+  @Roles('accountant', 'manager', 'property_admin', 'group_admin')
   addMovement(
     @Param('id') id: string,
     @Body(new ZodValidationPipe(CreateCashMovementSchema)) body: CreateCashMovement,
@@ -287,7 +287,7 @@ export class FinanceController {
   }
 
   @Get('business-days/:id/close-preview')
-  @Roles('front_desk', 'accountant', 'manager', 'property_admin', 'group_admin')
+  @Roles('accountant', 'manager', 'property_admin', 'group_admin')
   closePreview(@Param('id') id: string, @CurrentUser() actor: StaffUserData) {
     return this.finance.businessDaySummary(id, actor);
   }

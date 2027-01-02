@@ -30,7 +30,6 @@ export const changeRoles = [
   'waiter',
   'runner',
   'cashier',
-  'front_desk',
 ] as const;
 export function permission(user: StaffUserData, propertyId: string, outlet: string) {
   const roles = user.roles
@@ -42,8 +41,7 @@ export function permission(user: StaffUserData, propertyId: string, outlet: stri
   const kitchen = lead || roles.includes('kitchen'),
     bar = lead || roles.includes('bar');
   const operator =
-    !user.lockedStation &&
-    roles.some((r) => ['waiter', 'runner', 'cashier', 'front_desk'].includes(r));
+    !user.lockedStation && roles.some((r) => ['waiter', 'runner', 'cashier'].includes(r));
   if (!kitchen && !bar && !operator) throw new ForbiddenException();
   return {
     lead,
