@@ -447,6 +447,27 @@ function Accounts({ data, p, done }: { data: Data; p: Props; done: () => void })
   const accounts = data.accounts ?? [];
   const available = accounts.filter((x) => x.state === 'Available');
   const members = accounts.filter((x) => x.state !== 'Available');
+  const [query, search] = useState('');
+  const [state, filter] = useState('');
+  const [page, go] = useState(0);
+  const [editing, edit] = useState('');
+  const [descending, reverse] = useState(false);
+  const balances = new Map(data.allowances?.map((b) => [b.id, b]));
+  const visible = members
+    .filter(
+      (u) =>
+        (!state || u.state === state) &&
+        person(u).toLowerCase().includes(query.trim().toLowerCase()),
+    )
+    .sort((a, b) => (descending ? -1 : 1) * person(a).localeCompare(person(b)));
+  const pages = Math.max(1, Math.ceil(visible.length / 10));
+  const current = Math.min(page, pages - 1);
+  const selected = members.find((u) => u.id === editing);
+  const limit = balances.get(editing)?.ceiling;
+  const editor = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (selected && !editor.current?.open) editor.current?.showModal();
+  }, [selected]);
   const target = accounts.find((x) => x.id === change?.id);
   return (
     <div>
@@ -512,97 +533,208 @@ function Accounts({ data, p, done }: { data: Data; p: Props; done: () => void })
           </div>
         </form>
       )}
-      <h4>
-        {members.filter((x) => x.state === 'Enabled').length} enabled ·{' '}
-        {members.filter((x) => x.state === 'Disabled').length} disabled
-      </h4>
-      {members.map((u) => (
-        <div key={u.id} className="oo-row oo-member">
-          <strong>{person(u)}</strong>
-          <span>{u.state}</span>
-          {(() => {
-            const balance = data.allowances?.find((x) => x.id === u.id);
-            const limit = balance?.ceiling,
-              used = balance?.used ?? 0;
-            return (
-              <details key={data.config!.revision}>
-                <summary>
-                  Monthly cap · {limit == null ? 'Unlimited' : money(limit)} · Used {money(used)}
-                  {limit != null ? ' · Remaining ' + money(Math.max(0, limit - used)) : ''}
-                </summary>
-                <form
-                  className="oo-confirm"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const f = new FormData(e.currentTarget);
-                    void post({
-                      action: 'monthlyCap',
-                      user: u.id,
-                      revision: data.config!.revision,
-                      limit:
-                        f.get('mode') === 'limited'
-                          ? Math.round(Number(f.get('limit')) * 100)
-                          : null,
-                      reason: f.get('reason'),
-                    });
+      <div className="oo-directory">
+        <div className="oo-row">
+          <input
+            type="search"
+            placeholder="Search name or staff ID"
+            aria-label="Search beneficiaries"
+            value={query}
+            onChange={(e) => {
+              search(e.target.value);
+              go(0);
+            }}
+          />
+          <select
+            aria-label="Beneficiary status"
+            value={state}
+            onChange={(e) => {
+              filter(e.target.value);
+              go(0);
+            }}
+          >
+            <option value="">All statuses</option>
+            {['Enabled', 'Disabled'].map((v) => (
+              <option key={v} value={v}>
+                {v} ({members.filter((u) => u.state === v).length})
+              </option>
+            ))}
+          </select>
+          <span role="status">
+            {visible.length} of {members.length} beneficiaries
+          </span>
+        </div>
+        <div className="oo-directory-scroll">
+          <table aria-label="Executive beneficiaries">
+            <thead>
+              <tr>
+                <th scope="col" aria-sort={descending ? 'descending' : 'ascending'}>
+                  <button
+                    onClick={() => {
+                      reverse(!descending);
+                      go(0);
+                    }}
+                  >
+                    Beneficiary {descending ? '↓' : '↑'}
+                  </button>
+                </th>
+                {['Status', 'Monthly cap', 'Used', 'Remaining', 'Actions'].map((h) => (
+                  <th key={h} scope="col">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {visible.slice(current * 10, current * 10 + 10).map((u) => {
+                const b = balances.get(u.id),
+                  cap = b?.ceiling,
+                  used = b?.used ?? 0;
+                return (
+                  <tr key={u.id}>
+                    <th scope="row">
+                      {u.name}
+                      <small>{u.employeeNumber || u.id.slice(-6)}</small>
+                    </th>
+                    <td data-label="Status">
+                      <span data-state={u.state}>{u.state}</span>
+                    </td>
+                    <td data-label="Monthly cap">{cap == null ? 'Unlimited' : money(cap)}</td>
+                    <td data-label="Used">{money(used)}</td>
+                    <td data-label="Remaining">
+                      {cap == null ? 'Unlimited' : money(Math.max(0, cap - used))}
+                    </td>
+                    <td>
+                      <div className="oo-row">
+                        <button
+                          disabled={busy}
+                          className="oo-green"
+                          onClick={() => {
+                            setChange(undefined);
+                            edit(u.id);
+                          }}
+                        >
+                          Edit cap
+                        </button>
+                        <button
+                          disabled={busy}
+                          onClick={() =>
+                            setChange({
+                              id: u.id,
+                              operation: u.state === 'Enabled' ? 'disable' : 'enable',
+                            })
+                          }
+                        >
+                          {u.state === 'Enabled' ? 'Disable' : 'Enable'}
+                        </button>
+                        <button
+                          disabled={busy}
+                          onClick={() => setChange({ id: u.id, operation: 'remove' })}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              {!visible.length && (
+                <tr>
+                  <td colSpan={6}>
+                    {members.length ? 'No matching beneficiaries.' : 'No beneficiaries added yet.'}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        {pages > 1 && (
+          <div className="oo-row">
+            <button disabled={!current} onClick={() => go(current - 1)}>
+              Previous
+            </button>
+            Page {current + 1} of {pages}
+            <button disabled={current + 1 >= pages} onClick={() => go(current + 1)}>
+              Next
+            </button>
+          </div>
+        )}
+        {selected && (
+          <dialog
+            ref={editor}
+            aria-labelledby="cap-title"
+            className="oo-panel oo-cap"
+            onClose={() => edit('')}
+            onCancel={(e) => {
+              if (busy) e.preventDefault();
+            }}
+          >
+            <header id="cap-title">Monthly cap · {person(selected)}</header>
+            <form
+              className="oo-confirm"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const f = new FormData(e.currentTarget);
+                void post({
+                  action: 'monthlyCap',
+                  user: selected.id,
+                  revision: data.config!.revision,
+                  limit:
+                    f.get('mode') === 'limited' ? Math.round(Number(f.get('limit')) * 100) : null,
+                  reason: f.get('reason'),
+                });
+              }}
+            >
+              <p>
+                Hotel calendar month of request. Pending orders reserve funds. Zero blocks new
+                orders. Lowering a cap keeps earlier orders.
+              </p>
+              <label>
+                Allowance
+                <select
+                  name="mode"
+                  defaultValue={limit == null ? 'unlimited' : 'limited'}
+                  onChange={(e) => {
+                    const field = e.currentTarget.form!.elements.namedItem(
+                      'limit',
+                    ) as HTMLInputElement;
+                    field.disabled = e.currentTarget.value !== 'limited';
                   }}
                 >
-                  <p>
-                    Hotel calendar month of request. Pending orders reserve funds. Zero blocks new
-                    orders. Lowering a cap keeps earlier orders.
-                  </p>
-                  <label>
-                    Allowance
-                    <select
-                      name="mode"
-                      defaultValue={limit == null ? 'unlimited' : 'limited'}
-                      onChange={(e) => {
-                        const field = e.currentTarget.form!.elements.namedItem(
-                          'limit',
-                        ) as HTMLInputElement;
-                        field.disabled = e.currentTarget.value !== 'limited';
-                      }}
-                    >
-                      <option value="unlimited">Unlimited</option>
-                      <option value="limited">Limited</option>
-                    </select>
-                  </label>
-                  <label>
-                    Monthly amount (₦)
-                    <input
-                      type="number"
-                      name="limit"
-                      min="0"
-                      step="0.01"
-                      max="21474836.47"
-                      disabled={limit == null}
-                      defaultValue={limit == null ? '' : limit / 100}
-                      required
-                    />
-                  </label>
-                  <label>
-                    Reason
-                    <input name="reason" required minLength={3} maxLength={400} />
-                  </label>
-                  <button disabled={busy}>Save monthly cap</button>
-                </form>
-              </details>
-            );
-          })()}
-
-          <button
-            disabled={busy}
-            onClick={() =>
-              setChange({ id: u.id, operation: u.state === 'Enabled' ? 'disable' : 'enable' })
-            }
-          >
-            {u.state === 'Enabled' ? 'Disable' : 'Enable'}
-          </button>
-          <button disabled={busy} onClick={() => setChange({ id: u.id, operation: 'remove' })}>
-            Remove
-          </button>
-        </div>
-      ))}
+                  <option value="unlimited">Unlimited</option>
+                  <option value="limited">Limited</option>
+                </select>
+              </label>
+              <label>
+                Monthly amount (₦)
+                <input
+                  type="number"
+                  name="limit"
+                  min="0"
+                  step="0.01"
+                  max="21474836.47"
+                  disabled={limit == null}
+                  defaultValue={limit == null ? '' : limit / 100}
+                  required
+                />
+              </label>
+              <label>
+                Reason
+                <input name="reason" required minLength={3} maxLength={400} />
+              </label>
+              {error && <p role="alert">{error}</p>}
+              <div className="oo-row">
+                <button disabled={busy} className="oo-green">
+                  Save monthly cap
+                </button>
+                <button disabled={busy} type="button" onClick={() => editor.current?.close()}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </dialog>
+        )}
+      </div>
     </div>
   );
 }

@@ -1,3 +1,5 @@
+import { ItemMetrics } from '../../desktop/item-count-table.js';
+import { itemCounts } from '../../desktop/item-counts.js';
 import type { Daily } from './daily.js';
 export type Amounts = {
   items: number;
@@ -38,6 +40,7 @@ export const formats = [
   'Items sold only',
   'Ticket breakdown',
   'Breakfast report',
+  'Kitchen production report',
 ];
 export const cash = (amount: number) =>
   'NGN ' +
@@ -59,20 +62,68 @@ export function totals(lines: Amounts[]) {
     ['Outstanding', cash(due)],
   ];
 }
+export function outletSales(d: Daily) {
+  const groups = new Map<string, Sale[]>();
+  for (const t of d.transactions ?? []) {
+    if (t.lines.every((l) => l.removed)) continue;
+    const name = t.incoming ? t.origin || 'Unknown outlet' : d.outlet;
+    const group = groups.get(name) ?? [];
+    group.push(t);
+    groups.set(name, group);
+  }
+  return [...groups]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, orders]) => {
+      const sales = orders.filter((t) => !t.executive);
+      const total = sum(sales);
+      const lines: [string, number][] = [
+        ['Items', sum(sales, 'items')],
+        ['Service charge', sum(sales, 'service')],
+        ['Tips', sum(sales, 'tip')],
+        ['Credits / adjustments', -sum(sales, 'credit') || 0],
+        ['VAT included', sum(sales, 'vat')],
+        ['Settled', total - sum(sales, 'due')],
+        ['Outstanding', sum(sales, 'due')],
+        ['Executive (excluded)', sum(orders.filter((t) => t.executive))],
+      ];
+      return { name, orders: orders.length, total, lines };
+    });
+}
+function OutletSales({ d }: { d: Daily }) {
+  const outlets = outletSales(d);
+  return (
+    <div className="kd-panel">
+      <h2>Outlet sales</h2>
+      <p>
+        Kitchen share by ordering outlet. VAT is included. Executive orders are excluded from sales.
+      </p>
+      <div className="kd-outlets">
+        {outlets.map((o) => (
+          <article key={o.name}>
+            <h3>
+              {o.name} · {o.orders} {o.orders === 1 ? 'ticket' : 'tickets'}
+            </h3>
+            {o.lines.map(([label, value]) => (
+              <div key={label}>
+                <span>{label}</span>
+                <b>{cash(value)}</b>
+              </div>
+            ))}
+            <div>
+              <strong>Total sales</strong>
+              <strong>{cash(o.total)}</strong>
+            </div>
+          </article>
+        ))}
+      </div>
+      {!outlets.length && <p>No sales for this selection.</p>}
+    </div>
+  );
+}
 export function figures(d: Daily, mode: string) {
   const all = d.transactions ?? [],
     sales = all.filter((t) => !t.executive),
     exec = all.filter((t) => t.executive);
-  const product = new Map<string, { qty: number; value: number; base: number }>();
-  for (const t of sales)
-    for (const i of t.lines)
-      if (!i.removed) {
-        const row = product.get(i.name) ?? { qty: 0, value: 0, base: 0 };
-        row.base += i.items;
-        row.qty += i.qty;
-        row.value += i.total;
-        product.set(i.name, row);
-      }
   const route = (t: Sale) => (t.incoming ? 'From ' + t.origin : t.split ? 'Local split' : 'Direct');
   const transactions = all.flatMap((t) => [
     [
@@ -119,22 +170,44 @@ export function figures(d: Daily, mode: string) {
       metrics: b ? totals(b.charges) : [],
     };
   }
-  if (mode === 'Items sold only')
+  if (mode === 'Items sold only') {
+    const { lines, totals: counts } = itemCounts(
+      all.flatMap((t) =>
+        t.lines
+          .filter((l) => !l.removed)
+          .map((l) => ({ name: l.name, qty: l.qty, amount: l.total, executive: t.executive })),
+      ),
+    );
     return {
-      caption: 'Customer purchases only · excludes executive and removed items.',
-      header: ['Product', 'Units sold', 'Item value', 'Sales incl. charges'],
-      rows: [...product]
-        .sort((a, b) => b[1].qty - a[1].qty)
-        .map(([k, v]) => [k, String(v.qty), cash(v.base), cash(v.value)]),
-      metrics: [
-        ['Total units', String([...product.values()].reduce((n, i) => n + i.qty, 0))],
-        ['Total sales', cash(sum(sales))],
+      caption: 'Values include allocated charges. Executive orders are shown separately.',
+      header: [
+        'Product',
+        'Units sold',
+        'Executive units',
+        'Total units',
+        'Sales value',
+        'Executive value',
       ],
+      rows: lines.map((l) => [
+        l.name,
+        String(l.regular),
+        String(l.executive),
+        String(l.total),
+        cash(l.sales),
+        cash(l.internal),
+      ]),
+      metrics: [],
+      counts,
     };
+  }
   const metrics = [
-    ['Direct', cash(sum(sales.filter((t) => !t.split)))],
-    ['Local split share', cash(sum(sales.filter((t) => t.split && !t.incoming)))],
-    ['Incoming split', cash(sum(sales.filter((t) => t.incoming)))],
+    ...(mode === formats[0] || mode === formats[1]
+      ? []
+      : [
+          ['Direct', cash(sum(sales.filter((t) => !t.split)))],
+          ['Local split share', cash(sum(sales.filter((t) => t.split && !t.incoming)))],
+          ['Incoming split', cash(sum(sales.filter((t) => t.incoming)))],
+        ]),
     ...totals(sales),
     ['Executive orders', cash(sum(exec))],
     ['Sales + executive', cash(sum(all))],
@@ -158,46 +231,50 @@ export function figures(d: Daily, mode: string) {
   };
 }
 export function ServiceFigures({ d, mode }: { d: Daily; mode: string }) {
-  const { header, rows, metrics, caption } = figures(d, mode);
+  const { header, rows, metrics, caption, counts } = figures(d, mode);
   return (
-    <div className="kd-panel">
-      <h2>{mode}</h2>
-      <p>{caption}</p>
-      {mode !== 'Without transactions' && (
-        <div className="kd-scroll">
-          <table aria-label={mode}>
-            <thead>
-              <tr>
-                {header.map((h) => (
-                  <th key={h}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((line, n) => (
-                <tr key={n}>
-                  {line.map((v, j) => (
-                    <td key={j}>{v}</td>
+    <>
+      {(mode === formats[0] || mode === formats[1]) && <OutletSales d={d} />}
+      <div className="kd-panel">
+        <h2>{mode}</h2>
+        <p>{caption}</p>
+        {counts && <ItemMetrics totals={counts} money={cash} />}
+        {mode !== 'Without transactions' && (
+          <div className="kd-scroll">
+            <table aria-label={mode}>
+              <thead>
+                <tr>
+                  {header.map((h) => (
+                    <th key={h}>{h}</th>
                   ))}
                 </tr>
-              ))}
-              {!rows.length && (
-                <tr>
-                  <td colSpan={header.length}>No entries in this scope.</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <div className="k-money">
-        {metrics.map(([name, value]) => (
-          <div key={name} data-total={name === 'Total sales' || name === 'Sales + executive'}>
-            <span>{name}</span>
-            <strong>{value}</strong>
+              </thead>
+              <tbody>
+                {rows.map((line, n) => (
+                  <tr key={n}>
+                    {line.map((v, j) => (
+                      <td key={j}>{v}</td>
+                    ))}
+                  </tr>
+                ))}
+                {!rows.length && (
+                  <tr>
+                    <td colSpan={header.length}>No entries in this scope.</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
           </div>
-        ))}
+        )}
+        <div className="k-money">
+          {metrics.map(([name, value]) => (
+            <div key={name} data-total={name === 'Total sales' || name === 'Sales + executive'}>
+              <span>{name}</span>
+              <strong>{value}</strong>
+            </div>
+          ))}
+        </div>
       </div>
-    </div>
+    </>
   );
 }

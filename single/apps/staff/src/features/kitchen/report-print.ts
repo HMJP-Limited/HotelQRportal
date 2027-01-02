@@ -1,6 +1,6 @@
 import { documentPdf, type Report } from '../../desktop/summary-document.js';
 import type { Daily } from './daily.js';
-import { figures, formats, type Amounts } from './service-reports.js';
+import { figures, formats, outletSales, type Amounts } from './service-reports.js';
 import { stationName } from './types.js';
 
 export function kitchenReport(d: Daily, operator: string, mode: string, site: string): Report {
@@ -61,7 +61,7 @@ export function kitchenReport(d: Daily, operator: string, mode: string, site: st
     scope: [mode, d.shiftLabel, d.kitchen, d.station && stationName(d.station)]
       .filter(Boolean)
       .join(' / '),
-    title: 'Kitchen daily summary',
+    title: mode === formats[6] ? 'Kitchen production report' : 'Kitchen daily summary',
     daily: {
       incoming: incoming.reduce((n, t) => n + (t.executive ? 0 : t.total), 0),
       incomingVat: incoming.reduce((n, t) => n + (t.executive ? 0 : t.vat), 0),
@@ -81,30 +81,9 @@ export function kitchenReport(d: Daily, operator: string, mode: string, site: st
       open: d.items.reduce((n, i) => n + i.units - i.ready - i.archived, 0),
       ready: d.items.reduce((n, i) => n + i.ready, 0),
       archived: d.items.reduce((n, i) => n + i.archived, 0),
-      production:
-        mode === formats[0] || mode === formats[1]
-          ? d.items.map(
-              (i) =>
-                i.name +
-                ' · ' +
-                stationName(i.station) +
-                ' · ' +
-                i.units +
-                ' ordered / ' +
-                i.ready +
-                ' ready / ' +
-                (i.units - i.ready - i.archived) +
-                ' open / ' +
-                i.removed +
-                ' removed / ' +
-                i.archived +
-                ' archived / ' +
-                i.incoming +
-                ' incoming / ' +
-                i.executive +
-                ' executive',
-            )
-          : [],
+      outlets: outletSales(d),
+      productionOnly: mode === formats[6],
+      production: d.items.map((i) => ({ ...i, station: stationName(i.station) })),
     },
     totals: {
       orders: d.tickets,
@@ -211,7 +190,7 @@ export async function kitchenPdf(
     kitchenReport(d, operator, mode, site),
     mode === formats[0]
       ? 'full'
-      : mode === formats[1]
+      : mode === formats[1] || mode === formats[6]
         ? 'main'
         : mode === formats[3]
           ? 'items'

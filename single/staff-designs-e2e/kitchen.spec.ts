@@ -748,6 +748,7 @@ test('kitchen terminal bottom menu keeps the current outlet across stages', asyn
         zone: 'Africa/Lagos',
         issued: new Date().toISOString(),
         paper: '80mm',
+        transactions: [],
         tickets: 2,
         incoming: 1,
         executive: 0,
@@ -769,7 +770,10 @@ test('kitchen terminal bottom menu keeps the current outlet across stages', asyn
   );
   await nav.getByRole('link', { name: 'Daily report' }).click();
   await expect(page.getByRole('heading', { name: 'Kitchen daily report' })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Daily kitchen items' })).toHaveCount(0);
+  await page.locator('.kd-tabs button').last().click();
   await expect(page.getByRole('table', { name: 'Daily kitchen items' })).toContainText('Goat stew');
+  await page.locator('.kd-tabs button').first().click();
   await expect(page.locator('.kd-metrics')).toContainText('Open units3');
   await fits(page);
   if (process.env.KITCHEN_SCREENSHOTS)
@@ -973,6 +977,11 @@ test('breakfast portions and the four detailed kitchen reports use the selected 
     }),
   );
   await page.goto('/kds?stage=daily');
+  await expect(page.locator('.kd-outlets')).toContainText('Inner Bar');
+  await expect(page.locator('.kd-outlets')).toContainText('1,050.00');
+  await page.locator('.kd-tabs button').nth(1).click();
+  await expect(page.locator('.kd-outlets')).toContainText('Service charge');
+  await expect(page.locator('.kds-daily')).not.toContainText('Incoming split');
   for (const [name, content] of [
     ['Orders only', 'From Inner Bar'],
     ['Ticket breakdown', '2 × Stew'],
@@ -981,6 +990,7 @@ test('breakfast portions and the four detailed kitchen reports use the selected 
   ] as const) {
     await page.getByRole('button', { name, exact: true }).click();
     await expect(page.getByRole('table', { name })).toContainText(content);
+    if (name === 'Items sold only') await expect(page.locator('.item-metrics dd')).toHaveCount(6);
     await fits(page);
   }
 });
@@ -1203,6 +1213,7 @@ test('kitchen period selector requests the staff shift window and hotel calendar
     'Items sold only',
     'Ticket breakdown',
     'Breakfast report',
+    'Kitchen production report',
   ]);
   await expect(formats.last()).toBeEnabled();
   const styles = await formats.evaluateAll((buttons) =>
@@ -1211,7 +1222,7 @@ test('kitchen period selector requests the staff shift window and hotel calendar
       getComputedStyle(b).getPropertyValue('--tone'),
     ]),
   );
-  for (const i of [0, 1]) expect(new Set(styles.map((s) => s[i])).size).toBe(6);
+  for (const i of [0, 1]) expect(new Set(styles.map((s) => s[i])).size).toBe(7);
   await expect(page.locator('.kd-tools > .kitchen-connection:last-child')).toBeVisible();
   for (const width of [1366, 768, 390]) {
     await page.setViewportSize({ width, height: 850 });

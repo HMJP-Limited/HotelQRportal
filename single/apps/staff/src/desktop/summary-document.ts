@@ -7,6 +7,7 @@ import {
   verificationStatement,
   isExecutive,
   itemCounts,
+  itemMetrics,
   itemColumns,
   itemLabel,
 } from './item-counts.js';
@@ -38,7 +39,18 @@ export type Report = {
     open: number;
     ready: number;
     archived: number;
-    production: string[];
+    outlets: { name: string; orders: number; total: number; lines: [string, number][] }[];
+    productionOnly: boolean;
+    production: {
+      name: string;
+      station: string;
+      units: number;
+      ready: number;
+      archived: number;
+      removed: number;
+      incoming: number;
+      executive: number;
+    }[];
   };
 
   daily?: {
@@ -226,35 +238,39 @@ export function dailyBlocks(r: Report) {
   const executive =
     r.kitchenData?.executive ??
     (t.covered ?? 0) + (t.review ?? 0) + (t.waste ?? 0) + (t.disputed ?? 0);
-  const own: Line[] = [];
-  if (d.showBreakfast) {
-    const day =
-      d.breakfastDate &&
-      new Date(d.breakfastDate + 'T00:00:00Z').toLocaleDateString('en-GB', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-        timeZone: 'UTC',
-      });
-    own.push([day ? 'Breakfast · ' + day : 'Breakfast', d.breakfast]);
-  }
-  own.push(['Sales', direct - d.breakfast - d.service], ['Service Charge', d.service]);
-  blocks.push({ title: 'MY SALES', total: direct, lines: own });
-  for (const incoming of [true, false]) {
-    // The kitchen receives only its own routed portions, never another outlet's sales.
-    if (r.kitchenData && !incoming && !r.splitFlows?.some((g) => !g.incoming)) continue;
-    const lines: Line[] = [];
-    let total = 0;
-    for (const g of r.splitFlows ?? []) {
-      if (g.incoming !== incoming) continue;
-      // Outstanding is already included in sales. Executive value is for split tracking only.
-      total += g.sales + g.executive;
-      const name = (incoming ? 'From ' : 'To ') + g.outlet + ' (' + g.orders + ')';
-      lines.push([name + ' · Sales', g.sales]);
-      if (g.executive) lines.push([name + ' · Executive', g.executive]);
-      if (g.due) lines.push([name + ' · Due', g.due]);
+  const outlets = r.kitchenData?.outlets;
+  if (outlets) {
+    for (const o of outlets)
+      blocks.push({ title: o.name.toUpperCase() + ' SALES', lines: o.lines, total: o.total });
+  } else {
+    const own: Line[] = [];
+    if (d.showBreakfast) {
+      const day =
+        d.breakfastDate &&
+        new Date(d.breakfastDate + 'T00:00:00Z').toLocaleDateString('en-GB', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+          timeZone: 'UTC',
+        });
+      own.push([day ? 'Breakfast · ' + day : 'Breakfast', d.breakfast]);
     }
-    blocks.push({ title: (incoming ? 'INCOMING' : 'OUTGOING') + ' SPLIT ORDERS', lines, total });
+    own.push(['Sales', direct - d.breakfast - d.service], ['Service Charge', d.service]);
+    blocks.push({ title: 'MY SALES', total: direct, lines: own });
+    for (const incoming of [true, false]) {
+      const lines: Line[] = [];
+      let total = 0;
+      for (const g of r.splitFlows ?? []) {
+        if (g.incoming !== incoming) continue;
+        // Outstanding is already included in sales. Executive value is for split tracking only.
+        total += g.sales + g.executive;
+        const name = (incoming ? 'From ' : 'To ') + g.outlet + ' (' + g.orders + ')';
+        lines.push([name + ' · Sales', g.sales]);
+        if (g.executive) lines.push([name + ' · Executive', g.executive]);
+        if (g.due) lines.push([name + ' · Due', g.due]);
+      }
+      blocks.push({ title: (incoming ? 'INCOMING' : 'OUTGOING') + ' SPLIT ORDERS', lines, total });
+    }
   }
   blocks.push({
     title: 'EXECUTIVE ORDERS',
@@ -278,20 +294,24 @@ export function dailyBlocks(r: Report) {
   blocks.push(
     {
       next: true,
-      title: r.outlet.toUpperCase() + ' TOTAL SALES',
+      title: outlets ? 'OUTLET SALES' : r.outlet.toUpperCase() + ' TOTAL SALES',
       total: t.sales,
-      lines: [
-        ['MY SALES TOTAL', direct],
-        ['INCOMING SALES TOTAL', d.incoming],
-      ],
+      lines: outlets
+        ? outlets.map((o): Line => [o.name, o.total])
+        : [
+            ['MY SALES TOTAL', direct],
+            ['INCOMING SALES TOTAL', d.incoming],
+          ],
     },
     {
       title: 'VAT REPORT',
-      lines: [
-        ['My sales VAT', t.vat - d.incomingVat],
-        ['Incoming VAT', d.incomingVat],
-        ['VAT on orders', t.vat],
-      ],
+      lines: outlets
+        ? [['VAT on orders', t.vat]]
+        : [
+            ['My sales VAT', t.vat - d.incomingVat],
+            ['Incoming VAT', d.incomingVat],
+            ['VAT on orders', t.vat],
+          ],
     },
     {
       title: 'SALES + EXECUTIVE ORDERS',
@@ -1063,7 +1083,7 @@ export async function documentPdf(
   if (r.verification) pair('Verification', r.verification, false, small);
   const { lines: items, totals: quantities } = itemCounts(unsold ? r.unsoldItems! : r.items);
   const units = quantities.regular;
-  if (main) {
+  if (main && !r.kitchenData?.productionOnly) {
     const payments = r.receipts.filter((c) => c.amount > 0 && c.method !== 'Room').length;
     const counts = [
       ['Orders', r.totals.orders],
@@ -1081,11 +1101,7 @@ export async function documentPdf(
   } else if (variant === 'items') {
     if (unsold) pair('Products to check', String(items.length), true);
     else {
-      pair('Units sold', String(units), true);
-      pair('Executive units', String(quantities.executive), true);
-      pair('Total units', String(quantities.total), true);
-      pair('Sales value', money(quantities.sales), true);
-      pair('Executive value', money(quantities.internal), true);
+      tiles(itemMetrics(quantities, money), roll ? 2 : 3);
     }
   }
   function section(label: string, currency = true) {
@@ -1101,6 +1117,55 @@ export async function documentPdf(
     y += row + 1;
     rule(y, 1);
     y += 4;
+  }
+  function productionSummary(k: NonNullable<Report['kitchenData']>, tickets: number) {
+    ensure(gap + row * 2 + tileSpace(6, roll ? 2 : 3));
+    section('KITCHEN PRODUCTION', false);
+    tiles(
+      [
+        ['Tickets', tickets],
+        ['Units ordered', k.ready + k.open + k.archived],
+        ['Ready / delivered', k.ready],
+        ['Open units', k.open],
+        ['Archived units', k.archived],
+        ['Voided units', k.production.reduce((n, i) => n + i.removed, 0)],
+      ],
+      roll ? 2 : 3,
+    );
+  }
+  if (r.kitchenData?.productionOnly) {
+    const k = r.kitchenData;
+    productionSummary(k, r.totals.orders);
+    if (Object.keys(k.stages).length) {
+      section('TICKET STAGES', false);
+      for (const [name, n] of Object.entries(k.stages)) {
+        ensure(row);
+        pair(name, String(n));
+      }
+    }
+    section('ITEMS BY STATION', false);
+    if (!k.production.length) center('No production for this period', small);
+    for (const i of k.production) {
+      const parts = wrap(i.name + ' / ' + i.station, width, font, true);
+      ensure(row * (parts.length + 5) + gap);
+      for (const part of parts) {
+        ensure(row);
+        text(part, 0, y, font, true);
+        y += row;
+      }
+      for (const [label, value] of [
+        ['Ordered / ready', i.units + ' / ' + i.ready],
+        ['Open / archived', i.units - i.ready - i.archived + ' / ' + i.archived],
+        ['Incoming / executive', i.incoming + ' / ' + i.executive],
+        ['Voided', String(i.removed)],
+      ] as const) {
+        ensure(row);
+        pair(label, value, false, small);
+      }
+      rule(y);
+      y += gap;
+    }
+    return finish();
   }
   const pages = main && !station && !breakfast && !!r.daily;
   if (pages)
@@ -1280,28 +1345,7 @@ export async function documentPdf(
     }
     pair(label, money(amount), ['Total sales', 'Net collected', 'Variance'].includes(label));
   }
-  if (main && r.kitchenData) {
-    ensure(gap + row * 6);
-    section('KITCHEN PRODUCTION', false);
-    pair('Ready / delivered', String(r.kitchenData.ready));
-    pair('Open units', String(r.kitchenData.open));
-    pair('Archived', String(r.kitchenData.archived));
-    for (const [name, n] of Object.entries(r.kitchenData.stages)) {
-      ensure(row);
-      pair(name + ' tickets', String(n));
-    }
-    for (const product of r.kitchenData.production) {
-      const parts = wrap(product, width, small);
-      ensure(row * parts.length + 5);
-      for (const part of parts) {
-        ensure(row);
-        text(part, 0, y, small);
-        y += row;
-      }
-      rule(y);
-      y += 5;
-    }
-  }
+  if (main && r.kitchenData) productionSummary(r.kitchenData, r.totals.orders);
   type Entry = {
     detailLines?: string[];
     label: string;
@@ -1692,7 +1736,9 @@ export async function documentPdf(
         key === 'unsold' && !('unsoldItems' in r && r.unsoldItems?.length)
           ? 'I certify that I independently checked the stock records for this period and found no unsold items to list.'
           : !breakfast && r.kitchenData && (key === 'main' || key === 'full')
-            ? 'I certify that I independently checked the kitchen tickets, preparation quantities and sales totals for this period.'
+            ? r.kitchenData.productionOnly
+              ? 'I certify that I independently checked the kitchen production quantities and ticket stages against the kitchen records.'
+              : 'I certify that I independently checked the kitchen tickets, preparation quantities and sales totals for this period.'
             : certifications[key],
         width,
         small,

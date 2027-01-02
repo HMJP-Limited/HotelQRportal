@@ -6,6 +6,7 @@ import {
   verificationStatement,
   stockDetails,
   itemCounts,
+  itemMetrics,
   itemColumns,
   itemLabel,
 } from './item-counts.js';
@@ -40,6 +41,24 @@ function PhysicalCount({ name, expected }: { name: string; expected: number }) {
     </div>
   );
 }
+export function ItemMetrics({
+  totals,
+  money,
+}: {
+  totals: ReturnType<typeof itemCounts>['totals'];
+  money: (n: number) => string;
+}) {
+  return (
+    <dl className="item-metrics">
+      {itemMetrics(totals, money).map(([name, value]) => (
+        <div key={name}>
+          <dt>{name}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 export function ItemCountTable({
   zone,
   items,
@@ -57,6 +76,7 @@ export function ItemCountTable({
   if (!lines.length) return <p>No items recorded in this period.</p>;
   return (
     <>
+      {!unsold && <ItemMetrics totals={totals} money={money} />}
       {unsold ? (
         <p>
           Count each product on hand and compare it with ST-A. Transfers in are included in ADDED.

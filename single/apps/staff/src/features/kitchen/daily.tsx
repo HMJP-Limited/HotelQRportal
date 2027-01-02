@@ -77,7 +77,7 @@ function scope(d: Daily) {
   );
 }
 const stages = (d: Daily) => Object.entries(d.stages).map(([name, n]) => name + ' ' + n);
-const icons = [Files, FileText, ReceiptText, PackageCheck, Tickets, Coffee];
+const icons = [Files, FileText, ReceiptText, PackageCheck, Tickets, Coffee, ChefHat];
 const counts = [ChefHat, Boxes, CircleCheck, Timer, Archive, OctagonX];
 export function KitchenDaily({
   live,
@@ -312,67 +312,62 @@ export function KitchenDaily({
         <p role="alert">{q.error.message || 'Check the date and outlet, then refresh.'}</p>
       ) : !d ? (
         <p role="status">Loading daily report…</p>
-      ) : mode !== formats[0] && mode !== formats[1] ? (
+      ) : mode !== formats[6] ? (
         <ServiceFigures d={d} mode={mode} />
       ) : (
-        <>
-          {d.transactions && <ServiceFigures d={d} mode={mode} />}
-          <div className="kd-panel">
-            <h2>Ticket breakdown</h2>
-            <div className="kd-tags">
-              {[...stages(d), 'Incoming split ' + d.incoming, 'Executive ' + d.executive].map(
-                (x) => (
-                  <span key={x}>{x}</span>
-                ),
-              )}
-            </div>
-            <h2>Items by station</h2>
-            <p>
-              Incoming and executive units are included in ordered units. Voids are excluded.
-              Archived units have no recorded completion.
-            </p>
-            {d.items.length ? (
-              <div className="kd-scroll">
-                <table aria-label="Daily kitchen items">
-                  <thead>
-                    <tr>
-                      {[
-                        'Item',
-                        'Station',
-                        'Ordered',
-                        'Ready',
-                        'Open',
-                        'Incoming',
-                        'Executive',
-                        'Archived',
-                        'Voided',
-                      ].map((x) => (
-                        <th key={x}>{x}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {d.items.map((i) => (
-                      <tr key={JSON.stringify([i.station, i.name])}>
-                        <th scope="row">{i.name}</th>
-                        <td>{stationName(i.station)}</td>
-                        <td>{i.units}</td>
-                        <td>{i.ready}</td>
-                        <td>{i.units - i.ready - i.archived}</td>
-                        <td>{i.incoming}</td>
-                        <td>{i.executive}</td>
-                        <td>{i.archived}</td>
-                        <td>{i.removed}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <p>No kitchen tickets for this date and selection.</p>
-            )}
+        <div className="kd-panel">
+          <h2>Kitchen production report</h2>
+          <div className="kd-tags">
+            {[...stages(d), 'Incoming split ' + d.incoming, 'Executive ' + d.executive].map((x) => (
+              <span key={x}>{x}</span>
+            ))}
           </div>
-        </>
+          <h2>Items by station</h2>
+          <p>
+            Incoming and executive units are included in ordered units. Voids are excluded. Archived
+            units have no recorded completion.
+          </p>
+          {d.items.length ? (
+            <div className="kd-scroll">
+              <table aria-label="Daily kitchen items">
+                <thead>
+                  <tr>
+                    {[
+                      'Item',
+                      'Station',
+                      'Ordered',
+                      'Ready',
+                      'Open',
+                      'Incoming',
+                      'Executive',
+                      'Archived',
+                      'Voided',
+                    ].map((x) => (
+                      <th key={x}>{x}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {d.items.map((i) => (
+                    <tr key={JSON.stringify([i.station, i.name])}>
+                      <th scope="row">{i.name}</th>
+                      <td>{stationName(i.station)}</td>
+                      <td>{i.units}</td>
+                      <td>{i.ready}</td>
+                      <td>{i.units - i.ready - i.archived}</td>
+                      <td>{i.incoming}</td>
+                      <td>{i.executive}</td>
+                      <td>{i.archived}</td>
+                      <td>{i.removed}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p>No kitchen tickets for this date and selection.</p>
+          )}
+        </div>
       )}
     </section>
   );

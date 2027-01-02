@@ -164,3 +164,17 @@ export function stockMovements(lines: ReturnType<typeof itemCounts>['lines']) {
     return changes.length ? [{ name: itemLabel(lines, index), changes, net: signed(net) }] : [];
   });
 }
+
+export function itemMetrics(
+  t: ReturnType<typeof itemCounts>['totals'],
+  money: (value: number) => string,
+) {
+  return [
+    ['Units sold', t.regular],
+    ['Executive units', t.executive],
+    ['Total units', t.total],
+    ['Sales value', money(t.sales)],
+    ['Executive value', money(t.internal)],
+    ['Combined value', money(t.sales + t.internal)],
+  ] as const;
+}

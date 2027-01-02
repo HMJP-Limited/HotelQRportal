@@ -154,17 +154,110 @@ button.oo-start {
   font-size: 1.12rem;
   font-variant-numeric: tabular-nums;
 }
-.oo-member {
-  border-bottom: 1px solid #79998d66;
-  padding-bottom: 8px;
-}
-.oo-member strong {
-  margin-right: auto;
-}
-.oo-member span {
-  font-size: 0.88em;
-}
 
+.oo-directory {
+  container-type: inline-size;
+  margin-top: 22px;
+}
+.oo-directory-scroll {
+  overflow: auto;
+  border: 1px solid var(--staff-line, #dbe4df);
+  border-radius: 12px;
+}
+.oo-directory table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.oo-directory :is(td, th) {
+  padding: 12px;
+  border-bottom: 1px solid var(--staff-line, #dbe4df);
+  overflow-wrap: anywhere;
+}
+.oo-directory thead {
+  background: #163e32;
+  color: white;
+  font-size: 14px;
+}
+.oo-directory thead button {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.oo-directory tbody tr:hover {
+  background: #8fbfa818;
+}
+.oo-directory td .oo-row,
+.oo-directory th small {
+  margin: 0;
+}
+.oo-directory th small {
+  font-weight: 400;
+  opacity: 0.8;
+}
+.oo-directory [data-state] {
+  display: inline-block;
+  border-radius: 20px;
+  padding: 4px 10px;
+  background: #eef0f4;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+}
+.oo-directory [data-state='Enabled'] {
+  background: #dff6eb;
+  color: #135438;
+}
+.oo-directory .oo-row input[type='search'] {
+  flex: 1 1 230px;
+  min-width: 0;
+}
+.oo-directory .oo-cap {
+  width: min(480px, 92vw);
+}
+.oo-cap .oo-confirm {
+  margin: 0;
+  padding: 18px;
+}
+.oo-cap input,
+.oo-cap select {
+  width: 100%;
+  box-sizing: border-box;
+}
+@container (max-width:850px) {
+  .oo-directory table,
+  .oo-directory tbody,
+  .oo-directory tbody tr,
+  .oo-directory tbody th {
+    display: block;
+  }
+  .oo-directory thead {
+    display: block;
+  }
+  .oo-directory thead th:not(:first-child) {
+    display: none;
+  }
+  .oo-directory td[data-label] {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 12px;
+    border: 0;
+  }
+  .oo-directory td[data-label]::before {
+    content: attr(data-label);
+    font-weight: 500;
+  }
+  .oo-directory tbody td:last-child {
+    display: block;
+    border-bottom-width: 3px;
+  }
+  .oo-directory .oo-row select {
+    max-width: 100%;
+  }
+}
 .oo-panel.oo-page {
   width: 100%;
   max-height: none;

@@ -2,7 +2,7 @@ import { it, expect, vi } from 'vitest';
 import { PDFDocument, PDFPage } from 'pdf-lib';
 import { standardStyle, RECEIPT_DESIGNS, RECEIPT_PAPERS } from '@hotelqr/contracts';
 import { kitchenPdf, kitchenReport } from './report-print.js';
-import { formats } from './service-reports.js';
+import { formats, outletSales } from './service-reports.js';
 import type { Daily } from './daily.js';
 import { documentPdf } from '../../desktop/summary-document.js';
 
@@ -89,14 +89,29 @@ it.each(RECEIPT_DESIGNS)(
           expect(labels).toContain('Africa/Lagos');
           expect(labels).toContain('Shift');
           expect(labels.includes('BREAKFAST DAILY SUMMARY')).toBe(mode === formats[5]);
-          if (mode === formats[0] || mode === formats[1])
+          if (mode === formats[0] || mode === formats[1]) {
             for (const s of [
-              'MY SALES',
-              'INCOMING SPLIT ORDERS',
+              'INNER BAR SALES',
+              'OUTLET SALES',
               'VAT REPORT',
               'KITCHEN PRODUCTION',
+              'Open units',
             ])
               expect(labels).toContain(s);
+            expect(labels).not.toMatch(
+              /INCOMING SPLIT|OUTGOING SPLIT|ITEMS BY STATION|TICKET STAGES/i,
+            );
+          }
+          if (mode === formats[6]) {
+            for (const s of [
+              'KITCHEN PRODUCTION REPORT',
+              'ITEMS BY STATION',
+              'Catfish',
+              'TICKET STAGES',
+            ])
+              expect(labels).toContain(s);
+            expect(labels).not.toMatch(/VAT REPORT|OUTLET SALES|ABC-15/);
+          }
           if (mode === formats[2] || mode === formats[4]) {
             for (const s of [
               'ORDER REPORT',
@@ -129,4 +144,24 @@ it('never labels station printouts as breakfast when register data is present', 
     '58mm',
   );
   expect((await PDFDocument.load(pdf)).getTitle()).toContain('KITCHEN PREPARATION LIST');
+});
+
+it('groups routed portions by origin and keeps executive, voids and VAT out of the sales sum', () => {
+  const local = { ...transaction, incoming: false, origin: 'Restaurant' };
+  const cancelled = {
+    ...transaction,
+    origin: 'Closed',
+    lines: [{ ...transaction.lines[0]!, removed: true }],
+  };
+  const rows = outletSales({ ...d, transactions: [...d.transactions!, local, cancelled] });
+  expect(rows.map((r) => [r.name, r.orders, r.total])).toEqual([
+    ['Inner Bar', 1, 130000],
+    ['Restaurant', 2, 130000],
+  ]);
+  expect(Object.fromEntries(rows[1]!.lines)).toMatchObject({
+    'VAT included': 8500,
+    'Executive (excluded)': 130000,
+    Settled: 100000,
+    Outstanding: 30000,
+  });
 });
