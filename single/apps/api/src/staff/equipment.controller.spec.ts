@@ -33,7 +33,7 @@ function fixture() {
     $transaction: async <T>(run: (tx: unknown) => Promise<T>): Promise<T> => run(db),
     $executeRaw: vi.fn(),
     order: { findFirst: vi.fn().mockResolvedValue(order) },
-    auditLog: { create: vi.fn() },
+    auditLog: { create: vi.fn(), findFirst: vi.fn().mockResolvedValue(null) },
     managerActionRequest: { count: async () => 0 },
   };
   const controller = new EquipmentController(

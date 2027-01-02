@@ -125,7 +125,13 @@ describe('Document types', () => {
         }
         if (kind === 'refund') expect(full).toContain('Partially Refunded');
         if (kind === 'kot' || kind === 'bot') {
-          expect(full).not.toMatch(/TOTAL|NGN|Paid|VAT|POS/);
+          if (kind === 'kot') {
+            expect(full).toContain('NGN 8,500.00');
+            expect(full).toContain('VAT 7.5% (incl.)');
+            expect(full).toContain('NGN 10,500.00 TOTAL');
+            expect(full).toContain('Order totals include other stations.');
+            expect(full).toContain('Kitchen staff: Signature: Date / time:');
+          } else expect(full).not.toMatch(/TOTAL|NGN|Paid|VAT|POS/);
           expect(full).not.toContain(kind === 'kot' ? 'Malta' : 'Jollof');
         }
         await save(kind, bytes);
