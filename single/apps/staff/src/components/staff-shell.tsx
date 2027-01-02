@@ -3,7 +3,7 @@ import { ExecutiveLinks, useExecutiveMenu } from '../lib/executive-menu.js';
 import { connectStaffRealtime } from '../lib/realtime.js';
 import { balancePages, useBalanceRights } from '../features/shift-balances.js';
 import { KeyRound } from 'lucide-react';
-import { splitAccess } from '../lib/portal-policy.js';
+import { showPosShiftPrompt, splitAccess } from '../lib/portal-policy.js';
 import { splitPages } from '../lib/split-pages.js';
 import { UsersRound } from 'lucide-react';
 import { useTargetCount } from '../lib/use-target-count.js';
@@ -1439,7 +1439,7 @@ function StaffWorkspace({
                       <small>{role}</small>
                     </div>
                   </div>
-                  {propertyId && !pos?.practice && (
+                  {!desk && propertyId && !pos?.practice && (
                     <MyShifts property={propertyId} user={user.id} />
                   )}
                   {hotel && (
@@ -1687,18 +1687,14 @@ function StaffWorkspace({
           )}
         </header>
         {posHeaderLayout !== 'compact' && terminalMenu}
-        {pos &&
-          !pos.practice &&
-          !assistance &&
-          propertyId &&
-          !user.roles.some((r) => r.role === 'cashier') && (
-            <ShiftDuty
-              key={user.id + propertyId}
-              propertyId={propertyId}
-              userId={user.id}
-              online={online}
-            />
-          )}
+        {pos && !pos.practice && !assistance && propertyId && showPosShiftPrompt(user) && (
+          <ShiftDuty
+            key={user.id + propertyId}
+            propertyId={propertyId}
+            userId={user.id}
+            online={online}
+          />
+        )}
         <div
           data-workspace={pathname}
           className="staff-route-content"

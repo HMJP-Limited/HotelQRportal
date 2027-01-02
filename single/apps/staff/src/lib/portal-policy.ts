@@ -110,6 +110,11 @@ export const viewFor = (path: string) =>
     '/management/inventory': 'inventory',
     '/management/catalogue/sku': 'sku',
   })[policyPath(path)] ?? 'standard';
+// Cashiers have their own shift gate. Reception has no service outlet.
+export function showPosShiftPrompt(user: Pick<StaffIdentity, 'roles'>) {
+  return !frontDeskAccount(user) && !user.roles.some((r) => r.role === 'cashier');
+}
+
 export function canSee(
   user: Pick<StaffIdentity, 'roles' | 'grants'>,
   path: string,

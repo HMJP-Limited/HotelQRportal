@@ -1,7 +1,15 @@
 /// <reference types="vite/client" />
 import { describe, expect, it } from 'vitest';
 import { staffTaskKeys, STAFF_TASKS, STAFF_ACCESS_GROUPS } from '@hotelqr/contracts';
-import { ownerAt, canSee, groupActions, accessPages, handoffs, task } from './portal-policy.js';
+import {
+  ownerAt,
+  showPosShiftPrompt,
+  canSee,
+  groupActions,
+  accessPages,
+  handoffs,
+  task,
+} from './portal-policy.js';
 import type { StaffIdentity } from './auth.js';
 const runner: StaffIdentity = {
   id: '1',
@@ -238,4 +246,18 @@ it('General Manager has scoped oversight without checkout or administration', as
     '/sales-archive',
   ])
     expect(canSee(user, path, 'A'), path).toBe(false);
+});
+
+describe('POS service outlet shift prompt', () => {
+  const desk = { propertyId: 'A', role: 'front_desk' };
+  const cashier = { propertyId: 'A', role: 'cashier', outletId: 'bar' };
+  it('leaves Reception usable on login, including accounts with stale assignments', () => {
+    expect(showPosShiftPrompt({ roles: [desk] })).toBe(false);
+    expect(showPosShiftPrompt({ roles: [cashier, desk] })).toBe(false);
+    expect(showPosShiftPrompt({ roles: [{ ...desk, outletId: 'rooms' }] })).toBe(false);
+  });
+  it('keeps the regular service prompt separate from the cashier gate', () => {
+    expect(showPosShiftPrompt(runner)).toBe(true);
+    expect(showPosShiftPrompt({ roles: [cashier] })).toBe(false);
+  });
 });
