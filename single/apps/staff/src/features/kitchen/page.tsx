@@ -1,5 +1,5 @@
 import { labelMatch } from './labels.js';
-import { documents, printBatch, type PrintBatch } from './print-batch';
+import { documents, needsReason, printBatch, type PrintBatch } from './print-batch';
 import { useBulk } from './bulk';
 import { Breakfast } from './breakfast.js';
 import {
@@ -261,6 +261,17 @@ export function KitchenPage() {
     onSuccess: (message) => setNotice(message),
     onSettled: () => client.invalidateQueries({ queryKey: ['kds', outletId] }),
   });
+  const [reprint, setReprint] = useState<{
+    batch: PrintBatch;
+    site: string;
+    operator: string;
+  } | null>(null);
+  function submitPrint(batch: PrintBatch) {
+    if (batchPrinter.isPending || reprint) return;
+    batchPrinter.reset();
+    if (needsReason(batch)) setReprint({ batch, site: outletId, operator: account });
+    else batchPrinter.mutate(batch);
+  }
   const bulk = useBulk(outletId, account);
   const action = useMutation({
     networkMode: 'always',
@@ -422,7 +433,7 @@ export function KitchenPage() {
     if (batchPrinter.isPending) return;
     batchPrinter.reset();
     if (ticket.route) {
-      batchPrinter.mutate({ mode: 'selected', rows: [{ ticket, items }] });
+      submitPrint({ mode: 'selected', rows: [{ ticket, items }] });
       return;
     }
     const kinds = documents(items);
@@ -777,7 +788,7 @@ export function KitchenPage() {
               {printProgress || 'Checking kitchen tickets…'}
             </p>
           )}
-          {batchPrinter.error && (
+          {batchPrinter.error && !reprint && (
             <div className="kitchen-feedback is-warning" role="alert">
               {batchPrinter.error.message}
               <button className="kitchen-button" onClick={() => batchPrinter.reset()}>
@@ -1078,7 +1089,7 @@ export function KitchenPage() {
                       showProgress('');
                       bulk.reset();
                       action.reset();
-                      batchPrinter.mutate(batch);
+                      submitPrint(batch);
                     }}
                     submitBatch={(batch) => {
                       setNotice('');
@@ -1200,6 +1211,40 @@ export function KitchenPage() {
               </section>
             </>
           )}
+          {reprint && (
+            <KitchenActionDialog
+              prompt={{
+                title: 'Reprint kitchen tickets',
+                description:
+                  reprint.batch.rows.map(({ ticket }) => '#' + ticket.number).join(', ') +
+                  ' · Enter a reason of 5–200 characters for the kitchen copy.',
+                reason: true,
+                minLength: 5,
+                maxLength: 200,
+                confirm: 'Confirm reprint',
+              }}
+              close={() => {
+                setReprint(null);
+                batchPrinter.reset();
+              }}
+              busy={busy}
+              submitting={batchPrinter.isPending}
+              invalid={
+                reprint.site !== outletId ||
+                reprint.operator !== account ||
+                reprint.batch.rows.some(
+                  ({ ticket }) =>
+                    !tickets.data?.some(
+                      (t) =>
+                        t.id === ticket.id &&
+                        t.revision === ticket.revision &&
+                        t.route?.printState === ticket.route?.printState,
+                    ),
+                )
+              }
+              run={(reason) => batchPrinter.mutateAsync({ ...reprint.batch, reason })}
+            />
+          )}
           {prompt && (
             <KitchenActionDialog
               prompt={prompt}
@@ -1215,7 +1260,13 @@ export function KitchenPage() {
                   prompt.ticketId && !tickets.data?.some((ticket) => ticket.id === prompt.ticketId),
                 )
               }
-              run={(command) => action.mutateAsync(command)}
+              run={(reason) =>
+                action.mutateAsync({
+                  path: prompt.path,
+                  method: prompt.method,
+                  body: prompt.reason ? { reason } : prompt.body,
+                })
+              }
             />
           )}
         </>

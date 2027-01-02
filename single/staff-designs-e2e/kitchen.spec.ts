@@ -887,6 +887,16 @@ test('operations register separates collection from delivery and exposes reports
     });
   });
   await page.goto('/kds?stage=ready');
+  const register = page.getByRole('table', { name: 'Kitchen register' });
+  for (const width of [1024, 390, 1366]) {
+    await page.setViewportSize({ width, height: 768 });
+    await expect(register).toBeVisible();
+    expect(
+      await register.evaluate(
+        (el) => !el.closest('.ko-grid') && el.getBoundingClientRect().right <= window.innerWidth,
+      ),
+    ).toBeTruthy();
+  }
   await page.getByRole('button', { name: 'View QA-383' }).click();
   const panel = page.getByRole('dialog');
   await panel.locator('select').selectOption('runner');
@@ -1297,4 +1307,213 @@ test('routed kitchen orders share the register and label search without acting o
     .click();
   await expect.poll(() => actions).toEqual([{ action: 'accept', revision: 2 }]);
   expect(f.writes).toEqual([]);
+});
+
+test('desktop kitchen uses an in-app reason for single and bulk reprints', async ({ page }) => {
+  const f = await setup(page, 'kitchen');
+  const t = f.state.tickets[1]!;
+  Object.assign(t, {
+    route: {
+      property: propertyId,
+      destination: outletId,
+      origin: 'Pool Bar',
+      section: 'food',
+      printState: 'sent',
+    },
+  });
+  const requests: any[] = [];
+  await page.route('**/pos-operations/*/tickets?receiver=*', (r) =>
+    r.fulfill({
+      json: {
+        tickets: [
+          {
+            ...t,
+            stage: 'accepted',
+            destination: outletId,
+            origin: 'Pool Bar',
+            receiving: 'Restaurant',
+            work: true,
+            section: 'food',
+            print_state: 'sent',
+            change: 'NEW',
+            lines: [{ qty: 1, name: 'Soup', options: [], allergens: [], notes: '' }],
+          },
+        ],
+      },
+    }),
+  );
+  await page.route('**/pos-operations/*/tickets/accepted', (r) => {
+    requests.push(r.request().postDataJSON());
+    return r.fulfill({ json: {} });
+  });
+  await page.route('**/mobile/printing/*/templates', (r) =>
+    r.fulfill({
+      json: {
+        version: 1,
+        propertyId,
+        outletId,
+        revision: 1,
+        design: 'signature',
+        name: 'Test Hotel',
+        zone: 'Africa/Lagos',
+        margin: 3,
+        contact: {},
+        rules: [],
+        automatic: { sales: true, kitchen: true, bar: false },
+        documents: [
+          {
+            kind: 'kot',
+            paper: '76mm',
+            logo: false,
+            contact: false,
+            staff: true,
+            font: 'standard',
+            spacing: 'normal',
+            footer: '',
+            copies: 1,
+          },
+        ],
+      },
+    }),
+  );
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      hotelPOS: {
+        version: '1.0.0-rc.48.391',
+        practice: false,
+        read: (k: string) => sessionStorage.getItem(k),
+        write: () => true,
+        keys: () => [],
+        printers: async () => ['Xprinter XP-80'],
+        print: async (bytes: ArrayBuffer, ref: string) => {
+          if (ref.startsWith('K-102')) {
+            sessionStorage.setItem(
+              ref,
+              new TextDecoder().decode(new Uint8Array(bytes).slice(0, 5)),
+            );
+          }
+          return 'Submitted to Windows';
+        },
+        jobs: async () => [],
+        checkPrint: async () => [],
+        onHeaderLayout: () => () => {},
+        headerLayout: () => null,
+        attention: async () => {},
+        lock: () => {},
+        onLock: () => () => {},
+      },
+    });
+    sessionStorage.setItem(
+      'hotelqr.staff.user',
+      JSON.stringify({
+        id: 'fixture-owner',
+        name: 'Fixture Owner',
+        roles: [{ propertyId: '11111111-1111-4111-8111-111111111111', role: 'kitchen' }],
+      }),
+    );
+  });
+
+  await page.addInitScript(() => {
+    window.prompt = () => {
+      throw Error('prompt() is not supported.');
+    };
+  });
+  await page.goto('/kds?outletId=' + outletId + '&stage=accepted');
+  const print = page.getByRole('button', { name: 'Print ticket K-102' });
+  await print.click();
+  const dialog = page.getByRole('dialog', { name: 'Reprint kitchen tickets' });
+  const confirm = dialog.getByRole('button', { name: 'Confirm reprint' });
+  await expect(confirm).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(requests).toEqual([]);
+  for (const bulk of [false, true]) {
+    if (bulk) {
+      await page.getByLabel('Select ticket K-102').check();
+      await page.getByRole('button', { name: 'Bulk print', exact: true }).click();
+      const menu = page.getByRole('dialog', { name: 'Bulk print tickets' });
+      await menu.getByRole('button', { name: /^Reprint selected tickets/i }).click();
+      await menu.locator('footer button').last().click();
+    } else await print.click();
+    await dialog.getByLabel('Reason', { exact: true }).fill('Reprint damaged slip');
+    await page.getByRole('option', { name: 'Reprint damaged slip', exact: true }).click();
+    await confirm.click();
+    await expect(dialog).toHaveCount(0);
+    expect(requests.splice(0)).toEqual([
+      { action: 'reprint', revision: 2, reason: 'Reprint damaged slip' },
+      { action: 'sent', revision: 2 },
+    ]);
+    expect(await page.evaluate(() => sessionStorage.getItem('K-102-KOT-v2'))).toBe('%PDF-');
+  }
+});
+test('split history groups shared bills without double counting and searches labels', async ({
+  page,
+}) => {
+  await setup(page, 'kitchen');
+  await page.setViewportSize({ width: 1024, height: 700 });
+  await page.route('**/pos-operations/*/tickets*', (r) => {
+    const url = new URL(r.request().url());
+    const history = url.searchParams.has('period');
+    return r.fulfill({
+      json: {
+        enabled: true,
+        outlets: [{ id: outletId, name: 'Restaurant' }],
+        tickets: history
+          ? [1, 2, 3].map((i) => ({
+              id: String(i),
+              order_id: i === 3 ? 'cancel' : 'bill',
+              number: i === 3 ? 'VOID-2' : 'SALE-1',
+              source: secondOutlet,
+              origin: 'Garden Bar',
+              destination: outletId,
+              receiving: 'Restaurant',
+              location: 'Table 7',
+              stage: i === 3 ? 'cancelled' : 'ready',
+              placedAt: '2027-01-01T09:00:00Z',
+              clockState: 'Paid',
+              lines: [{ qty: i, name: i === 1 ? 'Soup' : 'Yam', options: [] }],
+              transaction:
+                i === 3
+                  ? undefined
+                  : {
+                      items: 500000,
+                      service: 0,
+                      vat: 0,
+                      credit: 0,
+                      tip: 0,
+                      due: 0,
+                      total: 500000,
+                      currency: 'NGN',
+                    },
+            }))
+          : [],
+        report: {
+          zone: 'Africa/Lagos',
+          range:
+            url.searchParams.get('period') === 'last_shift'
+              ? null
+              : { start: '2027-01-01T07:00:00Z', end: '2027-01-02T07:00:00Z', kind: 'current' },
+        },
+      },
+    });
+  });
+  await page.goto('/split-orders?propertyId=' + propertyId);
+  const root = page.locator('.split-history');
+  await expect(root.locator('.sh-stats strong')).toHaveText(['1', '3', /10,000/, /0.00/], {
+    timeout: 8000,
+  });
+  await expect(root.locator('tbody th')).toHaveText('Garden Bar');
+  await root.getByLabel('Group outlets').selectOption('destination');
+  await expect(root.locator('tbody th')).toHaveText('Restaurant');
+  const search = root.getByRole('searchbox');
+  await search.fill('soup');
+  await expect(root.locator('summary')).toHaveCount(1);
+  await root.locator('summary').click();
+  await expect(root.getByText(/VAT ·/)).toBeVisible();
+  await search.fill('paid');
+  await expect(root.locator('summary')).toHaveCount(3);
+  await fits(page);
+  await root.getByLabel('Period').selectOption('last_shift');
+  await expect(root.getByText(/No shift found/)).toBeVisible();
+  await root.getByText('Ticket actions').click();
+  await expect(page.getByText('Split report', { exact: true })).toBeVisible();
 });

@@ -169,6 +169,31 @@ it('routes mixed bills atomically and matches one payment with separate simulate
     const barView = await prepBoard(db, propertyId, bartender);
     expect(barView.tickets).toHaveLength(1);
     const drinkTicket = barView.tickets[0]!;
+    await db.$transaction(async (tx) => {
+      await tx.$executeRaw`update prep_tickets set archived_at=now() where order_id=${id}`;
+      expect((await prepBoard(tx, propertyId, cashier)).tickets).toHaveLength(0);
+      expect(
+        (await prepBoard(tx, propertyId, cashier, source, undefined, 'day')).tickets,
+      ).toHaveLength(2);
+      expect(
+        (await prepBoard(tx, propertyId, cashier, source, '2001-01-01', 'day')).tickets,
+      ).toHaveLength(0);
+      await tx.$executeRaw`update prep_tickets set archived_at=null where order_id=${id}`;
+    });
+    const splitHistory = await prepBoard(db, propertyId, cashier, source, undefined, 'day');
+    expect(splitHistory.tickets).toHaveLength(2);
+    expect(splitHistory.tickets.reduce((n, t) => n + t.transaction!.total, 0)).toBe(70000);
+    expect(
+      (await prepBoard(db, propertyId, bartender, bar, undefined, 'day')).tickets,
+    ).toMatchObject([{ destination: bar, transaction: { total: 35000 } }]);
+    expect(
+      (await prepBoard(db, propertyId, cook, source, undefined, 'shift')).report?.range,
+    ).toBeTruthy();
+    expect(
+      (await prepBoard(db, propertyId, cashier, source, undefined, 'last_shift')).tickets,
+    ).toHaveLength(0);
+    await expect(prepBoard(db, propertyId, bartender, source, undefined, 'day')).rejects.toThrow();
+
     const kds = new StaffService(
       db,
       undefined!,

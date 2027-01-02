@@ -1,3 +1,4 @@
+import { SplitHistory } from './split-history.js';
 import { Labels, labelMatch, type Flags } from './kitchen/labels.js';
 import { useKitchenFeed } from './kitchen/feed.js';
 import { OrderTimes } from '../features/order-times';
@@ -157,6 +158,7 @@ export function Preparation({
   page?: boolean;
   initialMode?: string;
 }) {
+  const [history, showHistory] = useState(initialMode === 'all');
   const viewer = currentUser();
   const showSales = !!viewer && canSee(viewer, '/split-actions', property);
   const navigate = useNavigate();
@@ -386,9 +388,23 @@ export function Preparation({
       </>
     );
   }
+  if (history)
+    return (
+      <SplitHistory
+        path={path}
+        user={user}
+        sites={sites}
+        bound={bound}
+        preferred={kitchenSite || target}
+        error={board.error}
+        loading={board.isLoading}
+        queue={() => showHistory(false)}
+      />
+    );
   return (
     <main className="prep-board" aria-label="Split orders">
       <header>
+        {initialMode === 'all' && <button onClick={() => showHistory(true)}>Split report</button>}
         <ChefHat />
         <h2>
           {mode === 'incoming'

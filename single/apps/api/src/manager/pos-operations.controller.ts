@@ -69,8 +69,9 @@ export class PosOperationsController {
     @CurrentUser() actor: StaffUserData,
     @Query('receiver') receiver?: string,
     @Query('day') day?: string,
+    @Query('period') period?: string,
   ) {
-    return prepBoard(this.db, p, actor, receiver, day);
+    return prepBoard(this.db, p, actor, receiver, day, period);
   }
   @Post(':property/tickets/:ticket')
   change(

@@ -1,7 +1,7 @@
 import { ReasonField } from '@hotelqr/report-ui';
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import type { KitchenCommand, KitchenPrompt } from './types.js';
+import type { KitchenPrompt } from './types.js';
 
 export function KitchenActionDialog({
   prompt,
@@ -11,9 +11,12 @@ export function KitchenActionDialog({
   submitting,
   invalid,
 }: {
-  prompt: KitchenPrompt;
+  prompt: Pick<KitchenPrompt, 'title' | 'description' | 'confirm' | 'reason' | 'danger'> & {
+    minLength?: number;
+    maxLength?: number;
+  };
   close: () => void;
-  run: (command: KitchenCommand) => Promise<unknown>;
+  run: (reason: string) => Promise<unknown>;
   busy: boolean;
   submitting: boolean;
   invalid: boolean;
@@ -50,11 +53,14 @@ export function KitchenActionDialog({
           event.preventDefault();
           setError('');
           try {
-            await run({
-              path: prompt.path,
-              method: prompt.method,
-              body: prompt.reason ? { reason: reason.trim() } : prompt.body,
-            });
+            if (
+              busy ||
+              invalid ||
+              submitting ||
+              (prompt.reason && reason.trim().length < (prompt.minLength ?? 1))
+            )
+              return;
+            await run(reason.trim());
             ref.current?.close();
           } catch (error) {
             setError(
@@ -73,7 +79,7 @@ export function KitchenActionDialog({
               category="preparation"
               autoFocus
               required
-              maxLength={500}
+              maxLength={prompt.maxLength ?? 500}
               value={reason}
               onValueChange={(reasonText) => setReason(reasonText)}
               placeholder="Add a clear reason…"
@@ -103,7 +109,9 @@ export function KitchenActionDialog({
           <button
             type="submit"
             className={`kitchen-button ${prompt.danger ? 'is-danger' : 'is-primary'}`}
-            disabled={busy || invalid || (prompt.reason && !reason.trim())}
+            disabled={
+              busy || invalid || (prompt.reason && reason.trim().length < (prompt.minLength ?? 1))
+            }
           >
             {busy ? 'Saving…' : prompt.confirm}
           </button>

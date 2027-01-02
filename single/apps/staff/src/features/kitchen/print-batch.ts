@@ -17,7 +17,14 @@ export const printActions = {
   list: 'Print consolidated preparation list',
   repeat: 'Reprint selected tickets',
 };
-export type PrintBatch = { mode: keyof typeof printActions; rows: Entry[] };
+export type PrintBatch = { mode: keyof typeof printActions; rows: Entry[]; reason?: string };
+export function needsReason({ mode, rows }: PrintBatch) {
+  return (
+    !!pos &&
+    mode !== 'list' &&
+    rows.some(({ ticket }) => ticket.route && ticket.route.printState !== 'pending')
+  );
+}
 export function documents(items: TicketItem[]) {
   return [
     ...new Set(
@@ -72,7 +79,7 @@ export function prepLines(rows: Entry[]) {
 }
 
 export async function printBatch(
-  { mode, rows }: PrintBatch,
+  { mode, rows, reason }: PrintBatch,
   outlet: string,
   operator: string,
   progress: (text: string) => void,
@@ -133,16 +140,8 @@ export async function printBatch(
   );
   if (!jobs.length) throw Error('No printable tickets.');
   const routed = jobs.filter((j) => j.ticket.route);
-  const reason =
-    pos && routed.some(({ ticket }) => ticket.route?.printState !== 'pending')
-      ? window.prompt('Enter a reprint reason (at least five characters)')?.trim()
-      : undefined;
-  if (
-    pos &&
-    routed.some(({ ticket }) => ticket.route?.printState !== 'pending') &&
-    (!reason || reason.length < 5)
-  )
-    throw Error('Reprint cancelled. Nothing sent.');
+  if (needsReason({ mode, rows }) && (!reason || reason.trim().length < 5 || reason.length > 200))
+    throw Error('Enter a reprint reason of 5–200 characters. Nothing sent.');
   const board = routed.length
     ? await api<{ tickets: import('../preparation.js').Ticket[] }>(
         '/api/v1/staff/pos-operations/' +

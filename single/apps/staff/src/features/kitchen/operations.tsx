@@ -1076,74 +1076,79 @@ export function Operations({
                     )}
                   </>
                 )}
-                <div className="ko-grid">
-                  <table aria-label="Kitchen register">
-                    <thead>
-                      <tr>
-                        {[
-                          'Ticket & origin',
-                          'Placed by',
-                          'Preparation',
-                          'Chef',
-                          'Stage',
-                          'Timing',
-                          'Printer',
-                          'Details',
-                        ].map((v) => (
-                          <th key={v}>{v}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {list.slice(offset, offset + 15).map((o) => (
-                        <tr key={o.id}>
-                          <td>
-                            <strong>{o.number}</strong>
-                            {o.labels && <Labels row={o.labels} />}
-                            <small>
-                              {o.origin} · {o.split ? 'Split' : 'Direct'}{' '}
-                              {o.executive ? '· Executive' : ''}
-                              {o.amounts && <strong> · {cash(o.amounts.total)}</strong>}
-                            </small>
-                          </td>
-                          <td>
-                            {o.orderedBy || '—'}
-                            <small>{time(o.placed)}</small>
-                          </td>
-                          <td>{o.items.map((i) => i.qty + ' × ' + i.name).join(', ')}</td>
-                          <td>{o.chef || '—'}</td>
-                          <td>
-                            <b>{o.stage}</b>
-                            <small data-warn={!!o.issue}>
-                              {o.priority} {o.issue}
-                            </small>
-                          </td>
-                          <td>
-                            <span data-level={o.level}>
-                              {o.elapsed} / {o.minutes} min
-                            </span>
-                            <small>ETA {time(o.eta)}</small>
-                          </td>
-                          <td>{o.print}</td>
-                          <td>
-                            <button
-                              title="Ticket details"
-                              aria-label={'View ' + o.number}
-                              onClick={() => {
-                                I(o.id);
-                                M('');
-                                N('');
-                                U('');
-                              }}
-                            >
-                              <ChevronRight size={18} />
-                            </button>
-                          </td>
-                        </tr>
+                <table className="ko-register" aria-label="Kitchen register">
+                  <thead>
+                    <tr>
+                      {[
+                        'Ticket & origin',
+                        'Placed by',
+                        'Preparation',
+                        'Chef',
+                        'Stage',
+                        'Timing',
+                        'Printer',
+                        'Details',
+                      ].map((v) => (
+                        <th key={v}>{v}</th>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {list.slice(offset, offset + 15).map((o) => (
+                      <tr key={o.id}>
+                        <td>
+                          <strong>{o.number}</strong>
+                          {o.labels && <Labels row={o.labels} />}
+                          <small>
+                            {o.origin} · {o.split ? 'Split' : 'Direct'}{' '}
+                            {o.executive ? '· Executive' : ''}
+                            {o.amounts && <strong> · {cash(o.amounts.total)}</strong>}
+                          </small>
+                        </td>
+                        <td>
+                          {o.orderedBy || '—'}
+                          <small>{time(o.placed)}</small>
+                        </td>
+                        <td title={o.items.map((i) => i.qty + ' × ' + i.name).join(', ')}>
+                          {o.items.slice(0, 3).map((i, n) => (
+                            <div key={n}>
+                              {i.qty} × {i.name}
+                            </div>
+                          ))}
+                          {o.items.length > 3 && <small>+{o.items.length - 3} more</small>}
+                        </td>
+                        <td>{o.chef || '—'}</td>
+                        <td>
+                          <b>{o.stage}</b>
+                          <small data-warn={!!o.issue}>
+                            {o.priority} {o.issue}
+                          </small>
+                        </td>
+                        <td>
+                          <span data-level={o.level}>
+                            {o.elapsed} / {o.minutes} min
+                          </span>
+                          <small>ETA {time(o.eta)}</small>
+                        </td>
+                        <td>{o.print}</td>
+                        <td>
+                          <button
+                            title="Ticket details"
+                            aria-label={'View ' + o.number}
+                            onClick={() => {
+                              I(o.id);
+                              M('');
+                              N('');
+                              U('');
+                            }}
+                          >
+                            <ChevronRight size={18} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
                 <div className="ko-line">
                   {list.length ? offset + 1 : 0}–{Math.min(list.length, offset + 15)} of{' '}
                   {list.length}
@@ -1166,6 +1171,10 @@ export function Operations({
                     <h3>
                       {selected.stage} · {selected.chef || 'No chef assigned'}
                     </h3>
+                    <p>
+                      Printer · {selected.print} · ETA {time(selected.eta)} · {selected.elapsed} /{' '}
+                      {selected.minutes} min
+                    </p>
                     {selected.items.map((i, n) => (
                       <p key={n}>
                         <strong>

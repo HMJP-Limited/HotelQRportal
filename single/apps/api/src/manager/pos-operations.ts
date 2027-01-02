@@ -1,3 +1,5 @@
+import { orderShifts } from '../finance/order-shift.js';
+import { localToday, dateWindow } from '../reports/report-calendar.js';
 import { kitchenValues, sumValues } from '../staff/kitchen-values.js';
 import { timedBill, orderClock } from '../finance/bill-balance.js';
 import { printRule } from '@hotelqr/contracts';
@@ -529,6 +531,7 @@ export async function prepBoard(
   user: StaffUserData,
   receiver?: string,
   day?: string,
+  period?: string,
 ) {
   if (
     day &&
@@ -562,18 +565,43 @@ export async function prepBoard(
   const machine = await station(tx, p, user, w);
   const bound = outlets.find((o) => o.id === machine)?.id;
   const listening = bound || receiver || (outlets.length === 1 ? outlets[0]?.id : undefined);
+  const report = await (async () => {
+    if (!period) return;
+    if (!['shift', 'last_shift', 'day'].includes(period))
+      throw new BadRequestException('Invalid period.');
+    if (!receiver || !outlets.some((o) => o.id === receiver) || (bound && receiver !== bound))
+      throw new ForbiddenException();
+    const { timeZone: zone } = await tx.property.findUniqueOrThrow({
+      where: { id: p },
+      select: { timeZone: true },
+    });
+    const on = day || localToday(zone);
+    const range =
+      period === 'day'
+        ? { ...dateWindow(on, on, zone), kind: 'day' }
+        : (await orderShifts(tx, user, p, [receiver], new Date(), period === 'last_shift'))[0];
+    return { zone, range: range ?? null };
+  })();
   const rows = await tx.$queryRaw<
     Row[]
   >`select t.*,r.source, extract(epoch from now()-greatest(coalesce(t.waiting_since,t.updated),o."releaseAt" at time zone 'UTC'))::float8 as seconds, (t.stage='waiting' and greatest(t.updated,o."releaseAt" at time zone 'UTC')<now()-interval '5 minutes') as late,
- case when t.revision>1 and t.stage<>'cancelled' then (select a.before from audit_logs a where a."targetId"=t.id and a.action='pos.ticket.revised' order by "createdAt" desc limit 1) end as prior,(r.rule->>'autoPrint')::boolean as auto,o.number,o."dailyNumber",o.status as "orderStatus",o."placedAt",
+ case when t.revision>1 and t.stage<>'cancelled' then (select a.before from audit_logs a where a."targetId"=t.id and a.action='pos.ticket.revised' order by "createdAt" desc limit 1) end as prior,(r.rule->>'autoPrint')::boolean as auto,o.number,o."dailyNumber",o.status as "orderStatus",coalesce(req.created,o."placedAt") as "placedAt",
  coalesce(s."nameI18n"->>'en',s.type) as origin,coalesce(d."nameI18n"->>'en',d.type) as receiving,
  coalesce('Room '||rm.number,'Table '||tb.label,'Pickup') as location
  from prep_tickets t join prep_orders r using(order_id) join active_orders o on o.id=t.order_id
  join outlets s on s.id=r.source join outlets d on d.id=t.destination
  left join rooms rm on rm.id=o."roomId" left join tables tb on tb.id=o."tableId"
+ left join lateral (select min(x.created) created from active_owner_orders x where ${!!report} and x.property_id=o."propertyId" and x.order_id=o.id and x.snapshot ? 'draft') req on true
  where o."propertyId"=${p} and (o."releaseAt" is null or o."releaseAt"<=now())
  and (${all} or r.source=any(${ids}::text[]) or t.destination=any(${ids}::text[]))
- and (case when ${day || null}::text is null then
+ and (case when ${!!report} then
+ (r.source=${receiver ?? null} or t.destination=${receiver ?? null})
+ and not o."isSynthetic"
+ and coalesce(req.created,o."placedAt")>=${report?.range?.start ?? null}::timestamptz
+ and coalesce(req.created,o."placedAt")<${report?.range?.end ?? null}::timestamptz
+ and exists(select from prep_tickets cross_unit where cross_unit.order_id=o.id and cross_unit.destination<>r.source)
+ and not exists(select from active_owner_orders x where x.order_id=o.id and x.snapshot ? 'draft' and x.state not in ('approved','personal'))
+ when ${day || null}::text is null then
  t.archived_at is null and (o.status in ('placed','accepted','preparing','ready') or (o.status in ('cancelled','voided','expired') and t.updated>now()-interval '8 hours'))
  else (o."placedAt" at time zone 'UTC' at time zone (select "timeZone" from properties where id=o."propertyId"))::date=${day || null}::date end)
  order by t.updated asc`;
@@ -599,7 +627,9 @@ export async function prepBoard(
   );
   const amounts = await kitchenValues(
     tx,
-    rows.filter((t) => t.section === 'food' && t.stage !== 'cancelled').map((t) => t.order_id),
+    rows
+      .filter((t) => (report || t.section === 'food') && t.stage !== 'cancelled')
+      .map((t) => t.order_id),
   );
   const ticketLabels = await (
     await import('../staff/kitchen-labels.js')
@@ -636,8 +666,8 @@ export async function prepBoard(
     const { prior, ...publicTicket } = t;
     const bill = bills.get(t.order_id);
     const transaction =
-      (work || monitor) &&
-      t.section === 'food' &&
+      (work || monitor || (report && receiving)) &&
+      (report || t.section === 'food') &&
       bill &&
       t.stage !== 'cancelled' &&
       t.lines.every((l) => amounts.has(l.id))
@@ -693,7 +723,7 @@ export async function prepBoard(
         work,
         manage,
         lines: t.lines.map(({ amount, ...l }) =>
-          monitor || (work && t.section === 'food') ? { ...l, amount } : l,
+          monitor || (report && receiving) || (work && t.section === 'food') ? { ...l, amount } : l,
         ),
       },
     ];
@@ -702,6 +732,7 @@ export async function prepBoard(
   return {
     enabled: !!tickets.length || !!(settings && route.parse(settings).enabled),
     tickets,
+    report,
     bound,
     outlets,
   };

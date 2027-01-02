@@ -344,8 +344,7 @@ dialog.kds-drawer {
   gap: 3px;
 }
 .kds-scroll td:last-child,
-.kds-scroll th:last-child,
-.ko .ko-grid table[aria-label='Kitchen register'] tr > :last-child {
+.kds-scroll th:last-child {
   position: sticky;
   right: 0;
   background: var(--staff-paper);

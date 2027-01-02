@@ -283,3 +283,84 @@
     right: auto;
   }
 }
+.ko:has(.ko-register) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  container-type: inline-size;
+}
+.ko table.ko-register {
+  min-width: 0;
+  table-layout: fixed;
+  margin: 14px 0;
+}
+.ko .ko-register :is(td, th) {
+  min-width: 0;
+  padding: 10px 7px;
+  vertical-align: middle;
+}
+.ko .ko-register :is(td, th, td > div, small) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ko-register th:first-child {
+  width: 21%;
+}
+.ko-register th:nth-child(3) {
+  width: 22%;
+}
+.ko-register th:last-child {
+  width: 72px;
+}
+.ko-register .register-order-labels {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.ko-register tbody tr:hover {
+  background: var(--staff-soft);
+}
+@container (max-width: 1220px) {
+  .ko-register tr > :nth-child(7) {
+    display: none;
+  }
+  .ko-register th:first-child {
+    width: 24%;
+  }
+}
+@container (max-width: 980px) {
+  .ko-register tr > :nth-child(6) {
+    display: none;
+  }
+  .ko-register th:first-child {
+    width: 26%;
+  }
+  .ko-register th:nth-child(3) {
+    width: 25%;
+  }
+}
+@container (max-width: 800px) {
+  .ko-register tr > :nth-child(4) {
+    display: none;
+  }
+  .ko-register th:first-child {
+    width: 32%;
+  }
+}
+@container (max-width: 640px) {
+  .ko-register tr > :nth-child(2) {
+    display: none;
+  }
+  .ko-register th:first-child {
+    width: 40%;
+  }
+}
+@container (max-width: 490px) {
+  .ko-register tr > :nth-child(3) {
+    display: none;
+  }
+  .ko-register th:first-child {
+    width: 51%;
+  }
+}
